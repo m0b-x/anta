@@ -7,8 +7,11 @@ import 'package:intl/intl.dart';
 import '../constants/app_colors.dart';
 import '../constants/calendar_palette.dart';
 import '../constants/form_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../services/alert_scheduler.dart';
@@ -204,6 +207,9 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final sections = _isLoading
+        ? const <SettingsSectionData>[]
+        : _buildSections(context, colorScheme, l10n);
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
@@ -219,38 +225,48 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
                 children: [
                   // The whole point of this route: a fixed `Column` child, not
                   // a section `intro:` and not a sliver, so it survives every
-                  // scroll position and the keyboard being up for search.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: CalendarAppearancePreview(appearance: _appearance),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: SettingsSearchField(
-                      controller: _searchController,
-                      hint: l10n.searchSettings,
-                      onChanged: (value) =>
-                          setState(() => _query = SettingsQuery.parse(value)),
+                  // scroll position and the keyboard being up for search. Not
+                  // on the Mac ([_scrolled]).
+                  if (!MacLayout.active)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: CalendarAppearancePreview(appearance: _appearance),
                     ),
-                  ),
+                  if (!PaneSearch.isAround(context))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      child: SettingsSearchField(
+                        controller: _searchController,
+                        hint: l10n.searchSettings,
+                        onChanged: (value) =>
+                            setState(() => _query = SettingsQuery.parse(value)),
+                      ),
+                    ),
                   Expanded(
-                    child: SettingsSectionList(
-                      query: _query,
-                      sections: _buildSections(context, colorScheme, l10n),
-                      collapsedSections: _collapsedSections,
-                      onToggleSection: _toggleSection,
-                      footer: [
-                        Center(
-                          child: TextButton.icon(
-                            onPressed: _showResetConfirmation,
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: Text(l10n.resetToDefaults),
-                            style: TextButton.styleFrom(
-                              foregroundColor: colorScheme.error,
+                    child: _scrolled(
+                      (isWhole) => SettingsSectionList(
+                        query: PaneSearch.queryFor(
+                          context,
+                          sections,
+                          own: _query,
+                        ),
+                        sections: sections,
+                        shrinkWrap: isWhole,
+                        collapsedSections: _collapsedSections,
+                        onToggleSection: _toggleSection,
+                        footer: [
+                          Center(
+                            child: TextButton.icon(
+                              onPressed: _showResetConfirmation,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text(l10n.resetToDefaults),
+                              style: TextButton.styleFrom(
+                                foregroundColor: colorScheme.error,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -258,6 +274,26 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
       ),
     );
   }
+
+  /// The rows, which scroll by themselves on the phone. In the Mac's pane,
+  /// half as high as a phone, the preview scrolls with them, the first thing
+  /// of the page whatever is searched for; and its text stops growing where
+  /// the bars' does, for larger numbers ran into the bars.
+  Widget _scrolled(Widget Function(bool isWhole) rows) => MacLayout.active
+      ? ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Padding(
+              padding: ShellMetrics.paneGroupInsets.copyWith(bottom: 0),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+                child: CalendarAppearancePreview(appearance: _appearance),
+              ),
+            ),
+            rows(true),
+          ],
+        )
+      : rows(false);
 
   List<SettingsSectionData> _buildSections(
     BuildContext context,
@@ -747,7 +783,10 @@ class _CalendarAppearancePageState extends State<CalendarAppearancePage> {
           description: l10n.calendarAccentColorDesc,
           identifier: SemanticsIds.appearanceAccentColor,
           builder: (context, title, description) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: RowMetrics.groupInset,
+              vertical: FormMetrics.settingsCompactRowVerticalPadding,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

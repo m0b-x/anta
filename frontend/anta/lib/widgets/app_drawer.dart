@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/sync/sync_bloc.dart';
 import '../constants/app_version.dart';
@@ -9,10 +8,9 @@ import '../core/di/injection.dart';
 import '../l10n/app_localizations.dart';
 import 'about_anta.dart';
 import '../models/app_user.dart';
-import '../models/dev_options.dart';
 import '../services/app_navigator.dart';
 import '../services/auth_service.dart';
-import '../services/dev_options_service.dart';
+import '../services/developer_unlock.dart';
 import '../services/permission_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/sync_moment_format.dart';
@@ -31,50 +29,21 @@ class AppDrawer extends StatefulWidget {
 }
 
 class _AppDrawerState extends State<AppDrawer> {
-  int _tapCount = 0;
-  DateTime? _lastTapTime;
-  static const Duration _tapTimeout = Duration(seconds: 2);
+  final DeveloperUnlock _unlock = DeveloperUnlock();
 
-  void _resetTapCount() {
-    setState(() {
-      _tapCount = 0;
-      _lastTapTime = null;
-    });
+  /// Said over the page beneath, once the drawer is on its way out.
+  Future<void> _tellUnlocked(BuildContext context) async {
+    AppNavigator.pop(context);
+    await Future.delayed(const Duration(milliseconds: 100));
+    if (!context.mounted) return;
+    CustomSnackbar.showSuccess(
+      context,
+      AppLocalizations.of(context)!.developerModeUnlocked,
+    );
   }
 
   Future<void> _handleIconTap(BuildContext context) async {
-    final now = DateTime.now();
-
-    // Reset if timeout expired
-    if (_lastTapTime != null && now.difference(_lastTapTime!) > _tapTimeout) {
-      _resetTapCount();
-    }
-
-    setState(() {
-      _tapCount++;
-      _lastTapTime = now;
-    });
-
-    if (_tapCount >= 5) {
-      final devOptions = DevOptions.instance;
-      if (!devOptions.developerModeUnlocked) {
-        devOptions.developerModeUnlocked = true;
-        final service = await DevOptionsService.getInstance();
-        await service.saveOptions();
-        HapticFeedback.mediumImpact();
-        if (context.mounted) {
-          AppNavigator.pop(context);
-          await Future.delayed(const Duration(milliseconds: 100));
-          if (context.mounted) {
-            CustomSnackbar.showSuccess(
-              context,
-              AppLocalizations.of(context)!.developerModeUnlocked,
-            );
-          }
-        }
-      }
-      _resetTapCount();
-    }
+    if (await _unlock.press() && context.mounted) await _tellUnlocked(context);
   }
 
   /// Closes the drawer, then pushes without awaiting: back lands on the page
@@ -240,22 +209,8 @@ class _AppDrawerState extends State<AppDrawer> {
                 // Swipe left-to-right with sufficient velocity
                 if (details.primaryVelocity != null &&
                     details.primaryVelocity! > 200) {
-                  final devOptions = DevOptions.instance;
-                  if (!devOptions.developerModeUnlocked) {
-                    devOptions.developerModeUnlocked = true;
-                    final service = await DevOptionsService.getInstance();
-                    await service.saveOptions();
-                    HapticFeedback.mediumImpact();
-                    if (context.mounted) {
-                      AppNavigator.pop(context);
-                      await Future.delayed(const Duration(milliseconds: 100));
-                      if (context.mounted) {
-                        CustomSnackbar.showSuccess(
-                          context,
-                          l10n.developerModeUnlocked,
-                        );
-                      }
-                    }
+                  if (await DeveloperUnlock.unlock() && context.mounted) {
+                    await _tellUnlocked(context);
                   }
                 }
               },
