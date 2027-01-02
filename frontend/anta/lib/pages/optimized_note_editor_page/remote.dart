@@ -116,12 +116,15 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
   }
 
   /// The first load has failed: the text a merge was told to have brought is the
-  /// note's, and shown in its place. A page that was told of none stays blank,
-  /// unless it has moved on to a note of its own.
+  /// note's, and shown in its place. A text that a page gone before has landed
+  /// over it is not known, so nothing is written before the row has been looked
+  /// at. A page that was told of none stays blank, unless it has moved on to a
+  /// note of its own.
   void _showTextTold() {
     final told = _updatedWhileLoading?.change.remoteContent;
-    if (told == null && _shows(widget.noteId!) && !_holdsDeletedNotesText) {
-      return;
+    if (_shows(widget.noteId!) && !_holdsDeletedNotesText) {
+      if (told == null) return;
+      _isUnsettled = true;
     }
     _awaitingContentLoad = false;
     unawaited(_adoptFirstLoad(told ?? ''));

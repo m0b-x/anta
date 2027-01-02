@@ -1365,6 +1365,34 @@ void main() {
     );
   }
 
+  testWidgets('a merge shown where the load of its note fails is written on in '
+      'over no text that has landed over it since', (tester) async {
+    try {
+      await app.pumpPhone(tester);
+      final load = app.shelf.heldReads = Completer<void>();
+      final editor = await app.openNote(tester, id: 'a', loaded: false);
+      await settle(tester, rounds: 3);
+      app.shelf
+        ..heldReads = null
+        ..merge('a', 'theirs')
+        // By the writer behind a page that has gone.
+        ..put('a', 'alpha late', title: 'Title of a')
+        ..failsReads = true;
+      load.complete();
+      await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+      await editor.type(tester, ' mine');
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.bodyOf('a'), 'alpha late');
+
+      app.shelf.failsReads = false;
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.bodyOf('a'), 'theirs mine');
+      expect(app.shelf.createdBodies, ['alpha late']);
+    } finally {
+      await SeatedEditorHarness.unmount(tester);
+    }
+  });
+
   group('a note deleted before it has loaded, with a title given by then,', () {
     final large = 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5);
 
