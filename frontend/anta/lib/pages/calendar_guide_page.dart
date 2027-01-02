@@ -168,7 +168,7 @@ class _CalendarGuidePageState extends State<CalendarGuidePage> {
                 listIdentifier: SemanticsIds.calendarGuide,
                 header: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: GuideMetrics.headingInset,
                     ),
                     child: Text(

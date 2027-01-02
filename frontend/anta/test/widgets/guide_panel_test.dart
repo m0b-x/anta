@@ -18,6 +18,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/guide_panel.dart';
+import 'package:anta/widgets/settings_section_list.dart';
 import 'package:anta/widgets/split_panel.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 import 'package:flutter/services.dart';
@@ -310,6 +311,146 @@ void main() {
       });
     }
 
+    for (final key in [
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.enter,
+    ]) {
+      testWidgets('${key.keyLabel} on no match leaves the keys in the field: '
+          'typing goes on, and Esc empties it first', (tester) async {
+        await shell.pump(tester);
+        await openHub(tester);
+        await tester.tap(field());
+        await search(tester, 'bakcup');
+        expect(find.text(l10n.noMatchesFound), findsOneWidget);
+        await press(tester, key);
+        expect(hasKeys(field()), isTrue);
+
+        tester.testTextInput.enterText('bakcups');
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(field()).controller.text, 'bakcups');
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(isEmpty(tester), isTrue);
+        expect(panels().last.isActive, isTrue);
+      });
+
+      testWidgets('${key.keyLabel} goes to the first page found each time, '
+          'from wherever the keys and the list were left', (tester) async {
+        await shell.pump(tester);
+        await openHub(tester);
+        await tester.tap(field());
+        await search(tester, l10n.appGuidePageBackup);
+        await press(tester, key);
+        expect(hasKeys(backup()), isTrue);
+        await tester.tap(field());
+        await press(tester, key);
+        expect(hasKeys(backup()), isTrue);
+
+        // Every page has one, so the list is longer than the pane.
+        await search(tester, 'a');
+        await press(tester, key);
+        final first = FocusManager.instance.primaryFocus;
+        for (var row = 0; row < 15; row++) {
+          await press(tester, LogicalKeyboardKey.arrowDown);
+        }
+        expect(FocusManager.instance.primaryFocus, isNot(same(first)));
+        expect(hasKeys(results), isTrue);
+        final list = find
+            .descendant(of: results, matching: find.byType(Scrollable))
+            .first;
+        expect(
+          tester.state<ScrollableState>(list).position.pixels,
+          greaterThan(0),
+        );
+        await tester.tap(field());
+        await press(tester, key);
+        expect(hasKeys(results), isTrue);
+        expect(tester.state<ScrollableState>(list).position.pixels, 0);
+        final rows = find.descendant(
+          of: results,
+          matching: find.byType(ListTile),
+        );
+        expect(hasKeys(rows.first), isTrue);
+      });
+
+      testWidgets('with one page found ${key.keyLabel} never brings the keys '
+          'to the column', (tester) async {
+        await shell.pump(tester);
+        await openHub(tester);
+        await search(tester, GuidePracticeLesson.filtering.title(l10n));
+        expect(
+          find.descendant(of: results, matching: find.byType(ListTile)),
+          findsOneWidget,
+        );
+        for (var visit = 0; visit < 3; visit++) {
+          await tester.tap(field());
+          await press(tester, key);
+          expect(hasKeys(results), isTrue, reason: 'visit $visit');
+        }
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(hasKeys(results), isTrue);
+      });
+    }
+
+    testWidgets('Return held down goes to the first page found and opens '
+        'nothing; the next press does', (tester) async {
+      await shell.pump(tester);
+      await openHub(tester);
+      await tester.tap(field());
+      await search(tester, l10n.appGuidePageBackup);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      for (var repeat = 0; repeat < 3; repeat++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(results, findsOneWidget);
+      expect(pages(), [CalendarGuidePage]);
+      expect(hasKeys(backup()), isTrue);
+
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(pages(), [GuideBookPage, GuideTopicPage]);
+    });
+
+    for (final isInResults in [false, true]) {
+      testWidgets('a way back over what it found ends it and leaves no page, '
+          'the next one leaves it, with the keys '
+          '${isInResults ? 'on a page found' : 'in the field'}', (
+        tester,
+      ) async {
+        await shell.pump(tester);
+        unawaited(
+          AppNavigator.toCalendarGuideTopic(root(), CalendarGuideTopic.report),
+        );
+        await tester.pumpAndSettle();
+        final page = tester.state(find.byType(CalendarGuideTopicPage));
+        await tester.tap(field());
+        await search(tester, l10n.appGuidePageBackup);
+        if (isInResults) await press(tester, LogicalKeyboardKey.enter);
+
+        expect(AppNavigator.canGoBack, isTrue);
+        expect(await AppNavigator.goBack(), isTrue);
+        await tester.pumpAndSettle();
+        expect(results, findsNothing);
+        expect(isEmpty(tester), isTrue);
+        expect(pages(), [CalendarGuidePage, CalendarGuideTopicPage]);
+        expect(tester.state(find.byType(CalendarGuideTopicPage)), same(page));
+        expect(
+          hasKeys(isInResults ? find.byType(CalendarGuideTopicPage) : field()),
+          !isInResults,
+        );
+        if (isInResults) {
+          expect(FocusScope.of(page.context).hasFocus, isTrue);
+        }
+
+        expect(await AppNavigator.goBack(), isTrue);
+        await tester.pumpAndSettle();
+        expect(pages(), [CalendarGuidePage]);
+        expect(panels().last.isActive, isTrue);
+      });
+    }
+
     testWidgets('Esc empties the field, then leaves it, then closes the '
         'panel (G46)', (tester) async {
       await shell.pump(tester);
@@ -353,6 +494,42 @@ void main() {
         expect(backup(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
+    }
+  });
+
+  testWidgets('a guide\'s rows are the panel\'s, and its intro starts where '
+      'the title and the groups\' labels do', (tester) async {
+    await shell.pump(tester);
+    await openHub(tester);
+    final pane = tester.getRect(find.byType(CalendarGuidePage));
+    final group = tester.getRect(
+      find
+          .descendant(
+            of: find.byType(SettingsSectionCard),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Material && widget.type == MaterialType.card,
+            ),
+          )
+          .first,
+    );
+    final lesson = GuidePracticeLesson.values.first;
+    final item = id(SemanticsIds.calendarGuidePage(lesson.slug));
+    final icons = find.descendant(of: item, matching: find.byType(Icon));
+    expect(tester.getSize(icons.first), const Size.square(18));
+    expect(tester.getSize(icons.last), const Size.square(16));
+    expect(group.right - tester.getRect(icons.last).right, 12);
+
+    final label = find.text(l10n.calendarGuideStartHere.toUpperCase());
+    for (final text in [
+      find.text(l10n.calendarGuideIntro),
+      label,
+      find.descendant(
+        of: find.byType(PaneHeader),
+        matching: find.text(GuideBook.calendar.title(l10n)),
+      ),
+    ]) {
+      expect(tester.getRect(text).left - pane.left, 20);
     }
   });
 

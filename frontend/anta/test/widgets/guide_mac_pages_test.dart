@@ -3,6 +3,9 @@ library;
 
 import 'dart:async';
 
+import 'package:anta/bloc/pairing/pairing_bloc.dart';
+import 'package:anta/bloc/share/share_bloc.dart';
+import 'package:anta/bloc/sync/sync_bloc.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
@@ -11,23 +14,30 @@ import 'package:anta/controllers/guide_setup_reader.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_guide_content.dart';
 import 'package:anta/models/guide_book.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/pages/calendar_guide_page.dart';
 import 'package:anta/pages/calendar_guide_practice_page.dart';
 import 'package:anta/pages/guide_book_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/category_service.dart';
+import 'package:anta/services/share_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/calendar_guide_bar.dart';
 import 'package:anta/widgets/calendar_guide_grid.dart';
+import 'package:anta/widgets/day_summary_panel.dart';
 import 'package:anta/widgets/guide_panel.dart';
 import 'package:anta/widgets/settings_panel.dart';
+import 'package:anta/widgets/split_panel.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../services/pairing_support.dart';
+import '../support/fake_share_service.dart';
 import 'support/practice_calendar_robot.dart';
 import 'support/settings_panes_harness.dart';
 
@@ -42,6 +52,7 @@ void main() {
       await initializeDateFormatting(locale.languageCode);
     }
     await loadGoldenFonts();
+    await loadMacFontStandIn();
   });
   setUp(GuidePanelRoute.forgetLastLeft);
   tearDown(() {
@@ -105,7 +116,7 @@ void main() {
       final phone = tester.getRect(calendar);
       expect(phone.width, 412);
       expect(phone.center.dx, pane.center.dx);
-      expect(phone.height, 720, reason: 'the pane is lower than that');
+      expect(phone.height, 640, reason: 'the pane is lower than that');
       expect(
         MediaQuery.sizeOf(tester.element(find.byType(GuideCalendarBar))),
         phone.size,
@@ -132,13 +143,32 @@ void main() {
     testWidgets('is as high as a pane that is higher than it', (tester) async {
       await practise(tester, surface: const Size(1440, 1100));
       final pane = tester.getRect(page);
-      expect(tester.getSize(calendar).height, greaterThan(720));
+      expect(tester.getSize(calendar).height, greaterThan(640));
       expect(
         pane.bottom - tester.getRect(calendar).bottom,
         GuideMetrics.practicePictureInset,
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets(
+        'has the tour\'s line and the "+" it asks for both in view in '
+        'a window of the usual size, ${locale.languageCode}',
+        (tester) async {
+          final robot = await practise(tester, locale: locale);
+          final pane = tester.getRect(page);
+          final header = tester.getRect(find.byType(PaneHeader));
+          final line = tester.getRect(robot.lineSlot);
+          expect(line.top, greaterThanOrEqualTo(header.bottom));
+          expect(line.bottom, lessThan(pane.bottom));
+          final add = id(SemanticsIds.practiceAddEvent);
+          expect(tester.getCenter(add).dy, lessThan(pane.bottom));
+          expect(add.hitTestable(), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     for (final locale in AppLocalizations.supportedLocales) {
       for (final textScale in [1.0, 1.25, 2.0]) {
@@ -152,10 +182,13 @@ void main() {
             locale: locale,
             textScale: textScale,
           );
-          expect(
-            tester.getSize(calendar),
-            Size(412, textScale == 1 ? 720 : 915),
-          );
+          final size = tester.getSize(calendar);
+          expect(size.width, 412);
+          expect(size.height, switch (textScale) {
+            1 => 640,
+            2 => 726,
+            _ => allOf(greaterThan(640), lessThan(726)),
+          });
           final pane = tester.getRect(page);
           expect(tester.getRect(calendar).bottom, greaterThan(pane.bottom));
           final scroll = Scrollable.of(tester.element(calendar)).position;
@@ -178,6 +211,16 @@ void main() {
             await tester.tap(next);
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull, reason: 'month $month');
+            final day = find.byType(DaySummaryPanel);
+            expect(
+              tester
+                  .getRect(
+                    find.descendant(of: day, matching: find.byType(Text)).first,
+                  )
+                  .bottom,
+              lessThanOrEqualTo(tester.getRect(day).bottom),
+              reason: 'the picked day is named, month $month',
+            );
           }
           await tester.pumpWidget(const SizedBox.shrink());
         });
@@ -193,6 +236,114 @@ void main() {
       expect(id(SemanticsIds.panel), findsNothing);
       expect(robot.filterBadge, 1);
       expect(pages(), [CalendarGuidePage, CalendarGuidePracticePage]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  group('the way back gives way to the title', () {
+    RenderParagraph lineOf(WidgetTester tester, String text) =>
+        tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.descendant(
+              of: find.byType(PaneHeader),
+              matching: find.text(text),
+            ),
+            matching: find.byType(RichText),
+          ),
+        );
+    // `find.byTooltip` finds none that is left out of the semantics.
+    Finder tooltip(String text) => find.byWidgetPredicate(
+      (widget) => widget is Tooltip && widget.message == text,
+    );
+    Finder label(String text) => find.descendant(
+      of: id(SemanticsIds.settingsPaneBack),
+      matching: find.text(text),
+    );
+
+    Future<(String, String)> open(
+      WidgetTester tester, {
+      Size surface = const Size(1280, 800),
+      Locale locale = const Locale('de'),
+      double textScale = 1,
+    }) async {
+      await app.shell.pump(
+        tester,
+        surface: surface,
+        locale: locale,
+        builder: app.builder(textScale: textScale),
+      );
+      unawaited(
+        AppNavigator.toCalendarGuideTopic(root(), CalendarGuideTopic.events),
+      );
+      await app.settle(tester);
+      final words = lookupAppLocalizations(locale);
+      return (
+        CalendarGuideTopic.events.title(words),
+        GuideBook.calendar.title(words),
+      );
+    }
+
+    testWidgets('to its chevron where both do not fit, which still says the '
+        'words, and a title cut after that is whole in its tooltip', (
+      tester,
+    ) async {
+      final (title, back) = await open(tester, surface: smallest);
+      expect(label(back), findsNothing);
+      expect(
+        find.descendant(
+          of: id(SemanticsIds.settingsPaneBack),
+          matching: find.byIcon(Icons.chevron_left_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tooltip(back), findsOneWidget);
+      expect(
+        tester
+            .getSemantics(id(SemanticsIds.settingsPaneBack))
+            .getSemanticsData()
+            .value,
+        back,
+      );
+
+      final line = lineOf(tester, title);
+      expect(line.size.width, greaterThan(300), reason: 'it had about 240');
+      expect(
+        tooltip(title),
+        line.didExceedMaxLines ? findsOneWidget : findsNothing,
+      );
+      expect(find.semantics.byLabel(title), findsOne);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('at twice the text too, where a title is cut all the same and '
+        'its tooltip has the rest', (tester) async {
+      final (title, back) = await open(tester, surface: smallest, textScale: 2);
+      expect(label(back), findsNothing);
+      expect(lineOf(tester, title).didExceedMaxLines, isTrue);
+      expect(tooltip(title), findsOneWidget);
+      expect(find.semantics.byLabel(title), findsOne);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('but has its whole words where that one leaves the room', (
+      tester,
+    ) async {
+      final (title, back) = await open(tester, locale: const Locale('en'));
+      expect(lineOf(tester, title).didExceedMaxLines, isFalse);
+      expect(lineOf(tester, back).didExceedMaxLines, isFalse);
+      expect(tooltip(title), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('and never has less than it had beside a whole title', (
+      tester,
+    ) async {
+      final (title, back) = await open(tester);
+      expect(lineOf(tester, title).didExceedMaxLines, isFalse);
+      expect(
+        lineOf(tester, back).size.width,
+        greaterThanOrEqualTo(ShellMetrics.backLabelMaxWidth),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
@@ -213,6 +364,22 @@ void main() {
       knownSharing: () => null,
       pairingWrites: () => const Stream.empty(),
     );
+    // What the page that the row opens asks for.
+    final gateway = FakePairingGateway();
+    addTearDown(gateway.dispose);
+    GetIt.I
+      ..registerFactory<SyncBloc>(() => SyncBloc(authService: auth))
+      ..registerFactory<ShareBloc>(
+        () => ShareBloc(
+          service: () async =>
+              FakeShareService(availability: const ShareNotPaired()),
+          calendarChanges: const Stream.empty(),
+        ),
+      )
+      ..registerFactory<PairingBloc>(
+        () => PairingBloc(authService: auth, gateway: gateway),
+      );
+    addTearDown(GetIt.I.reset);
     await app.shell.pump(tester, builder: app.builder());
     unawaited(AppNavigator.toGuideBook(root(), GuideBook.sync));
     await app.settle(tester);
@@ -223,9 +390,12 @@ void main() {
     );
     expect(done(), findsNothing);
 
-    await app.openOver(tester);
+    await tester.ensureVisible(id(SemanticsIds.guideSyncSetupRow('sync')));
+    await tester.tap(id(SemanticsIds.guideSyncSetupRow('sync')));
+    await app.settle(tester);
     final over = app.shell.routes.pushed.whereType<SettingsPanelRoute>().last;
     expect(over.isCurrent, isTrue);
+    expect(over.pages.section?.kind, NavDestinationKind.syncSettings);
     binding = SyncBinding(
       spaceId: 'space',
       ownerUid: userA.uid,

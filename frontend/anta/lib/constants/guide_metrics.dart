@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart' show Durations;
 import 'package:flutter/widgets.dart';
 
@@ -21,8 +23,9 @@ abstract final class GuideMetrics {
   static const double paragraphLineHeight = 1.4;
 
   /// The page heading's and the lead's side inset inside the list's own
-  /// padding: the text then starts where the cards' rows start.
-  static const double headingInset = 16;
+  /// padding: the text then starts where the cards' rows start, and on the Mac
+  /// where the pane's title and the groups' labels do.
+  static double get headingInset => MacLayout.active ? 4 : 16;
 
   /// Under a page's heading, above its lead: one thought, so less than the
   /// gap the list keeps above its first card.
@@ -37,12 +40,12 @@ abstract final class GuideMetrics {
   /// A hub row's padding, glyph and gaps, handed to its `ListTile` and read
   /// by the glyph rule's measurement, so the two cannot disagree. The values
   /// are Material 3's `ListTile` defaults: the row looks like Calendar
-  /// settings' navigating rows.
-  static const EdgeInsetsDirectional hubRowPadding = EdgeInsetsDirectional.only(
-    start: 16,
-    end: 24,
-  );
-  static const double hubGlyphSize = 24;
+  /// settings' navigating rows. On the Mac the end and the chevron are those
+  /// of the rows of Settings, and the glyph is a toolbar's.
+  static EdgeInsetsDirectional get hubRowPadding =>
+      EdgeInsetsDirectional.only(start: 16, end: MacLayout.active ? 12 : 24);
+  static double get hubGlyphSize => MacLayout.active ? 18 : 24;
+  static double get hubChevronSize => MacLayout.active ? 16 : 24;
   static const double hubTitleGap = 16;
 
   /// The settings kit's row title, which the kit keeps private: the glyph
@@ -207,13 +210,25 @@ abstract final class GuideMetrics {
   static const double practiceChevronPadding = 12;
 
   /// The practice calendar in the Mac's pane: a phone 412 wide, as high as the
-  /// pane, and never lower than this, where the pane scrolls: under a month of
-  /// six weeks a row of the day's list is still seen. With larger text it is
-  /// the large phone's whole height, which that needs. [practicePictureInset]
-  /// stands under the picture.
-  static const Size practiceStageSize = Size(412, 720);
-  static const double practiceStageLargeTextHeight = 915;
+  /// pane, and never lower than a month of six weeks needs with the picked day
+  /// named under it (635.4 in all three languages), where the pane scrolls. Much
+  /// higher, and a window of the usual size hides the "+" that the tour asks
+  /// for. [practicePictureInset] stands under the picture.
+  static const Size practiceStageSize = Size(412, 640);
   static const double practicePictureInset = 16;
+
+  /// That height at twice the text. The month needs 683 there; what sets it is
+  /// 665.4 on the way, at 1.3, where the tour's line and the panel's bar have
+  /// grown already, for the heights between lie on one line
+  /// ([practiceStageHeight]).
+  static const double practiceStageLargeTextHeight = 726;
+
+  /// The least height of the picture at [textScale].
+  static double practiceStageHeight(double textScale) => lerpDouble(
+    practiceStageSize.height,
+    practiceStageLargeTextHeight,
+    (textScale - 1).clamp(0, 1),
+  )!;
 
   /// The air under the demo grid's marker strip, as the calendar page and
   /// the appearance preview leave it, so the bars sit where the real grid

@@ -463,6 +463,20 @@ final List<_Size> _sizes = [
   ('AppTheme.menuTrailingSize', () => AppTheme.menuTrailingSize, 13.0, 11.5),
   ('AppTheme.menuDividerHeight', () => AppTheme.menuDividerHeight, 13.0, 11.0),
   ('GuideMetrics.cardTopInset', () => GuideMetrics.cardTopInset, 0.0, 12.0),
+  ('GuideMetrics.headingInset', () => GuideMetrics.headingInset, 16.0, 4.0),
+  (
+    'GuideMetrics.hubRowPadding',
+    () => GuideMetrics.hubRowPadding,
+    const EdgeInsetsDirectional.only(start: 16, end: 24),
+    const EdgeInsetsDirectional.only(start: 16, end: 12),
+  ),
+  ('GuideMetrics.hubGlyphSize', () => GuideMetrics.hubGlyphSize, 24.0, 18.0),
+  (
+    'GuideMetrics.hubChevronSize',
+    () => GuideMetrics.hubChevronSize,
+    24.0,
+    16.0,
+  ),
   (
     'GuideMetrics.hubTitleFontSize',
     () => GuideMetrics.hubTitleFontSize,
@@ -1047,6 +1061,7 @@ const Map<String, (Object, Object)> _shell = {
   'settingsColumnWidth': (ShellMetrics.settingsColumnWidth, 220.0),
   'panelSideMargin': (ShellMetrics.panelSideMargin, 24.0),
   'settingsRowVerticalInset': (ShellMetrics.settingsRowVerticalInset, 4.0),
+  'settingsRowLineHeight': (ShellMetrics.settingsRowLineHeight, 1.2),
   'paneHeaderHeight': (ShellMetrics.paneHeaderHeight, 44.0),
   'paneTitleInset': (ShellMetrics.paneTitleInset, 20.0),
   'paneHeaderEnd': (ShellMetrics.paneHeaderEnd, 12.0),

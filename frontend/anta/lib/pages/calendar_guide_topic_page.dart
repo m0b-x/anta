@@ -215,7 +215,7 @@ class _CalendarGuideTopicPageState extends State<CalendarGuideTopicPage> {
             header: [
               if (!isInPane)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     GuideMetrics.headingInset,
                     0,
                     GuideMetrics.headingInset,
@@ -241,7 +241,7 @@ class _CalendarGuideTopicPageState extends State<CalendarGuideTopicPage> {
                 ),
               if (lead != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                     horizontal: GuideMetrics.headingInset,
                   ),
                   child: Text(

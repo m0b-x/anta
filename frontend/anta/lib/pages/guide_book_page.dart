@@ -189,7 +189,7 @@ class _GuideBookPageState extends State<GuideBookPage> with RouteAware {
                 listIdentifier: SemanticsIds.guideBook(book.slug),
                 header: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: GuideMetrics.headingInset,
                     ),
                     child: Text(

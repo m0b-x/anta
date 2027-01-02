@@ -735,13 +735,12 @@ class _PhonePicture extends StatelessWidget {
     const corners = BorderRadius.all(Radius.circular(GuideMetrics.stageRadius));
     return LayoutBuilder(
       builder: (context, pane) {
-        final isLargeText = MediaQuery.textScalerOf(context).scale(1) > 1;
         final size = Size(
           GuideMetrics.practiceStageSize.width,
           math.max(
-            isLargeText
-                ? GuideMetrics.practiceStageLargeTextHeight
-                : GuideMetrics.practiceStageSize.height,
+            GuideMetrics.practiceStageHeight(
+              MediaQuery.textScalerOf(context).scale(1),
+            ),
             pane.maxHeight - GuideMetrics.practicePictureInset,
           ),
         );

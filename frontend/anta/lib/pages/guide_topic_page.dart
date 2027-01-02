@@ -245,7 +245,7 @@ class _GuideTopicPageState extends State<GuideTopicPage> {
             header: [
               if (!isInPane)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     GuideMetrics.headingInset,
                     0,
                     GuideMetrics.headingInset,
@@ -271,7 +271,7 @@ class _GuideTopicPageState extends State<GuideTopicPage> {
                 ),
               if (lead != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                     horizontal: GuideMetrics.headingInset,
                   ),
                   child: Text(

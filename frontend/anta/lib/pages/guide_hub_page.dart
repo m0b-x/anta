@@ -117,7 +117,7 @@ class _GuideHubPageState extends State<GuideHubPage> {
                 listIdentifier: SemanticsIds.guideHub,
                 header: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: GuideMetrics.headingInset,
                     ),
                     child: Text(
