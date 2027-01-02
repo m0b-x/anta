@@ -15,13 +15,14 @@ mixin _CategoriesMutations on _CategoriesLoading {
   /// but only half: the sections render the stored flag, so a failed
   /// `setHidden` springs back to nothing at all, and a failed delete leaves
   /// the row exactly where the user left it. Hence the message — the
-  /// category's words unless [failure] words it otherwise.
+  /// category's words unless [failure] words it otherwise. Nothing on the
+  /// page says that a write is under way, so a quit of the Mac waits for it.
   Future<bool> _guarded(
     Future<void> Function() write, {
     String Function(AppLocalizations l10n, Object error)? failure,
   }) async {
     try {
-      await write();
+      await waitedForByQuit(write());
       return true;
     } catch (e) {
       debugPrint('[CalendarCategoriesPage] Write failed: $e');

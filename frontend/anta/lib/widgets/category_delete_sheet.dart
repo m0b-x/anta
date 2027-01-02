@@ -16,6 +16,7 @@ import '../services/category_service.dart';
 import '../services/share_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/share_copy.dart';
+import '../utils/waited_write.dart';
 import 'category_picker_sheet.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
@@ -132,9 +133,9 @@ class _CategoryDeleteSheetState extends State<CategoryDeleteSheet> {
     setState(() => _deleting = true);
     try {
       final service = await CategoryService.getInstance();
-      final deleted = await service.deleteCategory(
-        widget.category.id,
-        reassignTo: _target,
+      // The panel cannot be left while this runs, and ⌘Q would leave it.
+      final deleted = await waitedForByQuit(
+        service.deleteCategory(widget.category.id, reassignTo: _target),
       );
       if (!mounted) return;
       Navigator.of(context).pop(deleted);
