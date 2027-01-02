@@ -857,8 +857,9 @@ void main() {
     const list = ShellColumn.list;
     const detail = ShellColumn.detail;
 
-    void open(NavDestination to, {ShellColumn? from}) =>
-        unawaited(shell.place<Object?>(null, page, to, null, fromColumn: from));
+    void open(NavDestination to, {ShellColumn? from}) => unawaited(
+      shell.place<Object?>(null, page, to, null, fromColumn: from),
+    );
 
     List<NavDestination?> inColumn(ShellColumn column) => [
       for (final entry in shell.stackOf(column)) entry.destination,
@@ -904,10 +905,7 @@ void main() {
       expect(inColumn(detail), [note, chart]);
       expect(shell.listsNotes, isTrue);
       expect(shell.hasSearchField, isFalse);
-      open(
-        NavDestination.note(noteId: 'n2', folderId: 'f1'),
-        from: detail,
-      );
+      open(NavDestination.note(noteId: 'n2', folderId: 'f1'), from: detail);
       expect(shell.hasSearchField, isTrue);
       await shell.leaveTop(detail);
       expect(shell.hasSearchField, isFalse);
@@ -1179,16 +1177,45 @@ void main() {
       expect(shell.covering, isNull);
     });
 
-    testWidgets('has the search field away with a list of notes, until it '
-        'goes', (tester) async {
+    testWidgets('over a list of notes goes for the search, with what lies over '
+        'it: the list is there, and its field', (tester) async {
       await mount(tester);
       open(allNotes);
       open(note);
       unawaited(lay(week, UnstampedPage.occurrence, detail));
-      expect(shell.listsNotes, isTrue);
+      unawaited(lay(over, UnstampedPage.reportDetail, detail));
       expect(shell.hasSearchField, isFalse);
-      await shell.leaveTop(detail);
-      expect(shell.hasSearchField, isTrue);
+      shell.makeRoomForSearch();
+      expect(shell.isListCovered, isFalse);
+      expect((shell.listsNotes, shell.hasSearchField), (true, true));
+      expect(inColumn(list), [page]);
+      expect(shell.stackOf(detail).single.destination, note);
+    });
+
+    testWidgets('is asked before it goes for the search, and keeps the field '
+        'away where it stays', (tester) async {
+      await mount(tester);
+      open(allNotes);
+      unawaited(lay(week, UnstampedPage.occurrence, detail));
+      for (final mayGo in [false, true]) {
+        final answer = Completer<bool>();
+        var isClean = false;
+        final release = seatIn(detail).guard(
+          isClean: () => isClean,
+          ask: (reason) {
+            expect(reason, LeaveReason.back);
+            return answer.future;
+          },
+        );
+        shell.makeRoomForSearch();
+        await tester.pump();
+        expect(shell.isListCovered, isTrue);
+        isClean = mayGo;
+        answer.complete(mayGo);
+        await tester.pump();
+        expect(shell.hasSearchField, mayGo);
+        release();
+      }
     });
 
     testWidgets('goes back to the list and what was beside it', (tester) async {

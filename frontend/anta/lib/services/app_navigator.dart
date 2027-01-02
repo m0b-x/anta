@@ -75,6 +75,7 @@ import '../pages/permissions_page.dart';
 import '../pages/search_page.dart';
 import '../pages/shortcut_editor_page.dart';
 import '../pages/sync_settings_page.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/guide_panel.dart';
 import '../widgets/settings_panel.dart';
 import '../widgets/split_panel.dart';
@@ -250,6 +251,76 @@ abstract final class AppNavigator {
       return null;
     }
     return _throughPanels(routes[beneath], road);
+  }
+
+  /// What [_onceClear] waits for over which home while something is asked, and
+  /// the road that goes then.
+  static ({Route<dynamic> home, Future<bool> isClear})? _clearing;
+  static Future<void> Function()? _roadOnceClear;
+
+  /// Runs [road], which a page in a column of the Mac's shell asked for, once
+  /// nothing lies over the shell, or never where something stays there. It says
+  /// so itself by its question, or else the alert sound does (G34 of
+  /// `docs/macos-settings.md`). Null where the shell is not among [routes].
+  ///
+  /// Panels of pages are asked as by any road ([_throughPanels]). A second road
+  /// that comes while one waits takes its place (G45), and one that the user
+  /// has gone elsewhere from is dropped.
+  static Future<void>? _onceClear(
+    List<Route<dynamic>> routes,
+    Future<void> Function() road,
+  ) {
+    final shell = AppNavigator.shell;
+    final at = shell == null ? -1 : routes.indexWhere(shell.isHome);
+    if (at < 0) return null;
+    if (_isPanelOver(routes, at)) {
+      if (_mayUncover(routes, at)) return _throughPanels(routes[at], road);
+      ShellController.soundRefusal();
+      return Future<void>.value();
+    }
+    _roadOnceClear = road;
+    final asked = shell!.revision;
+    if (!identical(_clearing?.home, routes[at])) {
+      _clearing = (
+        home: routes[at],
+        isClear: _leaveOver(routes[at]).whenComplete(() => _clearing = null),
+      );
+    }
+    return _clearing!.isClear.then((isClear) async {
+      if (!identical(_roadOnceClear, road)) return;
+      _roadOnceClear = null;
+      if (isClear && shell.revision == asked) await road();
+    });
+  }
+
+  /// Has everything over [home] leave by its own way out, the top first, and
+  /// answers whether it did: a form asks whether what was typed may go, and a
+  /// popover keeps what its Done would ([FormPopoverRoute.leaveAll]).
+  static Future<bool> _leaveOver(Route<dynamic> home) async {
+    final navigator = home.navigator!;
+    final over = _mountedOver(home).toSet();
+    Route<dynamic>? asked;
+    while (home.isActive && !home.isCurrent) {
+      final top = topRouteOf(navigator)!;
+      if (!over.contains(top)) {
+        // A question of one that was asked: the answer is the user's.
+        await top.popped;
+      } else if (identical(top, asked)) {
+        return false;
+      } else {
+        asked = top;
+        top is FormPopoverRoute
+            ? await FormPopoverRoute.leaveAll()
+            : await navigator.maybePop();
+        if (top.isCurrent) {
+          ShellController.soundRefusal();
+          return false;
+        }
+      }
+      // Whoever opened it takes its answer first.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return home.isActive;
   }
 
   /// [ShellController.routesChanged] for the shell and for every panel.
@@ -1594,9 +1665,10 @@ abstract final class AppNavigator {
   /// included, and a way back is to the page as it was left (V1, V21 and V22 of
   /// `docs/macos-overview.md`). It is the same unstamped calendar as on the
   /// phone: the next launch opens the page, and whatever asks while it is
-  /// there, from whichever column or none, is served by it. The phone reads
-  /// [from] for nothing, and neither is it read while anything lies over the
-  /// shell, where no page of its columns can ask.
+  /// there, from whichever column or none, is served by it. A sheet of that
+  /// page, which the click may have been in, leaves first, as does whatever
+  /// else lies over the shell; where something stays, so does everything under
+  /// it ([_onceClear]). The phone reads [from] for nothing.
   static Future<void> toCalendarOccurrence({
     required DateTime day,
     required String? eventId,
@@ -1605,6 +1677,13 @@ abstract final class AppNavigator {
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
+      if (from != null && !_shellInFront) {
+        final waits = _onceClear(
+          routes,
+          () => toCalendarOccurrence(day: day, eventId: eventId, from: from),
+        );
+        if (waits != null) return waits;
+      }
       final index = routes.lastIndexWhere(_isCalendar);
       final viewAbove = routes
           .skip(index + 1)

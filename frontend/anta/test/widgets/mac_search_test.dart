@@ -1532,6 +1532,38 @@ void main() {
       expect(hasKeys(tester), isTrue);
     });
 
+    testWidgets('has a page over a list of notes go, and does nothing where '
+        'that stays', (tester) async {
+      final seated = await pump(tester);
+      await seated.openFolder(tester, 'training');
+      for (final mayGo in [false, true]) {
+        unawaited(
+          AppNavigator.rootPush<void>(
+            const StubPage('over'),
+            kind: UnstampedPage.occurrence,
+            from: ShellColumn.detail,
+          ),
+        );
+        await settle(tester);
+        expect(_field, findsNothing);
+        var isClean = false;
+        final release = PageSeat.of(
+          tester.element(find.text('page over')),
+        )!.guard(isClean: () => isClean, ask: (_) async => isClean = mayGo);
+        await ask(tester);
+        expect(_field, mayGo ? findsOneWidget : findsNothing);
+        release();
+        if (!mayGo) {
+          // What was not asked for then is not owed to the field's return.
+          expect(await AppNavigator.goBack(), isTrue);
+          await settle(tester);
+        }
+        expect(_field, findsOneWidget);
+        expect(hasKeys(tester), mayGo);
+      }
+      expect(_title(tester), 'Training');
+    });
+
     testWidgets('is off under a dialog and under a page over the window', (
       tester,
     ) async {

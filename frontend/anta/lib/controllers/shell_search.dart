@@ -223,11 +223,11 @@ class ShellSearch extends ChangeNotifier {
   }
 
   /// Calls [then] where the field is, or comes with the next frame: what
-  /// keeps it away goes first ([ShellController.makeRoomForSearch]).
+  /// keeps it away goes first ([ShellController.makeRoomForSearch]); never where
+  /// that stays.
   void _whereAListIs(VoidCallback then) {
     if (_shell.listsNotes) {
-      _shell.makeRoomForSearch();
-      then();
+      _shell.makeRoomForSearch(onRoom: then);
       return;
     }
     _owed = then;

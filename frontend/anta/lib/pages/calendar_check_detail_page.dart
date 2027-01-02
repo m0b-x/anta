@@ -62,8 +62,9 @@ BoxConstraints get _menuConstraints => BoxConstraints(
 ///
 /// While this page covers the Checks page, that page asks nothing on a
 /// resume, so this one asks the list's bloc for it — on a resume while on
-/// top and when a page above it pops — or the day would never move. A check
-/// deleted while the page is open pops it.
+/// top and when a page above it pops — or the day would never move. In a
+/// column of the Mac's it covers nothing: the list beside it asks for both.
+/// A check deleted while the page is open pops it.
 ///
 /// Its bar edits, pauses, copies and deletes the check (the pages spec
 /// §3.1), every write through the list's bloc (CI): this page's bloc hears
@@ -212,9 +213,13 @@ class _CalendarCheckDetailPageState extends State<CalendarCheckDetailPage>
     _askAgain();
   }
 
-  /// The Checks page underneath is covered and asks nothing
-  /// ([CalendarChecksBloc.askAgain]).
-  void _askAgain() => context.read<CalendarChecksBloc>().askAgain();
+  /// For the Checks page underneath, which is covered and asks nothing
+  /// ([CalendarChecksBloc.askAgain]). One beside this page is shown whenever
+  /// this one is, and asks itself.
+  void _askAgain() {
+    if (ShellSeat.of(context) != null) return;
+    context.read<CalendarChecksBloc>().askAgain();
+  }
 
   /// Takes this page's route away — popped when it is on top, removed from
   /// under a route above it otherwise; nothing when its pop is already

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
+import 'package:anta/bloc/calendar_checks/calendar_checks_bloc.dart';
 import 'package:anta/constants/calendar_checks.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
@@ -22,6 +23,7 @@ import 'package:anta/pages/calendar_checks_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_check_report_service.dart';
+import 'package:anta/services/calendar_check_service.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/check_open_notice.dart';
 import 'package:anta/services/settings_service.dart';
@@ -34,6 +36,7 @@ import 'package:anta/widgets/shell_search_field.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import 'support/calendar_check_editor_robot.dart';
 import 'support/shell_harness.dart';
 
 /// A calendar bloc kept from the event store, which a widget test under
@@ -152,6 +155,7 @@ void main() {
         checks,
         page: CalendarChecksPage.forTesting(
           service: CalendarCheckReportService(),
+          checks: _Store(),
           clock: () => now,
           sliceClock: () => Duration.zero,
         ),
@@ -238,6 +242,58 @@ void main() {
     expect(noneOpen(), findsOneWidget);
     expect(row('swim'), findsOneWidget);
     expect(row('cardio'), findsNothing);
+  });
+
+  testWidgets('a copy that was saved leaves the list alone, with both on it', (
+    tester,
+  ) async {
+    await openChecks(tester);
+    await pick(tester, 'cardio');
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.checkDetailMore));
+    await settle(tester);
+    await tester.tap(
+      find.bySemanticsIdentifier(SemanticsIds.checkDetailDuplicate),
+    );
+    await settle(tester);
+    await CheckEditorRobot(tester).save();
+    await settle(tester);
+    expect(CalendarChecks.all, hasLength(3));
+    expect(checksShown(), isEmpty);
+    expect(noneOpen(), findsOneWidget);
+    expect(shell.controller.section, checks);
+    expect(find.byType(CalendarChecksPage), findsOneWidget);
+    expect(AppNavigator.routeObserver.pageRoutes, hasLength(1));
+  });
+
+  testWidgets('a check beside its list leaves the asking to that one: one ask '
+      'a resume, and one when a page over both goes', (tester) async {
+    final previous = Bloc.observer;
+    final asks = _Asks();
+    Bloc.observer = asks;
+    addTearDown(() => Bloc.observer = previous);
+    await openChecks(tester);
+    await pick(tester, 'cardio');
+    asks.count = 0;
+    Future<void> resume() async {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+    }
+
+    await resume();
+    expect(asks.count, 1);
+    await coverByCalendar(tester);
+    await resume();
+    expect(asks.count, 1, reason: 'both are covered');
+    await AppNavigator.goBack();
+    await settle(tester);
+    expect(asks.count, 2);
+    unawaited(shell.open(overWindowPlace));
+    await settle(tester);
+    shell.navigator.pop();
+    await settle(tester);
+    expect(asks.count, 3);
   });
 
   for (final width in [1280.0, 700.0]) {
@@ -350,5 +406,28 @@ void main() {
       expect(page.expandToInclude(said), page);
       expect(tester.takeException(), isNull);
     });
+  }
+}
+
+/// The store of checks as far as a copy goes.
+class _Store extends Fake implements CalendarCheckService {
+  @override
+  Future<CalendarCheck?> create(CalendarCheck draft) async {
+    final check = draft.copyWith(id: 'copy');
+    CalendarChecks.updateCache(
+      List.unmodifiable([...CalendarChecks.all, check]),
+    );
+    return check;
+  }
+}
+
+/// Counts how often the list was asked again ([CalendarChecksBloc.askAgain]).
+class _Asks extends BlocObserver {
+  int count = 0;
+
+  @override
+  void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
+    super.onEvent(bloc, event);
+    if (event is ChecksResumed || event is ChecksDayChanged) count++;
   }
 }

@@ -390,6 +390,10 @@ class ShellController extends ChangeNotifier {
   Iterable<ColumnEntry> get _overList =>
       _detail.skipWhile((page) => !page.coversList);
 
+  /// The detail's pages beneath those.
+  List<ColumnEntry> get _underCover =>
+      _detail.takeWhile((page) => !page.coversList).toList();
+
   /// Whether the section's own page is its column's top one, with nothing over
   /// the list where it is there.
   bool get isSectionShown =>
@@ -403,16 +407,36 @@ class ShellController extends ChangeNotifier {
   bool get _isBarWhole =>
       _wholeBars.contains(_detail.lastOrNull?.destination?.kind);
 
-  /// Takes away the pages on top of the detail that the search field has no
-  /// room over, for the person asked for that field: the note under a chart is
+  /// Takes away what the search field has no room over, for the person asked
+  /// for that field: the page that covers the list, with what lies over it, and
+  /// then the pages on top of the detail, so that the note under a chart is
   /// there again. Nothing in a section that has no such field.
   ///
-  /// They hold nothing that a guard would keep, so nobody is asked
-  /// ([ColumnSeat.leave]).
-  void makeRoomForSearch() {
-    while (listsNotes && _isBarWhole) {
-      ColumnSeat(this, ShellColumn.detail, _detail.last).leave();
+  /// The first go as by a way back, and are asked; one that stays keeps the
+  /// list covered, and the field away. The others hold nothing that a guard
+  /// would keep, so nobody is asked ([ColumnSeat.leave]). [onRoom] is called
+  /// once there is room: in this call, or with the answer of one that is asked.
+  void makeRoomForSearch({VoidCallback? onRoom}) {
+    void clearBar() {
+      while (listsNotes && _isBarWhole) {
+        ColumnSeat(this, ShellColumn.detail, _detail.last).leave();
+      }
+      onRoom?.call();
     }
+
+    if (!listsNotes || !isListCovered) return clearBar();
+    _revision++;
+    _move(
+      _Move(
+        LeaveReason.back,
+        going: () => isListCovered ? _overList.toList() : null,
+        carryOut: () {
+          _show(list: _list, detail: _underCover);
+          clearBar();
+        },
+        drop: () {},
+      ),
+    );
   }
 
   /// What the navigation history records beneath the root's routes: the list
@@ -903,10 +927,7 @@ class ShellController extends ChangeNotifier {
           if (column == ShellColumn.list) _listPicked.send();
           final pages = _stack(column);
           if (column == ShellColumn.list && isListCovered) {
-            _show(
-              list: [pages.first],
-              detail: _detail.takeWhile((page) => !page.coversList).toList(),
-            );
+            _show(list: [pages.first], detail: _underCover);
             return;
           }
           if (pages.length < 2) return;
@@ -1513,8 +1534,9 @@ class ColumnSeat implements PageSeat {
   final ColumnEntry entry;
 
   /// The columns hold the selected section's pages alone, so the top of each
-  /// is shown, both at once; whether a page is over them is the home route's
-  /// to answer.
+  /// is shown, both at once, but for a list that is covered
+  /// ([ShellController.isListCovered]); whether a page is over them is the home
+  /// route's to answer.
   @override
   bool get isShown {
     final home = _controller._home;

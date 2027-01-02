@@ -833,7 +833,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// keeps what it holds, by doing what its Done would. One that holds nothing,
   /// is untouched or has its Done off closes with null. Answers whether all of
   /// them have gone.
-  static Future<bool> _leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
+  static Future<bool> leaveAll() => _leaving ??= _leaveEach().whenComplete(() {
     _leaving = null;
     // One that stayed is seen again.
     _open?._isCovered.value = false;
@@ -872,7 +872,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
       );
     }
     final navigator = this.navigator!;
-    if (!await _leaveAll()) return false;
+    if (!await leaveAll()) return false;
     while (_previous?.isActive ?? false) {
       final top = topRouteOf(navigator);
       if (top is! PopupRoute || identical(top, _previous)) break;
@@ -891,7 +891,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
       child: ModalBarrier(
         semanticsLabel: barrierLabel,
         barrierSemanticsDismissible: semanticsDismissible,
-        onDismiss: () => unawaited(_leaveAll()),
+        onDismiss: () => unawaited(leaveAll()),
       ),
     ),
   );
