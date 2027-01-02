@@ -1,11 +1,13 @@
 # A report's detail lies over the report in its column, a part of it over
 # that, and the sidebar stays: the bar's way back goes down one page at a
-# time, and the report under them is on the year it was left on.
+# time, and the report under them is on the period it was left on.
 # - The report's title stands there while the report still loads, and opens
 #   its menu only once it has: the footer, which a loaded report alone has, is
 #   scrolled to before the title is clicked.
-# - This year is picked so the page has periods to list on any day: the
-#   seed's weekly Lifting session runs all of 2026 and on.
+# - The last 12 months are picked so the page has periods to list and the
+#   Over time card its four kept sessions on any day: the seed's Lifting
+#   session is kept since 28 days ago, and "This year" holds none of that
+#   in a year's first weeks.
 # - The way back is clicked through AppKit with the sidebar away, where the
 #   window's own buttons stand on the same line: one of them hit in its place
 #   hides the window, and the next `window click` refuses a hidden one.
@@ -14,10 +16,10 @@
 tap id:sidebar-calendar-report --wait id:report-nav-title
 scroll-to id:report-show-list --in id:report-body --max 30
 scroll-to id:report-tile-events --in id:report-body --up --max 30
-tap id:report-nav-title --wait id:report-period-this-year
-tap id:report-period-this-year --wait-gone id:report-period-this-year
+tap id:report-nav-title --wait id:report-period-last-12-months
+tap id:report-period-last-12-months --wait-gone id:report-period-last-12-months
 scroll-to id:report-trend --in id:report-body --max 30
-text id:report-nav-title --match "^.+" --capture year
+text id:report-nav-title --match "^.+" --capture period
 expect id:sidebar-list --absent id:shell-detail-back
 tap id:report-trend --wait id:report-detail-title
 expect id:shell-detail-back id:sidebar-list id:sidebar-calendar-report --absent id:nav-back
@@ -29,6 +31,6 @@ shot 12_part
 tap id:sidebar-hide --wait id:shell-sidebar-show
 window click id:shell-detail-back --wait id:report-detail-part-qa-category-strength
 window click id:shell-detail-back --wait-gone id:report-detail-title
-expect id:report-trend id:report-nav-title "{{var:year}}" --absent id:shell-detail-back
+expect id:report-trend id:report-nav-title "{{var:period}}" --absent id:shell-detail-back
 window click id:shell-sidebar-show --wait id:sidebar-list
 errors --strict
