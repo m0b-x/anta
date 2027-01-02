@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/calendar_categories.dart';
@@ -174,6 +177,59 @@ void main() {
       expect(CalendarTemplates.all, isEmpty);
       // The row survives for a future merge; only the facade forgets it.
       expect(await db.select(db.eventTemplates).get(), hasLength(1));
+    });
+  });
+
+  group('changes', () {
+    late int fired;
+    late StreamSubscription<void> heard;
+
+    setUp(() {
+      fired = 0;
+      heard = service.changes.listen((_) => fired++);
+    });
+
+    tearDown(() => heard.cancel());
+
+    final beneath = <String, Future<void> Function(EventTemplateService)>{
+      'a reload': (service) => service.reload(),
+      'a pull': (_) => EventTemplateService.refreshAfterSync(),
+      'a removed category': (_) =>
+          EventTemplateService.refreshAfterCategoryRemoval(),
+      'a restore': (service) => service.importData(const []),
+      'a restore without templates': (service) => service.clearAllForImport(),
+    };
+    for (final MapEntry(key: what, value: run) in beneath.entries) {
+      test('tells of $what once, with the templates read by then', () async {
+        await db.eventTemplateDao.deleteAll();
+        var held = -1;
+        final reads = service.changes.listen(
+          (_) => held = service.templates.length,
+        );
+        addTearDown(reads.cancel);
+        await run(service);
+        await pumpEventQueue();
+        expect(fired, 1);
+        expect(held, 0);
+      });
+    }
+
+    test('is silent for the service\'s own writes', () async {
+      final created = await service.create(draft());
+      await service.updateTemplate(created.copyWith(name: 'Pull day'));
+      await service.deleteTemplate(created.id);
+      await pumpEventQueue();
+      expect(fired, 0);
+    });
+
+    test('tells of the instance that takes over after a switch', () async {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final other = await openTestDatabase();
+      addTearDown(other.close);
+      EventTemplateService.reset();
+      await EventTemplateService.forTesting(other);
+      await pumpEventQueue();
+      expect(fired, 1);
     });
   });
 

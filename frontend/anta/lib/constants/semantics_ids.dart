@@ -1604,6 +1604,12 @@ abstract final class SemanticsIds {
   static const String templatesCreate = 'templates-create';
   static String templateDelete(int index) => 'template-delete-$index';
 
+  /// The same page on the Mac: a template's row by its id, and the two entries
+  /// of its right-click menu.
+  static String templateRow(String id) => 'template-row-$id';
+  static const String templateMenuEdit = 'template-menu-edit';
+  static const String templateMenuDelete = 'template-menu-delete';
+
   /// The template form (Tier 2): its ✕ and Save and every row. The form is
   /// the event editor's twin and wears the editor's labels, so its rows are
   /// told apart from the editor's by id — the editor's `event-…` as

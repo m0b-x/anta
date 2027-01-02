@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
@@ -94,6 +96,9 @@ class EventTemplateService {
         if (overtaken()) return await restart();
         _instance = service;
         DatabaseLifecycle.registerResetHandler(reset);
+        // A page still showing the templates of the database before a switch
+        // hears that another instance answers now.
+        _changes.add(null);
         return service;
       } finally {
         if (identical(_initializing, creating)) _initializing = null;
@@ -129,7 +134,7 @@ class EventTemplateService {
         // instance there is nothing published to refresh.
       }
     }
-    await service?._load();
+    await service?.reload();
   }
 
   /// Drops the cached singleton and clears the static facade, so templates
@@ -146,7 +151,23 @@ class EventTemplateService {
 
   List<EventTemplate> get templates => _cache;
 
-  Future<void> reload() => _load();
+  /// Shared by every instance, so a subscription outlives the singleton a
+  /// database switch replaces (`VocabularyService.changes`' pair).
+  static final StreamController<void> _changes =
+      StreamController<void>.broadcast();
+
+  /// Fires after the templates were re-read from rows the service did not
+  /// write — a pull, a category's removal, a restore — so an open templates
+  /// page shows them; its own writes do not fire it, their callers already
+  /// refresh. It also fires when a new instance takes the singleton's place,
+  /// so a listener asks [getInstance] on every event rather than keeping the
+  /// instance it subscribed through.
+  Stream<void> get changes => _changes.stream;
+
+  Future<void> reload() async {
+    await _load();
+    _changes.add(null);
+  }
 
   /// A failed read keeps the templates as they were held and publishes
   /// nothing: an empty list reads as "no templates saved" in every picker
@@ -314,7 +335,7 @@ class EventTemplateService {
       }
     }
     await _dao.importAll(companions);
-    await _load();
+    await reload();
     return skipped;
   }
 
@@ -324,7 +345,7 @@ class EventTemplateService {
   /// category id space that no longer exists.
   Future<void> clearAllForImport() async {
     await _dao.deleteAll();
-    await _load();
+    await reload();
   }
 
   static int _intOr(Object? value, int fallback) =>
