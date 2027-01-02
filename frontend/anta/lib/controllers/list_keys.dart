@@ -110,6 +110,10 @@ class ListKeys {
   /// be the one that shows it.
   bool _wasRinged = false;
 
+  /// The row that the key which is held counts, for its repeats to be meant for
+  /// that one alone; null for a press that counted none.
+  String? _counting;
+
   /// Whether that key is the one that goes from control to control, and has not
   /// brought the keys to the list yet.
   bool _isTabbed = false;
@@ -364,6 +368,7 @@ class ListKeys {
   bool _onAnyKey(KeyEvent event) {
     if (event is! KeyDownEvent || _isModifier(event.logicalKey)) return false;
     _wasRinged = _isRinged;
+    _counting = null;
     _isTabbed = event.logicalKey == LogicalKeyboardKey.tab;
     if (node.hasPrimaryFocus || _isTabbed) {
       _isKeyed = true;
@@ -463,10 +468,10 @@ class ListKeys {
               LogicalKeyboardKey.equal ||
               LogicalKeyboardKey.numpadAdd
           when onCount != null && (held == none || held == shift):
-        _count(1);
+        _count(1, isRepeat: isRepeat);
       case LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract
           when onCount != null && (held == none || held == shift):
-        _count(-1);
+        _count(-1, isRepeat: isRepeat);
       case LogicalKeyboardKey.backspace when held == command:
         if (isRepeat) break;
         _delete(wasRinged: _wasRinged);
@@ -481,21 +486,27 @@ class ListKeys {
     return KeyEventResult.handled;
   }
 
-  /// The row with the keys, and only while it can be seen: it changes what is
-  /// stored, without a question. One out of view is brought into it, and the
-  /// next press counts.
-  void _count(int by) {
+  /// The row with the keys, and only once it can be seen that they are on it,
+  /// as for [_delete]: it changes what is stored, without a question. Else the
+  /// press shows the ring or brings the row into view, and the next one counts.
+  /// Its own repeats do not: a key that is held would begin to count as the row
+  /// arrives.
+  void _count(int by, {required bool isRepeat}) {
     final isPassing = isOnTheWay;
     _goal = null;
     final on = _on;
-    if (on == null) {
+    if (isRepeat) {
+      if (on == null || on != _counting || !_isRinged || !_isInView(on)) return;
+    } else if (on == null) {
       _begin();
       _show();
-    } else if (isPassing || !_isInView(on)) {
+      return;
+    } else if (isPassing || !(_wasRinged || on == openId()) || !_isInView(on)) {
       _reveal();
-    } else {
-      onCount!(on, by);
+      return;
     }
+    _counting = on;
+    onCount!(on, by);
   }
 
   /// Edit ▸ Delete as it is chosen. The key it shows is [_onKey]'s, for Flutter

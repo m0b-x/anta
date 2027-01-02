@@ -17,8 +17,13 @@ void main() {
   const command = LogicalKeyboardKey.metaLeft;
   const shift = LogicalKeyboardKey.shiftLeft;
 
-  /// Twenty rows of 50 in a window of 600, with the keys on the first.
-  Future<void> pump(WidgetTester tester, {bool counts = true}) async {
+  /// Twenty rows of 50 in a window of 600, with the keys on the first, which
+  /// wears its ring unless [isRinged] is false: then they came by a click.
+  Future<void> pump(
+    WidgetTester tester, {
+    bool counts = true,
+    bool isRinged = true,
+  }) async {
     rings = RingedRows();
     scroll = ScrollController();
     counted = [];
@@ -75,6 +80,11 @@ void main() {
     );
     keys.cameTo('c0');
     await tester.pump();
+    if (isRinged) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump();
+    }
+    expect(rings.isRinged('c0'), isRinged);
   }
 
   /// + is a letter of the key beside −, which the simulation does not know.
@@ -146,6 +156,64 @@ void main() {
       expect(counted, [('c0', 1)]);
     },
   );
+
+  testWidgets(
+    'only show the ring on a row that was clicked, and count with the '
+    'next press',
+    (tester) async {
+      await pump(tester, isRinged: false);
+      await press(tester, LogicalKeyboardKey.minus);
+      expect(counted, isEmpty);
+      expect(rings.isRinged('c0'), isTrue);
+      await press(tester, LogicalKeyboardKey.minus);
+      expect(counted, [('c0', -1)]);
+    },
+  );
+
+  for (final (what, isRinged, offset) in [
+    ('on a row out of view', true, 400.0),
+    ('on a row without its ring', false, 0.0),
+  ]) {
+    testWidgets('held down $what never begin to count', (tester) async {
+      await pump(tester, isRinged: isRinged);
+      scroll.jumpTo(offset);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.equal);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.equal);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      expect(counted, isEmpty);
+      expect(scroll.offset, 0);
+      expect(rings.isRinged('c0'), isTrue);
+
+      await press(tester, LogicalKeyboardKey.equal);
+      expect(counted, [('c0', 1)]);
+    });
+  }
+
+  testWidgets('held down stop at a click, and at another row', (tester) async {
+    await pump(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.equal);
+    expect(counted, hasLength(2));
+    await tester.tapAt(const Offset(10, 110));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.equal);
+    expect(counted, hasLength(2));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.equal);
+
+    await press(tester, LogicalKeyboardKey.home);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.equal);
+    expect(counted, hasLength(3));
+    // The row left the list under the key, and the next one has the ring.
+    keys.update([for (var i = 1; i < 20; i++) 'c$i'], hasMore: false);
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.equal);
+    expect(counted, hasLength(3));
+  });
 
   testWidgets('are left to whoever is above a list that counts nothing', (
     tester,

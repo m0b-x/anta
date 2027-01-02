@@ -17,6 +17,7 @@ import 'package:anta/services/settings_service.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
 
 /// The counters page's reset and delete, pinned against today's behaviour
@@ -64,6 +65,31 @@ void main() {
     }
   }
 
+  /// The page over [bloc] as it is now, and no more than its first frame.
+  Future<void> pumpCounters(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+    double textScale = 1.0,
+    String? noteId,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: locale,
+      navigatorObservers: [AppNavigator.routeObserver],
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: BlocProvider<CounterBloc>.value(
+        value: bloc,
+        child: CounterManagementPage(noteId: noteId),
+      ),
+    ),
+  );
+
   Future<void> pumpPage(
     WidgetTester tester, {
     Size size = const Size(412, 915),
@@ -75,23 +101,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     bloc.add(LoadCounters(noteId: noteId));
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: locale,
-        navigatorObservers: [AppNavigator.routeObserver],
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        ),
-        home: BlocProvider<CounterBloc>.value(
-          value: bloc,
-          child: CounterManagementPage(noteId: noteId),
-        ),
-      ),
+    await pumpCounters(
+      tester,
+      locale: locale,
+      textScale: textScale,
+      noteId: noteId,
     );
     await settle(tester);
   }
@@ -336,6 +350,69 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+  });
+
+  group('On the Mac, before the page\'s note is read', () {
+    setUpAll(loadGoldenFonts);
+
+    testWidgets('a per-note counter takes no step and no value, and a shared '
+        'one does', (tester) async {
+      useMacLayout(tester);
+      const note = 'note-1';
+      final reps = await tester.runAsync(() async {
+        final id = await service.addCounter(
+          name: 'Reps',
+          startValue: 2,
+          scope: CounterScope.perNote,
+        );
+        await service.setValueForNote(id, 9, noteId: note);
+        await service.flush();
+        bloc.add(const LoadCounters());
+        await pumpEventQueue();
+        return id;
+      });
+      expect((bloc.state as CounterLoaded).loadedNoteId, isNull);
+
+      bool takesSteps(String id) => tester
+          .widgetList<IconButton>(
+            find.descendant(
+              of: card(id),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is IconButton &&
+                    w.icon is Icon &&
+                    {
+                      Icons.add_rounded,
+                      Icons.remove_rounded,
+                    }.contains((w.icon as Icon).icon),
+              ),
+            ),
+          )
+          .every((button) => button.onPressed != null);
+
+      await pumpCounters(tester, noteId: note);
+      // The bloc was made in real time, and answers in no frame alone.
+      await tester.pump();
+      expect(takesSteps(reps!), isFalse);
+      expect(takesSteps(laps), isTrue);
+      await tester.tap(
+        find.descendant(
+          of: card(reps),
+          matching: find.byTooltip(l10n.counterSetValue),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await settle(tester);
+      expect(takesSteps(reps), isTrue);
+      expect(
+        find.descendant(of: card(reps), matching: find.text('9')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   group('Return', () {

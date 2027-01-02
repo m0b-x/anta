@@ -55,6 +55,17 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     context.read<CounterBloc>().add(SetNoteContext(noteId: widget.noteId));
   }
 
+  /// Whether what [state] has for [counter] is the value this page counts. On
+  /// the Mac the counters can still be another note's ([_nameNoteToCounters])
+  /// while this page's is read, and until then nothing here sets a value over
+  /// the number shown.
+  bool _isRead(Counter counter, CounterLoaded state) =>
+      !MacLayout.active ||
+      widget.noteId == null ||
+      counter.scope == CounterScope.global ||
+      (state.loadedNoteId == widget.noteId &&
+          state.counterValues.containsKey(counter.id));
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -133,6 +144,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
                 currentValue: currentValue,
                 index: index,
                 noteId: widget.noteId,
+                isRead: _isRead(counter, state),
               );
             },
           );
@@ -219,12 +231,16 @@ class _CounterCard extends StatefulWidget {
   final int index;
   final String? noteId;
 
+  /// Whether [currentValue] is the page's own; its controls are off until it is.
+  final bool isRead;
+
   const _CounterCard({
     super.key,
     required this.counter,
     required this.currentValue,
     required this.index,
     this.noteId,
+    required this.isRead,
   });
 
   @override
@@ -496,13 +512,18 @@ class _CounterCardState extends State<_CounterCard> {
       children: [
         IconButton.outlined(
           icon: const Icon(Icons.remove_rounded),
-          onPressed: () => context.read<CounterBloc>().add(
-            DecrementCounter(counterId: counter.id, noteId: _effectiveNoteId),
-          ),
+          onPressed: widget.isRead
+              ? () => context.read<CounterBloc>().add(
+                  DecrementCounter(
+                    counterId: counter.id,
+                    noteId: _effectiveNoteId,
+                  ),
+                )
+              : null,
         ),
         const SizedBox(width: 8),
         GestureDetector(
-          onTap: () => _setValueDialog(context),
+          onTap: widget.isRead ? () => _setValueDialog(context) : null,
           child: Tooltip(
             message: AppLocalizations.of(context)!.counterSetValue,
             child: Container(
@@ -527,9 +548,14 @@ class _CounterCardState extends State<_CounterCard> {
         const SizedBox(width: 8),
         IconButton.outlined(
           icon: const Icon(Icons.add_rounded),
-          onPressed: () => context.read<CounterBloc>().add(
-            IncrementCounter(counterId: counter.id, noteId: _effectiveNoteId),
-          ),
+          onPressed: widget.isRead
+              ? () => context.read<CounterBloc>().add(
+                  IncrementCounter(
+                    counterId: counter.id,
+                    noteId: _effectiveNoteId,
+                  ),
+                )
+              : null,
         ),
       ],
     );
