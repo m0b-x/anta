@@ -6,7 +6,6 @@ import '../bloc/import_export/import_export_event.dart';
 import '../bloc/import_export/import_export_state.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
-import '../services/app_navigator.dart';
 import '../utils/custom_snackbar.dart';
 import 'app_dialogs.dart';
 
@@ -42,11 +41,17 @@ class ImportExportFeedback extends StatefulWidget {
 }
 
 class _ImportExportFeedbackState extends State<ImportExportFeedback> {
-  /// Whether the loading dialog is up, so that the listener pops it exactly
-  /// once on the terminal state transition.
-  bool _isLoadingShown = false;
+  /// The loading dialog of what runs, so that it is closed exactly once: as
+  /// the file is handed over, or on the terminal state.
+  LoadingDialog? _loading;
 
   bool get _answers => widget._isOfShell || !MacLayout.active;
+
+  @override
+  void dispose() {
+    _loading?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) =>
@@ -59,40 +64,33 @@ class _ImportExportFeedbackState extends State<ImportExportFeedback> {
     final operation = switch (state) {
       ImportExportInitial() => null,
       ImportExportInProgress() => state.operation,
+      ImportExportHandingOver() => state.operation,
+      ImportExportCalledOff() => state.operation,
       ImportExportExportSuccess() => state.operation,
       ImportExportImportSuccess() => state.operation,
       ImportExportFailure() => state.operation,
     };
     // The calendar's and the report's exports are answered by the page that
     // started them (`CalendarExportController`, D46): this page stays under
-    // them on the stack, and its dialog and bar would stack over theirs.
+    // them on the stack, and its dialog and bar would stack over theirs. The
+    // shell has no page under it and shows their dialog, and no more.
     if (operation == ImportExportOperation.exportCalendar ||
         operation == ImportExportOperation.exportText) {
+      if (widget._isOfShell) _showLoading(context, state);
       return;
     }
     if (!_answers) {
       if (state is ImportExportImportSuccess) widget.onImported?.call();
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    if (state is ImportExportInProgress) {
-      if (_isLoadingShown) return;
-      _isLoadingShown = true;
-      AppDialogs.showLoading(
-        context,
-        message: _progressMessage(state.operation, l10n),
-      );
+    _showLoading(context, state);
+    if (state is ImportExportInitial ||
+        state is ImportExportInProgress ||
+        state is ImportExportHandingOver) {
       return;
     }
 
-    if (state is ImportExportInitial) return;
-
-    // Terminal state: pop the loading dialog once if it's still up.
-    if (_isLoadingShown) {
-      _isLoadingShown = false;
-      AppNavigator.pop(context);
-    }
-
+    final l10n = AppLocalizations.of(context)!;
     // The shell speaks through the navigator, whose message finds its place
     // by what is in front: the columns, or a page over the window.
     _say(
@@ -108,15 +106,36 @@ class _ImportExportFeedbackState extends State<ImportExportFeedback> {
     context.read<ImportExportBloc>().add(const ImportExportReset());
   }
 
+  /// Opens the loading dialog as work begins, and closes it with whatever
+  /// state comes next.
+  void _showLoading(BuildContext context, ImportExportState state) {
+    if (state is ImportExportInitial) return;
+    if (state is ImportExportInProgress) {
+      _loading ??= AppDialogs.openLoading(
+        context,
+        message: _progressMessage(
+          state.operation,
+          AppLocalizations.of(context)!,
+        ),
+      );
+      return;
+    }
+    _loading?.close();
+    _loading = null;
+  }
+
   void _say(
     BuildContext context,
     ImportExportState state,
     AppLocalizations l10n,
   ) {
     if (state is ImportExportFailure) {
+      final label = state.saveFailed
+          ? l10n.fileSaveFailed
+          : _failureMessage(state.operation, l10n);
       CustomSnackbar.showError(
         context,
-        '${_failureMessage(state.operation, l10n)}: ${state.message}',
+        MacLayout.active ? label : '$label: ${state.message}',
       );
     } else if (state is ImportExportImportSuccess) {
       final summary = l10n.importedSummary(

@@ -1730,6 +1730,32 @@ void main() {
 
       expect(snapshotFolders(), isEmpty);
     });
+
+    test('a temp directory that does not exist yet, as on a Mac that never '
+        'wrote one, is made', () async {
+      await leaveInSidecar('work');
+      final missing = p.join(tempDir.path, 'Caches', 'anta');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async =>
+            call.method == 'getTemporaryDirectory' ? missing : tempDir.path,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => tempDir.path,
+        );
+        Directory(p.dirname(missing)).deleteSync(recursive: true);
+      });
+
+      final snapshot = await manager.snapshotForShare('work');
+
+      expect(p.dirname(p.dirname(snapshot)), missing);
+      expect(File(snapshot).existsSync(), isTrue);
+    });
   });
 
   group('the memoized open', () {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,11 +15,14 @@ import 'package:anta/models/export_format.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/export_destination.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
+import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
 
 /// D11 of `docs/calendar-header-roadmap.md`: the calendar and the overview
 /// can both be mounted, and the import/export bloc is app-wide, so each page
@@ -244,6 +249,153 @@ void main() {
 
     expect(resets(), 0);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  group('on the Mac', () {
+    const events = ImportExportOperation.exportCalendar;
+    const report = ImportExportOperation.exportText;
+
+    /// The turn a state is heard in, and the frame its message comes with.
+    Future<void> hear(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    /// Lets a message go, so that the next one is told from it.
+    Future<void> settle(WidgetTester tester) =>
+        tester.pumpAndSettle(const Duration(seconds: 10));
+
+    testWidgets('the events are saved, a panel that is called off frees the '
+        'page without a word, and a second save is spoken of', (tester) async {
+      useMacLayout(tester);
+      final calendar = CalendarExportController();
+      final overview = CalendarExportController();
+      await pumpPages(tester, calendar: calendar, overview: overview);
+
+      calendar.start(contexts['calendar']!, [event]);
+      final request = bloc.recorded.single as ExportCalendarRequested;
+      expect((request.save, request.share), (true, false));
+      emit(const ImportExportInProgress(events));
+      emit(const ImportExportHandingOver(events));
+      await tester.pump();
+      expect(calendar.isPending, isTrue);
+      // Another's that was called off is not this page's.
+      emit(const ImportExportCalledOff(ImportExportOperation.exportNote));
+      await tester.pump();
+      expect(calendar.isPending, isTrue);
+
+      emit(const ImportExportCalledOff(events));
+      await settle(tester);
+      expect(calendar.isPending, isFalse);
+      expect(resets(), 1);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
+
+      calendar.start(contexts['calendar']!, [event]);
+      expect(calendar.isPending, isTrue);
+      emit(
+        const ImportExportExportSuccess(
+          operation: events,
+          result: ExportResult(filePath: 'events.ics', eventsExported: 3),
+        ),
+      );
+      await hear(tester);
+      expect(find.text('3 events exported'), findsOneWidget);
+      expect(calendar.isPending, isFalse);
+      await settle(tester);
+    });
+
+    testWidgets('the report is sent beside its button or saved, and only a '
+        'saved one is spoken of', (tester) async {
+      useMacLayout(tester);
+      final page = CalendarExportController();
+      await pumpPages(
+        tester,
+        calendar: page,
+        overview: CalendarExportController(),
+      );
+      const anchor = Rect.fromLTWH(10, 20, 30, 40);
+      const success = ImportExportExportSuccess(
+        operation: report,
+        result: ExportResult(filePath: 'a.md', format: ExportFormat.markdown),
+      );
+      void start({bool save = false, Rect? anchor}) => page.startText(
+        contexts['calendar']!,
+        fileName: 'a.md',
+        text: '# Report',
+        format: ExportFormat.markdown,
+        save: save,
+        anchor: anchor,
+      );
+
+      start(anchor: anchor);
+      var request = bloc.recorded.last as ExportTextRequested;
+      expect((request.save, request.share), (false, true));
+      expect(request.anchor, anchor);
+      emit(success);
+      await settle(tester);
+      expect(page.isPending, isFalse);
+      expect(find.byType(OverlaySnackbarBody), findsNothing);
+
+      start(save: true);
+      request = bloc.recorded.last as ExportTextRequested;
+      expect((request.save, request.share), (true, false));
+      emit(const ImportExportInProgress(report));
+      emit(success);
+      await hear(tester);
+      expect(find.text('Report exported'), findsOneWidget);
+      await settle(tester);
+    });
+
+    testWidgets('a failure leaves out what the exception says, and a file '
+        'that could not be written has its own words', (tester) async {
+      useMacLayout(tester);
+      final page = CalendarExportController();
+      await pumpPages(
+        tester,
+        calendar: page,
+        overview: CalendarExportController(),
+      );
+      for (final (saveFailed, text) in [
+        (false, 'Could not export events'),
+        (true, 'Couldn\'t save the file'),
+      ]) {
+        page.start(contexts['calendar']!, [event]);
+        emit(
+          ImportExportFailure(
+            operation: events,
+            message: 'disk full',
+            saveFailed: saveFailed,
+          ),
+        );
+        await hear(tester);
+        expect(find.text(text), findsOneWidget);
+        expect(find.textContaining('disk full'), findsNothing);
+        expect(page.isPending, isFalse);
+        await settle(tester);
+      }
+    });
+
+    testWidgets('a press does nothing while another file is on its way', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final page = CalendarExportController();
+      await pumpPages(
+        tester,
+        calendar: page,
+        overview: CalendarExportController(),
+      );
+      final other = Completer<void>();
+      final held = FileDoor.instance.hold(() => other.future);
+      page.start(contexts['calendar']!, [event]);
+      expect(bloc.recorded, isEmpty);
+      expect(page.isPending, isFalse);
+
+      other.complete();
+      await held;
+      page.start(contexts['calendar']!, [event]);
+      expect(page.isPending, isTrue);
+    });
   });
 }
 

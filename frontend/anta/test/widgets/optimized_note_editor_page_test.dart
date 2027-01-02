@@ -8444,9 +8444,10 @@ class _TestExportService extends ImportExportService {
   final List<ExportResult> shared = <ExportResult>[];
 
   @override
-  Future<void> shareExport(ExportResult result) async {
+  Future<bool> shareExport(ExportResult result, {Rect? anchor}) async {
     shared.add(result);
     await cleanupExport(result);
+    return true;
   }
 }
 

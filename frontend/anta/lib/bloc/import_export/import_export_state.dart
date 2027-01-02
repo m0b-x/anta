@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../services/export_destination.dart';
 import '../../services/import_export_service.dart';
 
 /// Operation kind tracked in [ImportExportInProgress] / *Success / *Failure
@@ -31,6 +32,31 @@ final class ImportExportInProgress extends ImportExportState {
   final ImportExportOperation operation;
 
   const ImportExportInProgress(this.operation);
+
+  @override
+  List<Object?> get props => [operation];
+}
+
+/// The file is made and about to be handed over. The Mac alone says so: its
+/// loading dialog has to be gone before the system's panel opens, and would
+/// lie under it. The phone's stays up under the share sheet.
+final class ImportExportHandingOver extends ImportExportState {
+  final ImportExportOperation operation;
+
+  const ImportExportHandingOver(this.operation);
+
+  @override
+  List<Object?> get props => [operation];
+}
+
+/// The person closed the panel or the picker without a choice: nothing left
+/// the app and nothing failed. An end like the two others, or whoever waits
+/// for its export would wait for good. The Mac alone says so; on the phone a
+/// dismissed sheet ends as exported.
+final class ImportExportCalledOff extends ImportExportState {
+  final ImportExportOperation operation;
+
+  const ImportExportCalledOff(this.operation);
 
   @override
   List<Object?> get props => [operation];
@@ -76,12 +102,17 @@ final class ImportExportFailure extends ImportExportState {
   /// its plain failure, not a fault.
   final bool refusedShared;
 
+  /// The file was made, and could not be written where the person chose
+  /// ([FileSaveException]).
+  final bool saveFailed;
+
   const ImportExportFailure({
     required this.operation,
     required this.message,
     this.refusedShared = false,
+    this.saveFailed = false,
   });
 
   @override
-  List<Object?> get props => [operation, message, refusedShared];
+  List<Object?> get props => [operation, message, refusedShared, saveFailed];
 }

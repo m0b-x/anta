@@ -962,10 +962,12 @@ void main() {
         await settle(tester);
         expect(find.byType(AlertDialog), findsNothing);
         // The share sheet is what says that one went well, as on the phone.
+        // What the exception says is left out, as it is not on the phone.
         expect(
-          find.text('${l10n.noteExportError}: no room'),
+          find.text(l10n.noteExportError),
           fails ? findsOneWidget : findsNothing,
         );
+        expect(find.textContaining('no room'), findsNothing);
         expect(bloc.state, isA<ImportExportInitial>());
       }
     });

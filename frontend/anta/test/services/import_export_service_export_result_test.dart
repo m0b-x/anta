@@ -10,11 +10,13 @@ import 'package:anta/models/calendar_event.dart';
 import 'package:anta/services/database_manager.dart';
 import 'package:anta/repositories/folder_repository.dart';
 import 'package:anta/repositories/note_repository.dart';
+import 'package:anta/services/export_destination.dart';
 import 'package:anta/services/folder_storage_service.dart';
 import 'package:anta/services/import_export_service.dart';
 import 'package:anta/services/note_storage_service.dart';
 
 import '../database/support/db_test_support.dart';
+import '../widgets/support/settings_platform_fakes.dart';
 
 /// What `shareExport` leaves behind: a temporary export is deleted after the
 /// share sheet returns, however it returned, and a file the app keeps —
@@ -330,6 +332,63 @@ void main() {
       await service.cleanupExport(ExportResult.snapshot(file.path));
 
       expect(file.readAsStringSync(), 'payload');
+    });
+  });
+
+  // The Mac's other way out: nobody but the app itself reads the temporary
+  // file, so it goes at once, however the panel ended.
+  group('a save', () {
+    late FakeFilePicker picker;
+    late File place;
+
+    setUp(() {
+      picker = FakeFilePicker()..install();
+      place = File(p.join(dir.path, 'saved'));
+      addTearDown(() => ExportDestination.lastFolder = null);
+    });
+
+    for (final (outcome, isSaved) in [('saved', true), ('called off', false)]) {
+      test('$outcome takes the temporary export, and a snapshot with its '
+          'folder, and leaves a kept file', () async {
+        picker.nextPlace = isSaved ? place.path : null;
+        final folder = Directory(
+          p.join(dir.path, '${DatabaseManager.shareSnapshotPrefix}1'),
+        )..createSync();
+        final snapshot = File(p.join(folder.path, 'gym_notes.db'))
+          ..writeAsStringSync('a database');
+        final temp = write('export.zip');
+        final kept = write('live.db');
+
+        expect(
+          await service.saveExport(ExportResult.snapshot(snapshot.path)),
+          isSaved,
+        );
+        expect(folder.existsSync(), isFalse);
+        expect(picker.saves.single.name, 'gym_notes.db');
+        expect(picker.saves.single.extensions, ['db']);
+        if (isSaved) expect(place.readAsStringSync(), 'a database');
+
+        expect(
+          await service.saveExport(ExportResult(filePath: temp.path)),
+          isSaved,
+        );
+        expect(temp.existsSync(), isFalse);
+
+        await service.saveExport(ExportResult.file(kept.path));
+        expect(kept.readAsStringSync(), 'payload');
+      });
+    }
+
+    test('that fails takes the temporary export too', () async {
+      picker.nextPlace = p.join(dir.path, 'gone', 'saved.zip');
+      final temp = write('export.zip');
+
+      await expectLater(
+        service.saveExport(ExportResult(filePath: temp.path)),
+        throwsA(isA<FileSaveException>()),
+      );
+
+      expect(temp.existsSync(), isFalse);
     });
   });
 }

@@ -1394,8 +1394,10 @@ class _Imports extends Fake implements ImportExportService {
   );
 
   @override
-  Future<void> shareExport(ExportResult result) async =>
-      _library.acts.add('send ${result.filePath} ${result.format!.name}');
+  Future<bool> shareExport(ExportResult result, {Rect? anchor}) async {
+    _library.acts.add('send ${result.filePath} ${result.format!.name}');
+    return true;
+  }
 }
 
 /// The bar and the counters of an editor nobody types in.

@@ -219,9 +219,10 @@ class _SharingService extends ImportExportService {
   final List<String> sharedText = [];
 
   @override
-  Future<void> shareExport(ExportResult result) async {
+  Future<bool> shareExport(ExportResult result, {Rect? anchor}) async {
     shared.add(result);
     sharedText.add(await File(result.filePath).readAsString());
     await cleanupExport(result);
+    return true;
   }
 }

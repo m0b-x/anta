@@ -45,6 +45,47 @@ class FakeFilePicker extends FilePickerPlatform {
     return path == null ? null : _PickedFile(path);
   }
 
+  /// Where the next save panel's file goes; `null` is a panel called off.
+  String? nextPlace;
+
+  /// What each save panel was asked with.
+  final List<
+    ({String name, int bytes, String? folder, List<String>? extensions})
+  >
+  saves = [];
+
+  /// Run while a save panel stands, before it answers.
+  Future<void> Function()? whileSaving;
+
+  /// The Mac's: the system answers a path, and the package writes [bytes]
+  /// there, over whatever stood in the place.
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    saves.add((
+      name: fileName,
+      bytes: bytes.length,
+      folder: initialDirectory,
+      extensions: allowedExtensions,
+    ));
+    await whileSaving?.call();
+    if (failure case final failure?) throw failure;
+    final place = nextPlace;
+    if (place == null) return null;
+    await File(place).writeAsBytes(bytes);
+    return Uri.file(place);
+  }
+
   /// Puts this picker in place for the current test and the plugin's own
   /// back afterwards.
   void install() {

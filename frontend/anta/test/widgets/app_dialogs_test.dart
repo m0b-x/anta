@@ -1124,4 +1124,116 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     });
   });
+
+  group('a loading dialog', () {
+    Future<BuildContext> pump(WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: Text('page')),
+        ),
+      );
+      return tester.element(find.text('page'));
+    }
+
+    testWidgets('on the phone is there with the next frame, and goes with the '
+        'work', (tester) async {
+      final page = await pump(tester);
+      AppDialogs.showLoading(page, message: 'Working');
+      await tester.pump();
+      expect(find.text('Working'), findsOneWidget);
+      Navigator.pop(page);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      final work = Completer<int>();
+      final result = AppDialogs.runWithLoading<int>(
+        page,
+        message: 'Working',
+        work: () => work.future,
+      );
+      await tester.pump();
+      expect(find.text('Working'), findsOneWidget);
+      work.complete(7);
+      expect(await result, 7);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('page'), findsOneWidget);
+    });
+
+    testWidgets('on the Mac waits, and work that is quicker shows none and '
+        'pops no page', (tester) async {
+      useMacLayout(tester);
+      final root = await pump(tester);
+      unawaited(
+        Navigator.of(root).push(
+          MaterialPageRoute<void>(builder: (_) => const Text('over it')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = tester.element(find.text('over it'));
+
+      final slow = Completer<int>();
+      var result = AppDialogs.runWithLoading<int>(
+        page,
+        message: 'Working',
+        work: () => slow.future,
+      );
+      await tester.pump(ShellMetrics.busyDelay);
+      expect(find.text('Working'), findsOneWidget);
+      slow.complete(1);
+      expect(await result, 1);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('over it'), findsOneWidget);
+
+      final quicker = Completer<int>();
+      result = AppDialogs.runWithLoading<int>(
+        page,
+        message: 'Working',
+        work: () => quicker.future,
+      );
+      await tester.pump(
+        ShellMetrics.busyDelay - const Duration(milliseconds: 1),
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      quicker.complete(2);
+      expect(await result, 2);
+      await tester.pump(ShellMetrics.busyDelay);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('over it'), findsOneWidget);
+
+      await expectLater(
+        AppDialogs.runWithLoading<int>(
+          page,
+          message: 'Working',
+          work: () async => throw StateError('no'),
+        ),
+        throwsStateError,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('over it'), findsOneWidget);
+    });
+
+    testWidgets('closed twice takes one dialog, and one whose page is gone '
+        'never comes', (tester) async {
+      useMacLayout(tester);
+      final page = await pump(tester);
+      final loading = AppDialogs.openLoading(page, message: 'Working');
+      await tester.pump(ShellMetrics.busyDelay);
+      expect(find.text('Working'), findsOneWidget);
+      loading
+        ..close()
+        ..close();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('page'), findsOneWidget);
+
+      AppDialogs.openLoading(page, message: 'Working');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(ShellMetrics.busyDelay);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

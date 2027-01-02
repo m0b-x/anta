@@ -991,6 +991,9 @@ class DatabaseManager {
   /// disk — takes its folder with it before the error reaches the caller.
   Future<String> snapshotForShare(String name) async {
     final tempDir = await getTemporaryDirectory();
+    // A Mac that never wrote one has no such folder yet, and listing it would
+    // fail the copy.
+    await tempDir.create(recursive: true);
     await for (final entity in tempDir.list(followLinks: false)) {
       if (entity is Directory &&
           p.basename(entity.path).startsWith(shareSnapshotPrefix)) {

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, visibleForTesting;
+import 'package:flutter/widgets.dart' show Rect, WidgetsBinding;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../constants/app_constants.dart';
 import '../constants/json_keys.dart';
 import '../constants/temp_file_names.dart';
+import '../core/mac_layout.dart';
 import '../models/calendar_event.dart';
 import '../models/export_format.dart';
 import '../models/folder.dart';
@@ -22,6 +24,7 @@ import '../utils/ics_serializer.dart';
 import '../utils/text_fit.dart';
 import 'database_manager.dart';
 import 'duplicate_name_exception.dart';
+import 'export_destination.dart';
 import 'folder_storage_service.dart';
 import 'note_storage_service.dart';
 
@@ -641,17 +644,49 @@ class ImportExportService {
   /// database snapshot ([ExportResult.isSnapshot]) is stricter still: it
   /// goes only once the sheet is done reading it ([_shareReleased]), else it
   /// waits for the next share or the launch sweep.
-  Future<void> shareExport(ExportResult result) async {
+  ///
+  /// [anchor] is what the Mac's picker opens beside ([ShareAnchor]); nothing
+  /// reads it elsewhere. Answers false when the sheet was closed without a
+  /// choice, as far as the platform can tell.
+  Future<bool> shareExport(ExportResult result, {Rect? anchor}) async {
     ShareResult? shared;
     try {
       shared = await SharePlus.instance.share(
-        ShareParams(files: [XFile(result.filePath)]),
+        ShareParams(
+          files: [XFile(result.filePath)],
+          sharePositionOrigin: _inWindow(anchor),
+        ),
       );
+      return shared.status != ShareResultStatus.dismissed;
     } finally {
       final release = result.isSnapshot
           ? _shareReleased(shared)
           : !_desktopMayStillRead(shared);
       if (release) await cleanupExport(result);
+    }
+  }
+
+  /// [anchor] as far as it is in the window by now. Null off the Mac, where
+  /// the sheet has a place of its own.
+  static Rect? _inWindow(Rect? anchor) {
+    if (anchor == null || !MacLayout.active) return null;
+    final view = WidgetsBinding.instance.platformDispatcher.implicitView;
+    if (view == null) return anchor;
+    return ShareAnchor.within(
+      anchor,
+      view.physicalSize / view.devicePixelRatio,
+    );
+  }
+
+  /// Asks where the exported file is to be saved and saves it there
+  /// ([ExportDestination.save]), a database's copy as well. False when the
+  /// person called it off. However it ends, the temporary file goes at once:
+  /// nobody else was given it.
+  Future<bool> saveExport(ExportResult result) async {
+    try {
+      return await ExportDestination.save(File(result.filePath));
+    } finally {
+      await cleanupExport(result);
     }
   }
 

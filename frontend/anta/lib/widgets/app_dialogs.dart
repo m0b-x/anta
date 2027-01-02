@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import 'automation_id.dart';
 import '../l10n/app_localizations.dart';
@@ -15,6 +18,42 @@ import 'icon_picker_dialog.dart';
 /// bar's share (`null` draws it indeterminate), and whether Cancel takes a
 /// tap.
 typedef ProgressDialogState = ({int step, double? fraction, bool canCancel});
+
+/// A loading dialog that may not have come yet, or never does
+/// ([AppDialogs.openLoading]).
+class LoadingDialog {
+  LoadingDialog._(this._context, this._message) {
+    if (MacLayout.active) {
+      _wait = Timer(ShellMetrics.busyDelay, _show);
+    } else {
+      _show();
+    }
+  }
+
+  final BuildContext _context;
+  final String _message;
+  Timer? _wait;
+  bool _isShown = false;
+
+  void _show() {
+    if (!_context.mounted) return;
+    _isShown = true;
+    AppDialogs.showLoading(_context, message: _message);
+  }
+
+  /// The work is over: takes the dialog away if it came, and sees to it that
+  /// it does not come any more. Safe to call twice.
+  void close() {
+    cancel();
+    if (!_isShown) return;
+    _isShown = false;
+    if (_context.mounted) AppNavigator.pop(_context);
+  }
+
+  /// Only keeps a dialog that has not come from coming, for an owner that is
+  /// being disposed and can pop nothing.
+  void cancel() => _wait?.cancel();
+}
 
 /// Unified dialog system for the entire app.
 ///
@@ -332,7 +371,17 @@ class AppDialogs {
     );
   }
 
-  /// Convenience wrapper: shows a loading dialog, runs [work], then dismisses.
+  /// [showLoading] for work with a file or a database: at once on the phone,
+  /// and on the Mac only when the work outlasts [ShellMetrics.busyDelay], so
+  /// that what is quick does not flash. The caller closes what it gets, never
+  /// the route: a pop for a dialog that never came would take the page.
+  static LoadingDialog openLoading(
+    BuildContext context, {
+    required String message,
+  }) => LoadingDialog._(context, message);
+
+  /// Convenience wrapper: opens a loading dialog ([openLoading]), runs [work],
+  /// then dismisses.
   ///
   /// Returns the result of [work]. If the widget is unmounted during execution
   /// the pop is skipped safely.
@@ -341,14 +390,11 @@ class AppDialogs {
     required String message,
     required Future<T> Function() work,
   }) async {
-    showLoading(context, message: message);
+    final loading = openLoading(context, message: message);
     try {
-      final result = await work();
-      if (context.mounted) AppNavigator.pop(context);
-      return result;
-    } catch (_) {
-      if (context.mounted) AppNavigator.pop(context);
-      rethrow;
+      return await work();
+    } finally {
+      loading.close();
     }
   }
 
