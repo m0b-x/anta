@@ -992,9 +992,12 @@ class AlertScheduler {
   ///
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason. A
   /// test ring is left out: it has no event to show and nothing to toggle.
+  ///
+  /// Throws where the calendar or the settings cannot be read: an empty list
+  /// says that nothing is coming.
   Future<List<AlertHubEntry>> hubEntries() async {
     final sources = await _readPlanSources();
-    if (sources == null) return const [];
+    if (sources == null) throw StateError('the alerts cannot be planned');
 
     final now = _clock();
     final (:events, :settings, :shareAlerts) = sources;
@@ -1142,16 +1145,11 @@ class AlertScheduler {
     }
   }
 
-  /// [hubEntries] for a page that holds no scheduler, swallowing every failure
-  /// into an empty list — the [nextFiresForEventById] rule.
-  static Future<List<AlertHubEntry>> hubEntriesOrEmpty() async {
+  /// [hubEntries] for a page that holds no scheduler. A failure is the page's
+  /// to answer: one that reads again and again keeps the rows it shows.
+  static Future<List<AlertHubEntry>> readHubEntries() async {
     if (_instance == null && !_hasGateway) return const [];
-    try {
-      return await (await getInstance()).hubEntries();
-    } catch (e) {
-      debugPrint('[AlertScheduler] hub entries failed: $e');
-      return const [];
-    }
+    return (await getInstance()).hubEntries();
   }
 
   /// Every digest's next fires as the hub lists them, soonest first.
@@ -1164,6 +1162,7 @@ class AlertScheduler {
   /// to list is left out, as it is from the plan.
   ///
   /// A read outside the serialized chain, for [nextFiresForEvent]'s reason.
+  /// Throws where the calendar cannot be read, as [hubEntries] does.
   Future<List<DigestHubEntry>> digestEntries() async {
     await _resolveQuietly(EventSkipService.getInstance(), 'skips');
     await _resolveQuietly(PublicHolidayService.getInstance(), 'holidays');
@@ -1171,13 +1170,7 @@ class AlertScheduler {
     // An allowlist decides by the catalogue: with none published, every
     // partner's event would sit on their side of `*mine` and `*partner`.
     await _resolveQuietly(CategoryService.getInstance(), 'categories');
-    final CalendarEventService eventService;
-    try {
-      eventService = await CalendarEventService.getInstance();
-    } catch (e) {
-      debugPrint('[AlertScheduler] digest entries setup failed: $e');
-      return const [];
-    }
+    final eventService = await CalendarEventService.getInstance();
     // The pass's week start, so a report row names the span that is armed.
     var weekStart = CalendarWeekStart.monday;
     try {
@@ -1245,16 +1238,11 @@ class AlertScheduler {
     return entries;
   }
 
-  /// [digestEntries] for a page that holds no scheduler, swallowing every
-  /// failure into an empty list — the [hubEntriesOrEmpty] rule.
-  static Future<List<DigestHubEntry>> digestEntriesOrEmpty() async {
+  /// [digestEntries] for a page that holds no scheduler, by
+  /// [readHubEntries]' rule.
+  static Future<List<DigestHubEntry>> readDigestEntries() async {
     if (_instance == null && !_hasGateway) return const [];
-    try {
-      return await (await getInstance()).digestEntries();
-    } catch (e) {
-      debugPrint('[AlertScheduler] digest entries failed: $e');
-      return const [];
-    }
+    return (await getInstance()).digestEntries();
   }
 
   /// The hub's *Recent* section (OS-4, **B7**): every registration that

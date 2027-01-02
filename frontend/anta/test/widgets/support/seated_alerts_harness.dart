@@ -15,6 +15,7 @@ import 'package:anta/models/partner_look.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/pages/alerts_page.dart';
 import 'package:anta/services/calendar_event_service.dart';
+import 'package:anta/services/event_digest_service.dart';
 import 'package:anta/services/permission_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -26,7 +27,8 @@ import 'shell_harness.dart';
 /// Monday of June 2025 that is the same whenever the suite runs.
 ///
 /// Its clock starts at [start] and goes with the test's own, so a pump of an
-/// hour makes an alert of that hour pass.
+/// hour makes an alert of that hour pass. What a switch writes lands in the
+/// facades, and the next read of the page has it from there.
 class SeatedAlerts {
   SeatedAlerts._();
 
@@ -155,8 +157,17 @@ class SeatedAlerts {
   int reads = 0;
   int historyReads = 0;
 
-  /// Completed by a test that holds the first read back.
+  /// Completed by a test that holds a read back, which answers what was stored
+  /// as it began.
   Completer<void>? heldBack;
+  bool failsToRead = false;
+
+  /// Completed by a test that holds a switch's write back.
+  Completer<void>? heldWrite;
+  bool failsToWrite = false;
+
+  /// What the clock has gone on by while no timer of this process ran.
+  Duration slept = Duration.zero;
 
   late CalendarBloc bloc;
   late ShellHarness shell;
@@ -169,12 +180,21 @@ class SeatedAlerts {
     reads = 0;
     historyReads = 0;
     heldBack = null;
+    failsToRead = false;
+    heldWrite = null;
+    failsToWrite = false;
+    slept = Duration.zero;
     shell = ShellHarness();
     bloc = CalendarBloc(
       service: Completer<CalendarEventService>().future,
       alertReconciler: (_, _) async {},
-      alertWriter: (_, _, {knownIds}) async {},
+      alertWriter: (eventId, alerts, {knownIds}) async {
+        await _write();
+        _own = {..._own, eventId: List.unmodifiable(alerts)};
+        EventAlerts.updateCache(byEvent: _own);
+      },
       allAlertsReconciler: (_) async {},
+      digestWriter: () async => _DigestSwitch(_write),
     );
     hold(const []);
     CalendarCategories.updateCache(const [gym]);
@@ -186,6 +206,28 @@ class SeatedAlerts {
     EventDigests.resetCache();
     CalendarCategories.updateCache(const []);
   }
+
+  Map<String, List<EventAlert>> _own = {};
+
+  Future<void> _write() async {
+    await heldWrite?.future;
+    if (failsToWrite) throw StateError('the disk is full');
+  }
+
+  /// [entries], each of an event's own alerts as it is stored by now.
+  List<AlertHubEntry> _stored() => [
+    for (final entry in entries)
+      AlertHubEntry(
+        event: entry.event,
+        alert: EventAlerts.alertsFor(entry.event.id).firstWhere(
+          (alert) => alert.id == entry.alert.id,
+          orElse: () => entry.alert,
+        ),
+        day: entry.day,
+        fireAt: entry.fireAt,
+        partnerName: entry.partnerName,
+      ),
+  ];
 
   /// Has the calendar hold [events], which an inherited alert's switch reads.
   void hold(List<CalendarEvent> events) {
@@ -206,29 +248,55 @@ class SeatedAlerts {
   /// Seats the page as the sidebar's Alerts does, in an app that is mounted.
   Future<void> open(WidgetTester tester) async {
     final mounted = tester.binding.clock.now();
+    _own = {
+      for (final entry in entries)
+        if (entry.alert.categoryId == null)
+          entry.event.id: List.unmodifiable([entry.alert]),
+    };
+    EventAlerts.updateCache(byEvent: _own);
     unawaited(
       shell.open(
         const NavDestination(NavDestinationKind.alerts),
         page: AlertsPage.forTesting(
           loadEntries: () async {
             reads++;
+            if (failsToRead) throw StateError('not read');
+            final stored = _stored();
             await heldBack?.future;
-            return entries;
+            return stored;
           },
           loadRecent: () async {
             historyReads++;
             return const [];
           },
-          loadDigests: () async => sendings,
+          loadDigests: () async =>
+              failsToRead ? throw StateError('not read') : sendings,
           loadPartnerLook: () async => partnerLook,
           permissions: permissions,
           afterDigestSaved: (_) async => false,
-          clock: () =>
-              start.add(tester.binding.clock.now().difference(mounted)),
+          clock: () => start
+              .add(tester.binding.clock.now().difference(mounted))
+              .add(slept),
         ),
       ),
     );
     await tester.pump();
     await tester.pump();
+  }
+}
+
+/// The one write a digest's switch makes.
+class _DigestSwitch extends Fake implements DigestWriter {
+  _DigestSwitch(this._write);
+
+  final Future<void> Function() _write;
+
+  @override
+  Future<void> setEnabled(String id, bool enabled) async {
+    await _write();
+    EventDigests.updateCache([
+      for (final digest in EventDigests.all)
+        digest.id == id ? digest.copyWith(enabled: enabled) : digest,
+    ]);
   }
 }

@@ -3586,6 +3586,15 @@ void main() {
   });
 
   group('the hub', () {
+    test('says so where its plan cannot be read: an empty list is a calendar '
+        'with nothing ahead', () async {
+      await seed(event: eventOf());
+      final scheduler = schedulerOf();
+      await db.customStatement('ALTER TABLE user_settings RENAME TO away');
+
+      await expectLater(scheduler.hubEntries(), throwsStateError);
+    });
+
     test('lists what is armed, soonest first', () async {
       await seed(
         event: eventOf(

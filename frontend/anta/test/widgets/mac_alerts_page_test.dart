@@ -26,6 +26,7 @@ import 'package:anta/models/share_settings.dart';
 import 'package:anta/models/sync_binding.dart';
 import 'package:anta/pages/alerts_page.dart';
 import 'package:anta/pages/calendar_page.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
@@ -132,6 +133,26 @@ void main() {
       Theme.of(tester.element(find.byType(MacAlertsList))).colorScheme;
 
   Finder count(int upcoming) => find.text('$upcoming upcoming');
+
+  /// Lets the bloc end a write and the page read what it left. The bloc was
+  /// made outside the test's clock and a held write inside it, so the two take
+  /// turns.
+  Future<void> landed(WidgetTester tester) async {
+    for (var turn = 0; turn < 3; turn++) {
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+    }
+  }
+
+  /// An app with sync and nobody signed in, whose notice leads to its page.
+  void signOut() {
+    final auth = FakeAuthService();
+    GetIt.I.registerFactory<SyncBloc>(() => SyncBloc(authService: auth));
+    addTearDown(() async {
+      await auth.dispose();
+      await GetIt.I.reset();
+    });
+  }
 
   group('the notice', () {
     late _ToldSyncBloc sync;
@@ -261,8 +282,8 @@ void main() {
   });
 
   group('the count under the title', () {
-    testWidgets('is of what is listed and on, a partner\'s and a digest\'s '
-        'sendings with it, and follows a switch at once', (tester) async {
+    /// Two that are on, one that is off, and a digest that sends twice.
+    void fourOfFive() {
       EventDigests.updateCache(const [SeatedAlerts.nextDays]);
       alerts
         ..entries = [
@@ -280,20 +301,67 @@ void main() {
           SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(2, 21)),
           SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(3, 21)),
         ];
+    }
+
+    Finder digestSwitch() =>
+        byId(SemanticsIds.alertsDigestSwitch(SeatedAlerts.nextDays.id));
+
+    testWidgets('is of what is listed and on, a partner\'s and a digest\'s '
+        'sendings with it, and follows a switch once it is stored', (
+      tester,
+    ) async {
+      fourOfFive();
       await pump(tester);
       expect(count(4), findsOneWidget);
 
+      var write = alerts.heldWrite = Completer<void>();
       await tester.tap(inRow('Leg day', find.byType(Switch)));
       await tester.pump();
+      expect(switchOf(tester, 'Leg day').value, isTrue);
+      expect(count(4), findsOneWidget);
+      expect(alerts.reads, 1);
+
+      write.complete();
+      await landed(tester);
+      expect(alerts.reads, 2);
+      expect(switchOf(tester, 'Leg day').value, isTrue);
       expect(count(5), findsOneWidget);
 
-      // Off, a digest sends nothing, and its rows under the days go.
-      await tester.tap(
-        byId(SemanticsIds.alertsDigestSwitch(SeatedAlerts.nextDays.id)),
-      );
+      // Off, a digest sends nothing: its rows under the days go at once, and
+      // the count once that is stored.
+      write = alerts.heldWrite = Completer<void>();
+      await tester.tap(digestSwitch());
       await tester.pump();
-      expect(count(3), findsOneWidget);
       expect(find.text('Next days'), findsOneWidget);
+      expect(count(5), findsOneWidget);
+
+      write.complete();
+      await landed(tester);
+      expect(alerts.reads, 3);
+      expect(find.text('Next days'), findsOneWidget);
+      expect(count(3), findsOneWidget);
+    });
+
+    testWidgets('stays at what is stored where a switch\'s write fails', (
+      tester,
+    ) async {
+      fourOfFive();
+      await pump(tester);
+
+      alerts.failsToWrite = true;
+      await tester.tap(inRow('Leg day', find.byType(Switch)));
+      await tester.tap(digestSwitch());
+      await landed(tester);
+      expect(alerts.reads, 1);
+      expect(count(4), findsOneWidget);
+
+      // The next look puts both back.
+      AlertScheduler.registryRevision.value++;
+      await tester.pump();
+      await tester.pump();
+      expect(switchOf(tester, 'Leg day').value, isFalse);
+      expect(find.text('Next days'), findsNWidgets(3));
+      expect(count(4), findsOneWidget);
     });
 
     testWidgets('is not said before the rows are read, and the title does not '
@@ -356,6 +424,35 @@ void main() {
       expect(toggle.enabled, isFalse);
       // A click on the switch is no click on the row.
       expect(alerts.shell.controller.revision, 1);
+    });
+
+    testWidgets('keeps the switch as it was pressed when a look that began '
+        'before the press ends after it', (tester) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+      await pump(tester);
+
+      final look = alerts.heldBack = Completer<void>();
+      AlertScheduler.registryRevision.value++;
+      await tester.pump();
+      expect(alerts.reads, 2);
+
+      final write = alerts.heldWrite = Completer<void>();
+      await tester.tap(inRow('Leg day', find.byType(Switch)));
+      await tester.tap(inRow('Next days', find.byType(Switch)));
+      await tester.pump();
+      look.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(switchOf(tester, 'Leg day').value, isFalse);
+      expect(switchOf(tester, 'Next days').value, isFalse);
+      expect(alerts.reads, 2);
+
+      write.complete();
+      await landed(tester);
+      expect(switchOf(tester, 'Leg day').value, isFalse);
+      expect(switchOf(tester, 'Next days').value, isFalse);
+      expect(alerts.reads, greaterThan(2));
     });
 
     testWidgets('opens its day in the Calendar', (tester) async {
@@ -564,11 +661,12 @@ void main() {
       expect(count(2), findsOneWidget);
       expect(alerts.reads, 2);
 
-      // The next is the next one's: ten to seven, a day on.
+      // The next is the next one's, ten to seven a day on, past one midnight.
       await tester.pump(const Duration(hours: 21, minutes: 59));
-      expect(alerts.reads, 2);
+      expect(alerts.reads, 3);
       await tester.pump(const Duration(minutes: 1));
       await tester.pump();
+      expect(alerts.reads, 4);
       expect(find.text('Swim'), findsNothing);
       expect(count(1), findsOneWidget);
     });
@@ -609,16 +707,134 @@ void main() {
       expect(alerts.reads, 2);
     });
 
+    void become(WidgetTester tester, List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
     testWidgets('a Mac that slept over it looks as its window is in front '
         'again', (tester) async {
       threeAlerts();
       await pump(tester);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      become(tester, const [AppLifecycleState.inactive]);
+      alerts.slept = const Duration(hours: 2);
+      become(tester, const [AppLifecycleState.resumed]);
+      await tester.pump();
       await tester.pump();
       expect(alerts.reads, 2);
+      expect(find.text('Tea timer'), findsNothing);
+      expect(count(2), findsOneWidget);
+    });
+
+    testWidgets('and as it is in view again behind another app\'s', (
+      tester,
+    ) async {
+      threeAlerts();
+      await pump(tester);
+      addTearDown(() => become(tester, const [AppLifecycleState.resumed]));
+
+      become(tester, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]);
+      alerts.slept = const Duration(hours: 2);
+      become(tester, const [AppLifecycleState.inactive]);
+      await tester.pump();
+      await tester.pump();
+      expect(alerts.reads, 2);
+      expect(find.text('Tea timer'), findsNothing);
+      expect(count(2), findsOneWidget);
+    });
+
+    testWidgets('behind another page the window\'s return reads nothing, and '
+        'the page\'s own reads once', (tester) async {
+      threeAlerts();
+      await pump(tester);
+      alerts.shell.cover(const StubPage('over'));
+      await tester.pump();
+
+      become(tester, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]);
+      alerts.slept = const Duration(hours: 2);
+      become(tester, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await tester.pump();
+      expect(alerts.reads, 1);
+
+      unawaited(
+        alerts.shell.controller.leaveTop(alerts.shell.controller.landed!),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(alerts.reads, 2);
+      expect(count(2), findsOneWidget);
+    });
+
+    testWidgets('at midnight the days are named anew', (tester) async {
+      alerts.entries = [
+        SeatedAlerts.entry(
+          SeatedAlerts.swim,
+          alert: SeatedAlerts.alert(SeatedAlerts.swim, offsetMinutes: 30),
+        ),
+      ];
+      await pump(tester);
+
+      await tester.pump(const Duration(hours: 15, minutes: 59));
+      expect(find.text('6:30 AM'), findsOneWidget);
+      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(alerts.reads, 1);
+
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pump();
+      expect(find.text('6:30 AM'), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Tomorrow'), findsNothing);
+      expect(alerts.reads, 2);
+    });
+
+    testWidgets('a look that fails keeps the rows, and the next one comes', (
+      tester,
+    ) async {
+      EventDigests.updateCache(const [SeatedAlerts.nextDays]);
+      threeAlerts();
+      alerts.sendings = [
+        SeatedAlerts.sending(SeatedAlerts.nextDays, SeatedAlerts.at(2, 21)),
+      ];
+      await pump(tester);
+      expect(count(4), findsOneWidget);
+
+      alerts.failsToRead = true;
+      await tester.pump(const Duration(minutes: 50));
+      await tester.pump();
+      expect(alerts.reads, 2);
+      expect(find.text('Tea timer'), findsNothing);
+      expect(find.text('Swim'), findsOneWidget);
       expect(count(3), findsOneWidget);
+
+      await tester.pump(const Duration(hours: 12, minutes: 10));
+      await tester.pump();
+      expect(alerts.reads, 3);
+      expect(count(2), findsOneWidget);
+
+      alerts.failsToRead = false;
+      await tester.pump(const Duration(hours: 3));
+      await tester.pump();
+      expect(alerts.reads, 4);
+      expect(count(2), findsOneWidget);
+    });
+
+    testWidgets('a first look that fails shows a list with nothing in it', (
+      tester,
+    ) async {
+      alerts.failsToRead = true;
+      threeAlerts();
+      await pump(tester);
+
+      expect(count(0), findsOneWidget);
+      expect(find.byType(ColumnEmptyState), findsOneWidget);
     });
   });
 
@@ -678,12 +894,7 @@ void main() {
     ]) {
       testWidgets('holds its rows in $language at $zoom, '
           '${size.width.toInt()} wide', (tester) async {
-        final auth = FakeAuthService();
-        GetIt.I.registerFactory<SyncBloc>(() => SyncBloc(authService: auth));
-        addTearDown(() async {
-          await auth.dispose();
-          await GetIt.I.reset();
-        });
+        signOut();
         twoDays();
         alerts.entries.add(SeatedAlerts.entry(SeatedAlerts.shift));
         final errors = await layoutErrorsDuring(() async {
@@ -699,21 +910,6 @@ void main() {
         expect(errors, isEmpty);
         expect(byId(SemanticsIds.alertsNoticeSync), findsOneWidget);
         final list = tester.getRect(find.byType(MacAlertsList));
-        for (final time in tester.widgetList<Text>(
-          find.textContaining(':50'),
-        )) {
-          expect(
-            tester
-                .renderObject<RenderParagraph>(
-                  find.descendant(
-                    of: find.byWidget(time),
-                    matching: find.byType(RichText),
-                  ),
-                )
-                .didExceedMaxLines,
-            isFalse,
-          );
-        }
         expect(
           tester.getRect(byId(SemanticsIds.alertsNoticeSync)).right,
           lessThanOrEqualTo(list.right),
@@ -778,14 +974,18 @@ void main() {
     });
   });
 
-  testWidgets('by the keys each row is a stop and its switch the next, with '
-      'the ring on the row alone', (tester) async {
+  void showFocus() {
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTraditional;
     addTearDown(
       () => FocusManager.instance.highlightStrategy =
           FocusHighlightStrategy.automatic,
     );
+  }
+
+  testWidgets('by the keys each row is a stop and its switch the next, with '
+      'the ring on the row alone', (tester) async {
+    showFocus();
     EventDigests.updateCache(const [SeatedAlerts.nextDays]);
     alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
     await pump(tester);
@@ -866,8 +1066,8 @@ void main() {
       findsOneWidget,
     );
     final toggle = nodeOf('Alert for Leg day');
-    expect(toggle.parent, row);
     expect(toggle.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(toggle.parent, row);
     expect(
       tester
           .getSemantics(

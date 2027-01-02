@@ -106,7 +106,8 @@ typedef _Listed = ({
 /// A Mac rings nothing, so there the page lists what the phone will do and
 /// says so: no history is read and no permission asked about, and the rows
 /// are `MacAlertsList`'s (`docs/macos-alerts.md`). Its window stays open for
-/// days, so a row leaves as its time passes.
+/// days, so a row leaves as its time passes and the days are named anew at
+/// midnight (A24).
 class AlertsPage extends StatefulWidget {
   final AlertHubLoader? _loadEntries;
   final AlertHistoryLoader? _loadRecent;
@@ -183,8 +184,8 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   PermissionsBloc? _permissionsBloc;
 
   /// Switch positions the user has set and the store has not echoed yet,
-  /// keyed by [_pendingKey]. Dropped wholesale by the next load, which by
-  /// then carries the written value.
+  /// keyed by [_pendingKey]. Dropped by the next load to begin, which by then
+  /// carries the written value; one that was under way at the press may not.
   final Map<String, bool> _pendingEnabled = {};
 
   /// [_pendingEnabled]'s twin for the Digests group, keyed by digest id.
@@ -194,11 +195,13 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   /// animation cannot stack a second sheet.
   bool _digestSheetOpen = false;
 
-  /// Set on the Mac alone: runs out at the next time the page lists.
-  Timer? _nextPassing;
+  /// Set on the Mac alone: runs out at the next time the page lists, or at
+  /// midnight.
+  Timer? _nextLook;
 
   /// Set on the Mac alone: a timer stands still while the machine sleeps, and
-  /// this tells of the window that is back in front.
+  /// this tells of the window that is back in view. Behind another app's it
+  /// is shown and never resumed.
   AppLifecycleListener? _lifecycle;
 
   @override
@@ -207,7 +210,10 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
     AlertScheduler.registryRevision.addListener(_reload);
     _reload();
     if (MacLayout.active) {
-      _lifecycle = AppLifecycleListener(onResume: _dropPassed);
+      _lifecycle = AppLifecycleListener(
+        onShow: _lookIfShown,
+        onResume: _lookIfShown,
+      );
       return;
     }
     final permissions = _permissionService();
@@ -232,10 +238,10 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   }
 
   @override
-  void didPushNext() => _nextPassing?.cancel();
+  void didPushNext() => _nextLook?.cancel();
 
   @override
-  void didPopNext() => _dropPassed();
+  void didPopNext() => _lookAgain();
 
   @override
   void dispose() {
@@ -243,7 +249,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       lifecycle.dispose();
       AppNavigator.unlisten(this);
     }
-    _nextPassing?.cancel();
+    _nextLook?.cancel();
     AlertScheduler.registryRevision.removeListener(_reload);
     unawaited(_permissionsBloc?.close());
     super.dispose();
@@ -254,30 +260,53 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   /// Draws the Mac's page again without the rows whose time has come, and
   /// reads what comes after them: a repeating alert lists no more than its
   /// next few.
-  void _dropPassed() {
+  void _lookAgain() {
     setState(() {});
     _reload();
-    _awaitNextPassing();
+    _awaitNextLook();
   }
 
-  /// One timer, to the next time listed, and none while another page hides
-  /// this one: [didPopNext] looks again.
-  void _awaitNextPassing() {
-    _nextPassing?.cancel();
-    if (!(PageSeat.of(context)?.isShown ?? true)) return;
+  /// Behind another page nothing is read: [didPopNext] looks again.
+  bool get _isShown => PageSeat.of(context)?.isShown ?? true;
+
+  void _lookIfShown() {
+    if (_isShown) _lookAgain();
+  }
+
+  /// One timer, to the next time listed or to midnight, whichever is first.
+  void _awaitNextLook() {
+    _nextLook?.cancel();
+    if (!_isShown) return;
     final now = widget._clock();
-    final ahead = [
+    var next = DateTime(now.year, now.month, now.day + 1);
+    for (final fireAt in [
       for (final entry in _entries) entry.fireAt,
       for (final fire in _digestFires) fire.fireAt,
-    ].where((fireAt) => fireAt.isAfter(now));
-    if (ahead.isEmpty) return;
-    final next = ahead.reduce((a, b) => a.isBefore(b) ? a : b);
-    _nextPassing = Timer(next.difference(now), _dropPassed);
+    ]) {
+      if (fireAt.isAfter(now) && fireAt.isBefore(next)) next = fireAt;
+    }
+    _nextLook = Timer(next.difference(now), _lookAgain);
+  }
+
+  /// What [read] finds. A read that fails is an empty list on the phone; on
+  /// the Mac, which reads again all day, it keeps what is [shown].
+  Future<List<T>> _readOr<T>(
+    Future<List<T>> Function() read, {
+    required List<T> shown,
+  }) async {
+    try {
+      return await read();
+    } catch (e, st) {
+      debugPrint('[AlertsPage] rows not read: $e\n$st');
+      return MacLayout.active ? shown : const [];
+    }
   }
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
-    final loader = widget._loadEntries ?? AlertScheduler.hubEntriesOrEmpty;
+    final pending = {..._pendingEnabled};
+    final pendingDigests = {..._pendingDigestEnabled};
+    final loader = widget._loadEntries ?? AlertScheduler.readHubEntries;
     // Not read on the Mac, whose database may have come from a phone: what
     // that one rang is no history of this device's.
     final history = MacLayout.active
@@ -285,9 +314,9 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
         : widget._loadRecent ?? _defaultRecent;
     final digests = widget._loadDigests ?? _defaultDigests;
     final results = await Future.wait<Object>([
-      loader(),
+      _readOr(loader, shown: _entries),
       history(),
-      digests(),
+      _readOr(digests, shown: _digestFires),
       _readWeekStart(),
     ]);
     if (!mounted || generation != _loadGeneration) return;
@@ -308,10 +337,12 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       _weekStart = results[3] as CalendarWeekStart;
       _partnerLook = partnerLook;
       _isLoading = false;
-      _pendingEnabled.clear();
-      _pendingDigestEnabled.clear();
+      _pendingEnabled.removeWhere((key, isOn) => pending[key] == isOn);
+      _pendingDigestEnabled.removeWhere(
+        (id, isOn) => pendingDigests[id] == isOn,
+      );
     });
-    if (MacLayout.active) _awaitNextPassing();
+    if (MacLayout.active) _awaitNextLook();
   }
 
   /// A test that hands over live rows without a history loader gets an empty
@@ -323,7 +354,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
 
   /// [_defaultRecent]'s rule for the digests' fires.
   Future<List<DigestHubEntry>> _defaultDigests() => widget._loadEntries == null
-      ? AlertScheduler.digestEntriesOrEmpty()
+      ? AlertScheduler.readDigestEntries()
       : Future.value(const []);
 
   /// Read on every load, as the calendar settings may have moved it; a test
@@ -461,12 +492,12 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   static bool _isInheritedByPartner(AlertHubEntry entry) =>
       entry.event.fromPartner && entry.alert.categoryId != null;
 
-  bool _isOn(AlertHubEntry entry) => _isInheritedByPartner(entry)
-      ? true
-      : _pendingEnabled[_pendingKey(entry)] ??
-            (entry.alert.categoryId == null
-                ? entry.alert.enabled
-                : entry.event.categoryAlerts);
+  bool _isOn(AlertHubEntry entry) =>
+      _pendingEnabled[_pendingKey(entry)] ?? _isStoredOn(entry);
+
+  static bool _isStoredOn(AlertHubEntry entry) => entry.alert.categoryId == null
+      ? entry.alert.enabled
+      : _isInheritedByPartner(entry) || entry.event.categoryAlerts;
 
   ValueChanged<bool>? _toggleOf(AlertHubEntry entry) =>
       _isInheritedByPartner(entry) ? null : (value) => _toggle(entry, value);
@@ -642,8 +673,22 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
     );
   }
 
-  /// The Mac's page: what is listed and on is counted under the title, from
-  /// the rows the list draws, so the two never disagree (A8).
+  /// How many alerts and sendings after [now] are on as they are stored. A
+  /// switch whose write has not landed counts for nothing yet: the count would
+  /// vouch for one that fails (A25).
+  int _countUpcoming(DateTime now) =>
+      _entries
+          .where((entry) => entry.fireAt.isAfter(now) && _isStoredOn(entry))
+          .length +
+      _digestFires
+          .where(
+            (fire) =>
+                fire.fireAt.isAfter(now) &&
+                (EventDigests.byId(fire.digest.id)?.enabled ?? false),
+          )
+          .length;
+
+  /// The Mac's page, with [_countUpcoming] under its title (A8).
   Widget _buildMac(BuildContext context) =>
       BlocConsumer<CalendarBloc, CalendarPageState>(
         listener: (context, state) => _reload(),
@@ -662,18 +707,9 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
             for (final row in _listed())
               if (row.fireAt.isAfter(now)) row,
           ];
-          final upcoming = listed
-              .where(
-                (row) => switch (row.entry) {
-                  final entry? => _isOn(entry),
-                  // A sending is listed only while its digest is on.
-                  null => true,
-                },
-              )
-              .length;
           return _scaffold(
             context,
-            subtitle: l10n.alertsUpcomingCount(upcoming),
+            subtitle: l10n.alertsUpcomingCount(_countUpcoming(now)),
             body: _macList(context, l10n, listed, now),
           );
         },
