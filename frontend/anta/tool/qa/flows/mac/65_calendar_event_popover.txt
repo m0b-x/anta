@@ -34,7 +34,7 @@ window click id:calendar-title-qa-titles-walk-{{day}} --wait id:event-detail-edi
 tap id:event-detail-edit --wait id:event-date
 expect id:mac-panel --absent id:mac-popover
 tap id:event-repeat --wait id:mac-popover --settle 500
-expect id:mac-panel id:repeat-done
+expect id:mac-popover id:repeat-done
 shot 65_form_row
 window key escape --wait-gone id:mac-popover
 expect id:mac-panel id:event-date
