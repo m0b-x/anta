@@ -1,6 +1,9 @@
 # Go chooses the sections; a page over the window disables them and enables
-# Back, which leaves it, by its item and by its shortcut.
+# Back, which leaves it, by its item and by its shortcut. In Settings they are
+# off too, and Back is a page's of the pane: it does not close the panel.
 # - Back inside a column is 08_back's.
+# - Settings is off while it is open, and nothing that Back is asked for with
+#   one page in the pane may close it: the settle gives that the time.
 menu Go --choose "Calendar"
 wait id:calendar-month-title
 menu Go --has "Back ⌘["
@@ -9,14 +12,32 @@ wait id:settings-bar-counters
 menu Go --choose "All Notes"
 wait id:all-notes-more
 
-window key cmd+, --wait id:settings-bar-hub
+menu Help --choose "How to use ANTA"
+wait id:nav-back
 menu Go --has "*Back ⌘[" --has "Calendar" --has "All Notes"
 menu ANTA --has "*Settings… ⌘,"
 menu Go --choose "Back"
-wait id:settings-bar-hub --gone
+wait id:nav-back --gone
 wait id:sidebar-list
 menu Go --has "Back ⌘[" --has "*Calendar"
-window key cmd+, --wait id:settings-bar-hub
-window key cmd+[ --wait-gone id:settings-bar-hub
+menu Help --choose "How to use ANTA"
+wait id:nav-back
+window key cmd+[ --wait-gone id:nav-back
+expect id:sidebar-list
+
+window key cmd+, --wait id:settings-bar-app
+expect id:settings-panel id:settings-hub-search
+menu Go --has "Back ⌘[" --has "Calendar" --has "All Notes"
+menu ANTA --has "Settings… ⌘,"
+tap id:settings-hub-row-calendarSettings --wait id:settings-bar-calendar
+scroll-to id:calendar-settings-report-open --in id:settings-panel --max 10
+tap id:calendar-settings-report-open --wait id:settings-pane-back
+menu Go --has "*Back ⌘[" --has "Calendar"
+menu Go --choose "Back"
+wait id:settings-pane-back --gone
+expect id:settings-bar-calendar id:settings-panel
+window key cmd+[ --settle 600
+expect id:settings-bar-calendar id:settings-panel
+window key escape --wait-gone id:settings-panel
 expect id:sidebar-list
 errors --strict
