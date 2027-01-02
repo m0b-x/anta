@@ -1,6 +1,6 @@
 # ANTA for macOS — W7, Alerts on a Mac that does not ring (2026-12-28)
 
-**Status: BUILD, slices 1, 3 and 2 landed and reviewed (`3986a855`), slice 2's answers next, then slice 4 — issue #38, branch `feature/38-macos-alerts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W7, P11. Visual spec: `docs/macos-alerts-spec.md`.
+**Status: BUILD, slices 1, 3 and 2 landed, reviewed and answered (`9b1f55db`), A18 landed (`77f4e7e8`) and reviewed twice, its answers and slice 4 building (A30 to A32) — issue #38, branch `feature/38-macos-alerts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W7, P11. Visual spec: `docs/macos-alerts-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -44,6 +44,9 @@ A1 to A14 are the `designer`'s recommended options (2026-12-26), taken by the le
 | A27 | With a digest listed there is no empty state, whatever the digest would send (the spec's §5) | The first build showed "Add a reminder…" under a filled group, as the phone does |
 | A28 | "Removed after it rings" is told on one's own events alone | A partner's flag removes nothing here. The spec's §3 had no exception |
 | A29 | Slice 2's other choices stand: a digest's sending wears the digest's glyph; a digest this build cannot read is no button; each row, then its switch, is a Tab stop, and Space and Return act; the sender and the kind are spoken, not written; *Add digest* is a row of its own; until sync's state is known, and while sync is paused, the notice keeps its first form | |
+| A30 | A18 after its two reviews. The event and what hangs on it are captured and deleted in one transaction, by one service method that the page's cancel and the stopped alarm's road both use; where there is no live event of one's own, nothing is deleted. The page says "removed" only with the answer, and offers Undo only then: a cancel that did not happen keeps the row and says no such thing. The notice names its database, and a restore into another is refused | Four reads and then a delete let a pull's mark be tombstoned without being in the notice, and a cache not yet patched wrote an old title back under a fresh stamp; the sentence came before the delete and stayed when it failed, with the alarm still armed |
+| A31 | On the phone a pressed switch is put back as before slice 2's answers, by the end of the load under way; on the Mac a press is held until its own write has landed or failed (A25 as written) | The answers' rule stood in the page's shared `_load`: a switch whose write failed stayed wrong longer on the phone |
+| A32 | Slice 2's answers as built, their other choices standing: a return from hidden to active reads twice and the later read wins; the few points above and below a switch belong to neither button; a failed look keeps the rows the Mac shows, and the phone's empty list as before | The phone's page is untouched by them but for A31 |
 
 ## 4. The spec
 
@@ -108,3 +111,6 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 6. **A switch whose write fails stays where it was pressed** until the page looks again, on the phone as well (the count no longer vouches for it, A25). Found, not cured.
 7. **The notice's button may drop under its text in German** in the system's font, and the list then moves by a line when sync's state arrives: for the design review, at 700 wide.
 8. **The all-day default changed from this page's gear** leaves the time column stale behind the panel until the page looks again: slice 4, which owns that pane.
+9. **Undo of a cancel, what it does not bring back:** a standing snooze and the event's rows under "Missed and Recent" (their registrations are deleted for good; the planned rings are rebuilt). Older than the port, on the phone as well.
+10. **Undo within its 3 seconds writes over what another device did meanwhile** (an alert added there is tombstoned, a day un-skipped there is skipped again); and a mark's status or an alert's mode that this build does not know is written back as another. Older than the port, the stopped alarm's road as well. Not cured.
+11. **Words for the last stream:** what the page says when a cancel or its Undo could not be done (A30 shows nothing rather than "removed"); the guide's intro "Tap a page".

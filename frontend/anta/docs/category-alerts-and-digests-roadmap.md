@@ -151,7 +151,7 @@ the UI language with its robot and its suite.
   — and saves through the service directly (`:200-237`). The alerts roadmap
   deferred "a per-category default alert" because categories have no CRDT
   (`docs/event-alerts-roadmap.md` §12).
-- **Hub** `AlertsPage` (`alerts_page.dart`): loads `AlertScheduler.hubEntriesOrEmpty`
+- **Hub** `AlertsPage` (`alerts_page.dart`): loads `AlertScheduler.readHubEntries`
   + `recentEntriesOrEmpty` (`:119-123`), reloads on `registryRevision` (`:93`)
   and every bloc state (`:200`), builds under `CalendarPageLoaded` (`:203`);
   body `:226-339`: banners, empty state, rows grouped by fire day (`:272-280`,
