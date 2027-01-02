@@ -38,6 +38,7 @@ Around them: a bar reads `AppBarMetrics` (48 dp toolbar, 22 px glyphs, a 17 / 50
 | `lib/widgets/ready_cue.dart` | `ReadyCue` — one pulse with a halo the first time a confirming button becomes usable; never on a surface that opened ready, once per State, nothing under reduced motion (`ReadyCueMetrics`) |
 | `lib/constants/app_bar_metrics.dart` | `AppBarMetrics`, the bars' geometry (`references/metrics.md`) |
 | `lib/constants/alarm_metrics.dart` | `AlarmMetrics`, the takeover page's numbers (`references/metrics.md`) |
+| `lib/constants/editor_settings_metrics.dart` | `EditorSettingsMetrics`, the Editor's pages in Settings, off the kit (`references/metrics.md`) |
 | `lib/widgets/alarm_ground.dart` | `AlarmGround`, the takeover page's ground (`references/metrics.md`) |
 | `lib/widgets/app_dialogs.dart` | `AppDialogs` — the one dialog layer: `confirm`, `confirmDiscard` (a form sheet's leave guard), `textInput` and the choosers |
 | `lib/widgets/settings_section_list.dart` | the settings kit: `SettingsSectionList`, `SettingsSectionData`, `SettingsEntry` |
