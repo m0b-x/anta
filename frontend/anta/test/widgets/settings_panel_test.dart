@@ -364,7 +364,7 @@ void main() {
                 .getRect(
                   find.descendant(
                     of: id(SemanticsIds.vocabularyEditorSave),
-                    matching: find.byType(FilledButton),
+                    matching: find.byType(TextButton),
                   ),
                 )
                 .right,

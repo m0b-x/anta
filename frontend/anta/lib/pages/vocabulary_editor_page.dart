@@ -12,6 +12,7 @@ import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/vocabulary_limits.dart';
 import '../controllers/vocabulary_draft_controller.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../models/vocabulary_editor_mode.dart';
@@ -19,6 +20,7 @@ import '../models/vocabulary_line.dart';
 import '../services/page_seat.dart';
 import '../services/quit_guard.dart';
 import '../services/settings_service.dart';
+import '../services/shell_controller.dart' show ShellSeat;
 import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
@@ -26,7 +28,6 @@ import '../widgets/automation_id.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/settings_reorder.dart';
-import '../widgets/split_panel.dart';
 import '../widgets/unified_app_bars.dart';
 import '../widgets/vocabulary_term_sheet.dart';
 
@@ -104,6 +105,10 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   GlobalKey _revealKey = GlobalKey();
 
   bool _saving = false;
+
+  /// Whether the page is in the pane of the Mac's Settings, where its seat
+  /// asks before it goes.
+  late final bool _isSeated = ShellSeat.of(context) != null;
 
   /// Set when the page leaves on purpose — a save, a confirmed discard — so
   /// the leave guard lets that pop through.
@@ -606,6 +611,7 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final mode = _mode;
+    final onMac = MacLayout.active;
 
     final scaffold = Scaffold(
       backgroundColor: colorScheme.pageGround,
@@ -613,31 +619,36 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
         title: _isEditing ? l10n.editVocabulary : l10n.createVocabulary,
         identifier: SemanticsIds.vocabularyEditorTitle,
         actions: [
-          Center(
-            child: Padding(
-              // The header of a pane has the room at its end itself.
-              padding: EdgeInsetsDirectional.only(
-                end: SplitPanel.isAround(context)
-                    ? 0
-                    : FormMetrics.headerActionInset,
+          if (onMac)
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _name,
+              builder: (context, _, _) => FormHeaderTextButton(
+                label: l10n.save,
+                onPressed: _saveOrNull,
+                identifier: SemanticsIds.vocabularyEditorSave,
               ),
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: AppBarMetrics.actionMaxTextScale,
-                child: AutomationId(
-                  identifier: SemanticsIds.vocabularyEditorSave,
-                  child: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _name,
-                    builder: (context, name, _) => FilledButton(
-                      onPressed: _saving || name.text.trim().isEmpty
-                          ? null
-                          : _save,
-                      child: Text(l10n.save),
+            )
+          else
+            Center(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  end: FormMetrics.headerActionInset,
+                ),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: AppBarMetrics.actionMaxTextScale,
+                  child: AutomationId(
+                    identifier: SemanticsIds.vocabularyEditorSave,
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _name,
+                      builder: (context, _, _) => FilledButton(
+                        onPressed: _saveOrNull,
+                        child: Text(l10n.save),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
       body: mode == null
@@ -652,20 +663,28 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
 
     // The guard follows dirty alone; the page under it is not rebuilt. While
     // a save is in flight a pop does nothing: a discard there would leave
-    // the save to write behind it.
-    return ValueListenableBuilder<bool>(
+    // the save to write behind it. In the pane the seat asks for every way out
+    // (G56 of `docs/macos-settings.md`).
+    final guarded = ValueListenableBuilder<bool>(
       valueListenable: _draft.isDirty,
       builder: (context, dirty, child) => PopScope<Object?>(
-        canPop: _leaving || (!dirty && !_saving),
+        canPop: _isSeated || _leaving || (!dirty && !_saving),
         onPopInvokedWithResult: (didPop, _) {
-          if (didPop || _saving) return;
+          if (didPop || _isSeated || _saving) return;
           unawaited(_confirmLeave());
         },
         child: child!,
       ),
       child: scaffold,
     );
+    return onMac
+        ? _SaveKeys(action: () => _saveOrNull, child: guarded)
+        : guarded;
   }
+
+  /// What Save does now: null while it is off.
+  VoidCallback? get _saveOrNull =>
+      _saving || _name.text.trim().isEmpty ? null : _save;
 
   Widget _scrollBody(VocabularyEditorMode mode, AppLocalizations l10n) {
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -936,6 +955,49 @@ class _VocabularyEditorPageState extends State<VocabularyEditorPage> {
   }
 }
 
+/// ⌘↩, which saves as the header's Save does: a leaf of its own, as the
+/// shortcut's page has it, so that what opens over the page does not build the
+/// page again with it.
+class _SaveKeys extends StatefulWidget {
+  const _SaveKeys({required this.action, required this.child});
+
+  /// Asked at the press; null while Save is off.
+  final ValueGetter<VoidCallback?> action;
+  final Widget child;
+
+  @override
+  State<_SaveKeys> createState() => _SaveKeysState();
+}
+
+class _SaveKeysState extends State<_SaveKeys> {
+  ModalRoute<dynamic>? _route;
+  late final FormPrimaryKeys _keys = FormPrimaryKeys(
+    route: () => _route,
+    action: () => widget.action(),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _keys.listen();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    _keys.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// The name, the two switches and the view choice — the group's last row,
 /// so the choice sits at one offset in both views.
 class _DetailsGroup extends StatelessWidget {
@@ -1108,8 +1170,9 @@ class _TermRow extends StatelessWidget {
       showChevron: false,
       onTap: onTap,
     );
-    // A long press anywhere on the row lifts it, as the handle does at once.
-    if (!lifted) {
+    // A long press anywhere on the row lifts it, as the handle does at once. On
+    // the Mac the handle alone does: there is no finger to hold the row.
+    if (!lifted && !MacLayout.active) {
       body = ReorderableDelayedDragStartListener(index: dragIndex, child: body);
     }
     return Semantics(

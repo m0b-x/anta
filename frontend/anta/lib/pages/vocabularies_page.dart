@@ -8,6 +8,7 @@ import '../constants/app_constants.dart';
 import '../constants/app_spacing.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/vocabulary.dart';
 import '../services/app_navigator.dart';
@@ -16,6 +17,7 @@ import '../services/vocabulary_service.dart';
 import '../utils/custom_snackbar.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
@@ -177,13 +179,16 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
   }
 
   /// The row's ⋮. Every item is always listed and disabled in place where it
-  /// would do nothing, so the menu never changes shape under the finger.
-  Future<void> _openMenu(BuildContext anchor, int index) async {
+  /// would do nothing, so the menu never changes shape under the finger. The
+  /// Mac's right-click has the same one: [at] is the pointer then, and [anchor]
+  /// the page's, which outlives the row.
+  Future<void> _openMenu(BuildContext anchor, int index, {Offset? at}) async {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final vocabulary = _vocabularies[index];
     final action = await showFormMenu<_ListAction>(
       anchor,
+      at: at,
       items: [
         FormMenuItem(
           value: _ListAction.edit,
@@ -241,19 +246,19 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
     // restore: the row is found again by its id, and a list that has gone
     // takes its menu's answer with it. The two switches still write what
     // their labels said, read when the menu opened.
-    final at = _vocabularies.indexWhere((v) => v.id == vocabulary.id);
-    if (at < 0) return;
+    final now = _vocabularies.indexWhere((v) => v.id == vocabulary.id);
+    if (now < 0) return;
     switch (action) {
       case _ListAction.edit:
-        unawaited(_edit(_vocabularies[at]));
+        unawaited(_edit(_vocabularies[now]));
       case _ListAction.toggle:
         unawaited(_setEnabled(vocabulary, !vocabulary.isEnabled));
       case _ListAction.byName:
         unawaited(_setByNameOnly(vocabulary, !vocabulary.byNameOnly));
       case _ListAction.up:
-        unawaited(_moveBy(at, -1));
+        unawaited(_moveBy(now, -1));
       case _ListAction.down:
-        unawaited(_moveBy(at, 1));
+        unawaited(_moveBy(now, 1));
       case _ListAction.delete:
         unawaited(_delete(vocabulary));
     }
@@ -262,28 +267,49 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final onMac = MacLayout.active;
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
       appBar: SettingsAppBar(
         title: l10n.vocabularies,
         identifier: SemanticsIds.vocabulariesTitle,
+        actions: onMac
+            ? [
+                AutomationId(
+                  identifier: SemanticsIds.vocabulariesAdd,
+                  child: IconButton(
+                    icon: const Icon(Icons.add_rounded),
+                    tooltip: l10n.createVocabulary,
+                    onPressed: _isLoading ? null : _create,
+                  ),
+                ),
+              ]
+            : null,
       ),
-      floatingActionButton: AutomationId(
-        identifier: SemanticsIds.vocabulariesAdd,
-        child: FloatingActionButton(
-          heroTag: null,
-          tooltip: l10n.createVocabulary,
-          onPressed: _create,
-          child: const Icon(Icons.add_rounded),
-        ),
-      ),
+      floatingActionButton: onMac
+          ? null
+          : AutomationId(
+              identifier: SemanticsIds.vocabulariesAdd,
+              child: FloatingActionButton(
+                heroTag: null,
+                tooltip: l10n.createVocabulary,
+                onPressed: _create,
+                child: const Icon(Icons.add_rounded),
+              ),
+            ),
       body: SafeArea(
         top: false,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _vocabularies.isEmpty
-            ? const _EmptyState()
+            ? onMac
+                  ? ColumnEmptyState(
+                      icon: Icons.format_list_bulleted_rounded,
+                      text: l10n.vocabulariesEmptyTitle,
+                      hint: l10n.vocabulariesEmpty,
+                    )
+                  : const _EmptyState()
             : Semantics(
                 identifier: SemanticsIds.vocabulariesList,
                 child: CustomScrollView(
@@ -301,10 +327,13 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
                       ),
                     ),
                     // The FAB floats over the list's end: the last row
-                    // scrolls clear of it.
-                    const SliverPadding(
-                      padding: EdgeInsets.only(bottom: AppSpacing.fabClearance),
-                    ),
+                    // scrolls clear of it. The Mac has none.
+                    if (!onMac)
+                      const SliverPadding(
+                        padding: EdgeInsets.only(
+                          bottom: AppSpacing.fabClearance,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -331,6 +360,7 @@ class _VocabulariesPageState extends State<VocabulariesPage> {
           ? null
           : () => unawaited(_moveBy(index, 1)),
       onMenu: (anchor) => _openMenu(anchor, index),
+      onSecondaryClick: (at) => unawaited(_openMenu(context, index, at: at)),
     );
   }
 
@@ -387,6 +417,9 @@ class _VocabularyRow extends StatelessWidget {
   final VoidCallback? onMoveDown;
   final void Function(BuildContext anchor) onMenu;
 
+  /// [onMenu] at the pointer, on the Mac.
+  final ValueChanged<Offset> onSecondaryClick;
+
   const _VocabularyRow({
     required this.vocabulary,
     required this.caption,
@@ -397,6 +430,7 @@ class _VocabularyRow extends StatelessWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onMenu,
+    required this.onSecondaryClick,
   });
 
   @override
@@ -446,8 +480,9 @@ class _VocabularyRow extends StatelessWidget {
         ),
       ),
     );
-    // A long press anywhere on the row lifts it, as the handle does at once.
-    if (!lifted) {
+    // A long press anywhere on the row lifts it, as the handle does at once. On
+    // the Mac the handle alone does: there is no finger to hold the row.
+    if (!lifted && !MacLayout.active) {
       body = ReorderableDelayedDragStartListener(index: dragIndex, child: body);
     }
 
@@ -502,6 +537,7 @@ class _VocabularyRow extends StatelessWidget {
     return ContentRowShell(
       position: position,
       dividerIndent: RowMetrics.reorderGlyphTextInset,
+      onSecondaryClick: onSecondaryClick,
       child: row,
     );
   }
