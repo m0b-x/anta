@@ -83,12 +83,18 @@ class SeriesReadout extends StatefulWidget {
 
   /// What a readout of [series] says on [day], or at rest for null, as a
   /// sentence for a screen reader, which meets none of its texts: the value,
-  /// the day as its caption has it, and how far it is to the goal. Null where
-  /// it says nothing.
+  /// the caption — the day by its spoken name, with the trend where the day is
+  /// on it — and how far it is to the goal. Null where it says nothing.
+  ///
+  /// The trend also where the card has no room for it beside the day, which is
+  /// no reason not to say it.
   static String? sentenceOf(
     List<SeriesPlotSeries> series,
     int? day, {
+    required int startDay,
+    required int endDay,
     required SeriesPlotWords words,
+    required bool average,
     List<int?>? restingDays,
   }) {
     final spoken = words.spokenDate ?? words.date;
@@ -109,7 +115,20 @@ class SeriesReadout extends StatefulWidget {
       final date = spoken(data.days[index]);
       said
         ..add(value)
-        ..add(day == null ? words.latestOn(date) : date);
+        ..add(
+          day == null
+              ? words.latestOn(date)
+              : _readingCaption(
+                  one,
+                  day,
+                  index,
+                  date: date,
+                  startDay: startDay,
+                  endDay: endDay,
+                  words: words,
+                  average: average,
+                ),
+        );
       if (one.goal case final goal?) {
         said.add(
           '${words.signed(goal - data.values[index])} '
@@ -399,10 +418,11 @@ int? _restIndex(ChartSeriesData data, int? restingDay) =>
     (restingDay == null ? null : _indexOf(data, restingDay)) ??
     _latestIndex(data);
 
-/// The reading caption of [day] of [series], its value at [index]; the
-/// template for the caption block's height is the same caption for the range's
-/// last day. A day the trend's line does not reach is its date alone
-/// (`lines.md` §8): a later one (CL), or one alone between two gaps.
+/// The reading caption of [day] of [series], its value at [index], the day
+/// named by [date] or else as the readout writes it; the template for the
+/// caption block's height is the same caption for the range's last day. A day
+/// the trend's line does not reach is its date alone (`lines.md` §8): a later
+/// one (CL), or one alone between two gaps.
 String _readingCaption(
   SeriesPlotSeries series,
   int day,
@@ -411,8 +431,9 @@ String _readingCaption(
   required int endDay,
   required SeriesPlotWords words,
   required bool average,
+  String? date,
 }) {
-  final date = words.date(day);
+  date ??= words.date(day);
   final data = series.data;
   final reached =
       average &&
@@ -635,10 +656,17 @@ class _OneSeries extends StatelessWidget {
   }
 }
 
-/// The digits before [value]'s decimal point.
-int _integerDigits(double value) {
-  final magnitude = value.abs();
-  return magnitude < 1 ? 1 : (math.log(magnitude) / math.ln10).floor() + 1;
+/// The digits before [value]'s decimal point as it is written, with at most two
+/// decimals: 999.996 is a 1000. Counted by comparing, for a logarithm is a
+/// little short at a power of ten and gives 1000 three.
+@visibleForTesting
+int readoutIntegerDigits(double value) {
+  final magnitude = (value.abs() * 100).roundToDouble() / 100;
+  var digits = 1;
+  for (var next = 10.0; next.isFinite && magnitude >= next; next *= 10) {
+    digits++;
+  }
+  return digits;
 }
 
 /// How many signs [value] is written with, its minus not counted.
@@ -650,7 +678,7 @@ int _writtenLength(double value) {
       : hundredths % 10 == 0
       ? 1
       : 2;
-  return _integerDigits(value) + (decimals > 0 ? decimals + 1 : 0);
+  return readoutIntegerDigits(value) + (decimals > 0 ? decimals + 1 : 0);
 }
 
 final Expando<double> _widestValues = Expando('chart widest value');
@@ -718,17 +746,18 @@ class _OneSeriesByGoal extends StatelessWidget {
   final _ReadoutMeasures measures;
   final VoidCallback onClear;
 
-  /// Of a day's dates the widest of a year's months, by the last of their days
-  /// with two digits that every month has.
+  /// Of a day's dates the widest of a year's months, by
+  /// [ChartMetrics.readoutWideDay].
   _WidestTexts _findWidest() {
     final data = series.data;
     final year = chartDateOfDay(endDay).year;
     final value = _widestValue(data);
     final goal = series.goal;
-    // A mean is written with two decimals, whatever its values have.
-    final whole = (math.pow(10.0, _integerDigits(value)) * 8 / 9)
-        .floorToDouble();
-    final trend = whole + _meanDecimals;
+    final whole =
+        (math.pow(10.0, readoutIntegerDigits(value)) *
+                ChartMetrics.readoutWideWhole)
+            .floorToDouble();
+    final trend = whole + ChartMetrics.readoutWideDecimals;
     var distance = 0.0;
     if (goal != null) {
       var longest = -1;
@@ -756,16 +785,17 @@ class _OneSeriesByGoal extends StatelessWidget {
             month <= DateTime.december;
             month++
           )
-            words.date(chartDayOfDate(DateTime.utc(year, month, _wideDay))),
+            words.date(
+              chartDayOfDate(
+                DateTime.utc(year, month, ChartMetrics.readoutWideDay),
+              ),
+            ),
       ],
       value: words.value(value),
       trend: words.value(data.values.any((v) => v < 0) ? -trend : trend),
       distance: words.signed(distance),
     );
   }
-
-  static const int _wideDay = 28;
-  static const double _meanDecimals = 0.88;
 
   @override
   Widget build(BuildContext context) {

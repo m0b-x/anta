@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -16,7 +16,9 @@ import 'package:anta/models/chart_series_data.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/app_navigator.dart';
+import 'package:anta/widgets/charts/chart_words.dart';
 import 'package:anta/widgets/charts/series_plot.dart';
+import 'package:anta/widgets/charts/series_plot_painters.dart';
 import 'package:anta/widgets/charts/series_readout.dart';
 
 import '../support/mac_layout_variant.dart';
@@ -48,6 +50,42 @@ void main() {
     goal: 90,
   );
 
+  /// A year of [bucket]s whole at both ends, each with a value of its own
+  /// length.
+  ({SeriesPlotSeries series, int startDay, int endDay}) bucketed(
+    ChartBucket bucket,
+  ) {
+    final window = chartWindowOf(
+      ChartRange.y1,
+      today: chartToday,
+      bucket: bucket,
+      weekStart: DateTime.monday,
+    );
+    final starts = <int>[
+      if (bucket == ChartBucket.week)
+        for (var day = window.firstDay; day <= window.lastDay; day += 7) day
+      else
+        for (
+          var date = chartDateOfDay(window.firstDay);
+          chartDayOfDate(date) <= window.lastDay;
+          date = DateTime.utc(date.year, date.month + 1)
+        )
+          chartDayOfDate(date),
+    ];
+    const values = [95.0, 102.25, 8.5];
+    return (
+      series: SeriesPlotSeries(
+        data: chartSeriesOf(starts, [
+          for (var at = 0; at < starts.length; at++) values[at % values.length],
+        ]),
+        name: 'Weight',
+        goal: 90,
+      ),
+      startDay: window.firstDay,
+      endDay: window.lastDay,
+    );
+  }
+
   late ValueNotifier<int?> cursor;
   late SeriesPlotReading reading;
 
@@ -70,11 +108,16 @@ void main() {
     WidgetTester tester, {
     List<SeriesPlotSeries>? series,
     int? startDay,
+    int? endDay,
+    ChartKind kind = ChartKind.line,
+    ChartBucket bucket = ChartBucket.day,
+    SeriesPlotWords? words,
     double width = 740,
     double textScale = 1,
     Locale locale = const Locale('en'),
     bool dark = false,
     bool average = true,
+    bool isSamePeriod = true,
     Widget? message,
     ValueChanged<int>? onStep,
   }) async {
@@ -85,11 +128,16 @@ void main() {
         cursor: cursor,
         reading: reading,
         startDay: startDay ?? yearStart,
+        endDay: endDay,
+        kind: kind,
+        bucket: bucket,
+        words: words,
         average: average,
         textScale: textScale,
         locale: locale,
         dark: dark,
         message: message,
+        isSamePeriod: isSamePeriod,
         onStep: onStep,
       ),
     );
@@ -128,6 +176,23 @@ void main() {
   Future<void> click(WidgetTester tester, TestGesture mouse, Offset to) async {
     await mouse.moveTo(to);
     await mouse.down(to);
+    await mouse.up();
+    await tester.pump();
+  }
+
+  /// A press at [from] that travels [by] in small steps before it ends.
+  Future<void> travel(
+    WidgetTester tester,
+    TestGesture mouse,
+    Offset from,
+    double by,
+  ) async {
+    await mouse.moveTo(from);
+    await mouse.down(from);
+    for (var gone = 1.5; gone < by; gone += 1.5) {
+      await mouse.moveTo(from + Offset(gone, 0));
+    }
+    await mouse.moveTo(from + Offset(by, 0));
     await mouse.up();
     await tester.pump();
   }
@@ -251,21 +316,59 @@ void main() {
       expect(reading.value, days[3]);
     });
 
-    testWidgets('that shakes in a click is no drag: the held day goes', (
-      tester,
-    ) async {
+    testWidgets('that travels less than 4 in a press clicks: the held day '
+        'goes, and another is held', (tester) async {
       final robot = await pumpFew(tester);
       final mouse = await mouseOf(tester);
       await click(tester, mouse, at(robot, 0.5));
-      for (final isBack in [true, false]) {
-        final to = at(robot, 0.5);
-        await mouse.down(to);
-        await mouse.moveBy(const Offset(6, 0));
-        await mouse.moveBy(const Offset(-3, 0));
+      await travel(tester, mouse, at(robot, 0.5), 3);
+      expect(cursor.value, isNull);
+      expect(reading.value, days[2], reason: 'it is still over that day');
+      await travel(tester, mouse, at(robot, 0.5), 3);
+      expect(cursor.value, days[2]);
+    });
+
+    testWidgets('that travels further drags, and holds where it ends within '
+        'one day\'s band and back where it began', (tester) async {
+      final robot = await pumpFew(tester);
+      final mouse = await mouseOf(tester);
+      final to = at(robot, 0.5);
+      await click(tester, mouse, to);
+      await travel(tester, mouse, to - const Offset(30, 0), 60);
+      expect(cursor.value, days[2]);
+
+      await mouse.down(to);
+      await mouse.moveBy(const Offset(60, 0));
+      await mouse.moveBy(const Offset(-60, 0));
+      await mouse.up();
+      await tester.pump();
+      expect(cursor.value, days[2]);
+    });
+
+    testWidgets('reads the day it rests on once a drag is let go of, and none '
+        'where the drag ended off the plot', (tester) async {
+      final robot = await pumpFew(tester);
+      final mouse = await mouseOf(tester);
+      Future<void> drag(Offset to) async {
+        await passOver(tester, mouse, at(robot, 0.1));
+        await mouse.down(at(robot, 0.1));
+        await passOver(tester, mouse, at(robot, 0.3));
+        await passOver(tester, mouse, to);
         await mouse.up();
         await tester.pump();
-        expect(cursor.value, isBack ? isNull : days[2]);
       }
+
+      await drag(at(robot, 0.75));
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(cursor.value, isNull);
+      expect(reading.value, days[3]);
+      expect(inReadout('93'), findsOneWidget);
+      expect(robot.closeButton, findsNothing);
+
+      await drag(at(robot, 0.5) + const Offset(0, 300));
+      expect(cursor.value, days[2]);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(reading.value, isNull);
     });
 
     testWidgets('lets go with Esc after a click, without a ring', (
@@ -415,6 +518,176 @@ void main() {
         expect(steps, [-1]);
       },
     );
+
+    testWidgets(
+      'of the days stay on a plot without a value, which Page Up then '
+      'steps out of',
+      (tester) async {
+        final steps = <int>[];
+        for (final (startDay, endDay, message) in [
+          (days.first - 30, days.first - 1, null),
+          (days.first, chartToday, const SeriesPlotMessage(title: 'No values')),
+        ]) {
+          await pump(
+            tester,
+            series: [few],
+            startDay: startDay,
+            endDay: endDay,
+            message: message,
+            onStep: steps.add,
+          );
+          await tabTo(tester);
+          expect(ring(), findsOneWidget);
+          for (final key in [
+            LogicalKeyboardKey.arrowLeft,
+            LogicalKeyboardKey.arrowRight,
+            LogicalKeyboardKey.home,
+            LogicalKeyboardKey.end,
+          ]) {
+            expect(
+              await tester.sendKeyEvent(key),
+              isTrue,
+              reason: '${key.keyLabel} is the plot\'s',
+            );
+            await tester.pump();
+            expect(ring(), findsOneWidget, reason: key.keyLabel);
+          }
+          expect(cursor.value, isNull);
+          steps.clear();
+          await press(tester, LogicalKeyboardKey.pageUp);
+          expect(steps, [-1]);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+    );
+
+    testWidgets('go from bucket to bucket, each by its name', (tester) async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      final mouse = await mouseOf(tester);
+      for (final (bucket, kind) in [
+        (ChartBucket.week, ChartKind.line),
+        (ChartBucket.month, ChartKind.bar),
+      ]) {
+        final (:series, :startDay, :endDay) = bucketed(bucket);
+        final robot = await pump(
+          tester,
+          series: [series],
+          startDay: startDay,
+          endDay: endDay,
+          kind: kind,
+          bucket: bucket,
+          average: false,
+          words: chartWordsOf(l10n, bucket: bucket, today: chartToday),
+        );
+        final starts = series.data.days;
+        await passOver(tester, mouse, at(robot, 0.5));
+        final passed = starts.indexOf(reading.value!);
+        expect(passed, inExclusiveRange(1, starts.length - 2));
+        await click(tester, mouse, at(robot, 0.5));
+        for (final (key, day) in [
+          (LogicalKeyboardKey.arrowLeft, starts[passed - 1]),
+          (LogicalKeyboardKey.home, starts.first),
+          (LogicalKeyboardKey.arrowRight, starts[1]),
+          (LogicalKeyboardKey.end, starts.last),
+        ]) {
+          await press(tester, key);
+          expect(cursor.value, day, reason: key.keyLabel);
+          expect(
+            inReadout(
+              chartBucketName(
+                l10n,
+                day,
+                bucket,
+                today: chartToday,
+                weekStart: DateTime.monday,
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+        cursor.value = null;
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('go over a gap, in which the pointer reads the day nearest to '
+        'it', (tester) async {
+      final robot = await pump(tester);
+      final mouse = await mouseOf(tester);
+      final all = weight.data.days;
+      final at = [
+        for (var i = 1; i < all.length; i++)
+          if (all[i] - all[i - 1] > 10) i,
+      ].first;
+      final (before, after) = (all[at - 1], all[at]);
+      final plot = robot.plotRect;
+      final painter =
+          tester.widget<CustomPaint>(robot.plotLayer).painter!
+              as SeriesPlotPainter;
+      Offset over(int day) =>
+          Offset(plot.left + painter.geometry.xOf(day), plot.center.dy);
+
+      await passOver(tester, mouse, over(after - 2));
+      expect(reading.value, after);
+      await passOver(tester, mouse, over(before + 2));
+      expect(reading.value, before);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(cursor.value, isNull, reason: 'the plot has no keys yet');
+      await click(tester, mouse, over(before + 2));
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(cursor.value, after);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(cursor.value, before);
+    });
+
+    testWidgets('have one day to hold in a period of one', (tester) async {
+      final robot = await pump(tester, series: [few], startDay: chartToday);
+      final mouse = await mouseOf(tester);
+      await click(tester, mouse, at(robot, 0.2));
+      expect(cursor.value, chartToday);
+      for (final key in [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.home,
+        LogicalKeyboardKey.end,
+      ]) {
+        await press(tester, key);
+        expect(cursor.value, chartToday, reason: key.keyLabel);
+      }
+      await click(tester, mouse, at(robot, 0.9));
+      expect(cursor.value, isNull);
+    });
+
+    testWidgets('go on from the latest measured day to those after it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        series: [
+          SeriesPlotSeries(
+            data: chartSeriesOf(
+              [...days, chartToday + 5],
+              [95, 94.5, 94, 93, 92.5, 91],
+              laterFrom: days.length,
+            ),
+            name: 'Weight',
+          ),
+        ],
+        startDay: days.first,
+        endDay: chartToday + 5,
+      );
+      await tabTo(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      expect(cursor.value, chartToday);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(cursor.value, chartToday + 5);
+      await press(tester, LogicalKeyboardKey.escape);
+      tester.semantics.increase(find.semantics.byLabel('chart'));
+      await tester.pump();
+      expect(cursor.value, chartToday + 5);
+      handle.dispose();
+    });
   });
 
   group('a held day', () {
@@ -467,24 +740,65 @@ void main() {
       final mouse = await mouseOf(tester);
       await passOver(tester, mouse, at(robot, 0.75));
       expect(reading.value, days[3]);
-      await pump(tester, series: [few], startDay: days[1]);
-      await tester.pump();
+      await pump(tester, series: [few], startDay: days[1], isSamePeriod: false);
       expect(reading.value, isNull);
     });
   });
 
   group('the readout', () {
-    /// Where everything of the card stands that a reading could move.
-    List<Rect> places(WidgetTester tester, SeriesPlotRobot robot) => [
+    /// Where everything of the card stands that a reading could move: its boxes,
+    /// and where each text of the readout begins, or ends where it is set to
+    /// its end — the value, the goal's number, the caption and the goal's words,
+    /// or every series' own.
+    List<Object> places(WidgetTester tester, SeriesPlotRobot robot) => [
       robot.plotRect,
       tester.getRect(robot.plot),
       tester.getRect(robot.readout),
+      for (final text
+          in find
+              .descendant(of: robot.readout, matching: find.byType(Text))
+              .evaluate())
+        if (text.renderObject! as RenderBox case final box)
+          box.localToGlobal(
+            (text.widget as Text).textAlign == TextAlign.end
+                ? box.size.topRight(Offset.zero)
+                : Offset.zero,
+          ),
     ];
+
+    /// Passes over three days, and holds and lets go of each, by the mouse
+    /// alone.
+    Future<void> expectStill(
+      WidgetTester tester,
+      TestGesture mouse,
+      SeriesPlotRobot robot,
+      String reason,
+    ) async {
+      final rest = places(tester, robot);
+      final closes = <Offset>{};
+      final seen = <int?>{};
+      for (final part in [0.8, 0.4, 1.0]) {
+        final to = at(robot, part) - const Offset(1, 0);
+        await passOver(tester, mouse, to);
+        seen.add(reading.value);
+        expect(reading.isHeld, isFalse);
+        expect(places(tester, robot), rest, reason: reason);
+        expect(robot.closeButton, findsNothing);
+        await click(tester, mouse, to);
+        expect(reading.isHeld, isTrue);
+        expect(places(tester, robot), rest, reason: reason);
+        closes.add(tester.getCenter(robot.closeButton));
+        await click(tester, mouse, to);
+      }
+      expect(seen, hasLength(3), reason: reason);
+      expect(closes, hasLength(1), reason: reason);
+    }
 
     for (final width in [400.0, 740.0]) {
       for (final textScale in [0.85, 1.0, 1.3, 2.0]) {
         testWidgets('moves nothing at $textScale in ${width.toInt()}, at rest, '
             'read and held', (tester) async {
+          final mouse = await mouseOf(tester);
           for (final (locale, series, average) in [
             ('en', [weight], true),
             ('de', [weight], true),
@@ -492,7 +806,6 @@ void main() {
             ('de', [noGoal], true),
             ('ro', [weight, chest], true),
           ]) {
-            cursor.value = null;
             final errors = await layoutErrorsDuring(() async {
               final robot = await pump(
                 tester,
@@ -503,32 +816,96 @@ void main() {
                 average: average,
                 dark: locale == 'de',
               );
-              final reason = '$locale, ${series.length}';
-              final rest = places(tester, robot);
-              final closes = <Offset>{};
-              for (final day in [
-                chartToday - 75,
-                chartToday - 220,
-                chartToday,
-              ]) {
-                reading.passing = day;
-                await tester.pump();
-                expect(places(tester, robot), rest, reason: reason);
-                expect(robot.closeButton, findsNothing);
-                cursor.value = day;
-                await tester.pump();
-                expect(places(tester, robot), rest, reason: reason);
-                closes.add(tester.getCenter(robot.closeButton));
-                cursor.value = null;
-              }
-              expect(closes, hasLength(1), reason: reason);
+              await expectStill(
+                tester,
+                mouse,
+                robot,
+                '$locale, ${series.length}',
+              );
             });
             expect(errors, isEmpty);
             await tester.pumpWidget(const SizedBox.shrink());
           }
         });
+
+        testWidgets(
+          'moves nothing at $textScale in ${width.toInt()} over weeks, '
+          'months and bars',
+          (tester) async {
+            final mouse = await mouseOf(tester);
+            for (final (locale, bucket, kind) in [
+              ('de', ChartBucket.week, ChartKind.line),
+              ('ro', ChartBucket.month, ChartKind.bar),
+              ('en', ChartBucket.week, ChartKind.bar),
+            ]) {
+              final (:series, :startDay, :endDay) = bucketed(bucket);
+              final errors = await layoutErrorsDuring(() async {
+                final robot = await pump(
+                  tester,
+                  series: [series],
+                  startDay: startDay,
+                  endDay: endDay,
+                  kind: kind,
+                  bucket: bucket,
+                  average: false,
+                  words: chartWordsOf(
+                    lookupAppLocalizations(Locale(locale)),
+                    bucket: bucket,
+                    today: chartToday,
+                  ),
+                  width: width,
+                  textScale: textScale,
+                  locale: Locale(locale),
+                );
+                await expectStill(
+                  tester,
+                  mouse,
+                  robot,
+                  '$locale, ${bucket.name}',
+                );
+              });
+              expect(errors, isEmpty);
+              await tester.pumpWidget(const SizedBox.shrink());
+            }
+          },
+        );
       }
     }
+
+    testWidgets('cuts no week\'s name, a New Year one included', (
+      tester,
+    ) async {
+      final (:series, :startDay, :endDay) = bucketed(ChartBucket.week);
+      for (var width = 320.0; width <= 740; width += 30) {
+        await pump(
+          tester,
+          series: [series],
+          startDay: startDay,
+          endDay: endDay,
+          bucket: ChartBucket.week,
+          average: false,
+          words: chartWordsOf(
+            lookupAppLocalizations(const Locale('en')),
+            bucket: ChartBucket.week,
+            today: chartToday,
+          ),
+          width: width,
+        );
+        for (final week in series.data.days) {
+          reading.passing = week;
+          await tester.pump();
+          for (final text in tester.renderObjectList<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(SeriesPlotRobot.readoutKey),
+              matching: find.byType(RichText),
+            ),
+          )) {
+            expect(text.didExceedMaxLines, isFalse, reason: '$width, $week');
+          }
+        }
+        reading.passing = null;
+      }
+    });
 
     testWidgets('is as high before its chart was read', (tester) async {
       for (final textScale in [1.0, 2.0]) {
@@ -686,13 +1063,16 @@ void main() {
       expect(node.flagsCollection.isSlider, isTrue);
       final latest = dateOf(chartToday);
       expect(node.value, '92.5, Latest · $latest, −2.5 to goal 90');
-      expect(node.decreasedValue, '93, ${dateOf(days[3])}, −3 to goal 90');
+      expect(
+        node.decreasedValue,
+        '93, ${dateOf(days[3])} · trend 93.5, −3 to goal 90',
+      );
 
       tester.semantics.decrease(find.semantics.byLabel('chart'));
       await tester.pump();
       expect(cursor.value, days[3]);
       node = plotNode(tester).getSemanticsData();
-      expect(node.value, '93, ${dateOf(days[3])}, −3 to goal 90');
+      expect(node.value, '93, ${dateOf(days[3])} · trend 93.5, −3 to goal 90');
       expect(node.hasAction(SemanticsAction.increase), isTrue);
       expect(tester.takeAnnouncements(), isEmpty, reason: 'it says the value');
       handle.dispose();
@@ -709,7 +1089,7 @@ void main() {
       await passOver(tester, mouse, at(robot, 0.75));
       expect(told(), isEmpty);
       await click(tester, mouse, at(robot, 0.5));
-      expect(told(), ['94, ${dateOf(days[2])}, −4 to goal 90']);
+      expect(told(), ['94, ${dateOf(days[2])} · trend 94.3, −4 to goal 90']);
 
       await mouse.down(at(robot, 0.5));
       for (final part in [0.6, 0.75, 0.25]) {
@@ -717,7 +1097,9 @@ void main() {
       }
       expect(told(), isEmpty);
       await mouse.up();
-      expect(told(), ['94.5, ${dateOf(days[1])}, −4.5 to goal 90']);
+      expect(told(), [
+        '94.5, ${dateOf(days[1])} · trend 94.8, −4.5 to goal 90',
+      ]);
 
       // A key that repeats tells of the day it ends on.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
@@ -726,22 +1108,135 @@ void main() {
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
       expect(told(), isEmpty);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-      expect(told(), ['92.5, ${dateOf(days[4])}, −2.5 to goal 90']);
+      expect(told(), [
+        '92.5, ${dateOf(days[4])} · trend 92.8, −2.5 to goal 90',
+      ]);
       await press(tester, LogicalKeyboardKey.arrowLeft);
       expect(told(), hasLength(1));
     });
+
+    testWidgets('steps on from the day under the pointer, as the keys do', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final robot = await pumpFew(tester);
+      final mouse = await mouseOf(tester);
+      await passOver(tester, mouse, at(robot, 0.5));
+      final node = plotNode(tester).getSemanticsData();
+      expect(
+        node.value,
+        contains('Latest'),
+        reason: 'a passed day is not said',
+      );
+      expect(node.decreasedValue, contains(dateOf(days[1])));
+      expect(node.increasedValue, contains(dateOf(days[3])));
+      tester.semantics.decrease(find.semantics.byLabel('chart'));
+      await tester.pump();
+      expect(cursor.value, days[1]);
+      handle.dispose();
+    });
+
+    testWidgets('can step onto the one value that is still to come', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        series: [
+          SeriesPlotSeries(
+            data: chartSeriesOf([chartToday + 3], [92.5], laterFrom: 0),
+            name: 'Weight',
+          ),
+        ],
+        startDay: chartToday - 10,
+        endDay: chartToday + 10,
+      );
+      final node = plotNode(tester).getSemanticsData();
+      expect(node.flagsCollection.isSlider, isTrue);
+      expect(node.value, isEmpty);
+      tester.semantics.increase(find.semantics.byLabel('chart'));
+      await tester.pump();
+      expect(cursor.value, chartToday + 3);
+      expect(
+        plotNode(tester).getSemanticsData().value,
+        '92.5, ${dateOf(chartToday + 3)}',
+      );
+      handle.dispose();
+    });
+
+    testWidgets(
+      'is told the caption of a day, with the trend where the caption '
+      'has one',
+      (tester) async {
+        await pumpFew(tester);
+        final alone = SeriesPlotSeries(
+          data: chartSeriesOf(
+            [
+              days.first,
+              for (final ago in [3, 2, 1, 0]) chartToday - ago,
+            ],
+            [95, 93, 93, 92.5, 92.5],
+          ),
+          name: 'Weight',
+        );
+        for (final (series, average, trend) in [
+          (few, true, true),
+          (few, false, false),
+          (alone, true, false),
+        ]) {
+          await pump(
+            tester,
+            series: [series],
+            startDay: days.first,
+            average: average,
+          );
+          cursor.value = days.first;
+          await tester.pump();
+          final caption = tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(SeriesPlotRobot.readoutKey),
+                  matching: find.textContaining(dateOf(days.first)),
+                ),
+              )
+              .data!;
+          expect(caption.contains('trend'), trend);
+          final said = SeriesReadout.sentenceOf(
+            [series],
+            days.first,
+            startDay: days.first,
+            endDay: chartToday,
+            words: chartWords(),
+            average: average,
+          );
+          expect(said, startsWith('95, $caption'));
+          expect(said!.contains('trend'), trend);
+          cursor.value = null;
+        }
+      },
+    );
 
     testWidgets('has several values by their names', (tester) async {
       expect(
         SeriesReadout.sentenceOf(
           [few, SeriesPlotSeries(data: few.data, name: 'Waist')],
           null,
+          startDay: days.first,
+          endDay: chartToday,
           words: chartWords(),
+          average: true,
         ),
         'Latest, Weight 92.5, Waist 92.5',
       );
       expect(
-        SeriesReadout.sentenceOf([few], days[0] + 1, words: chartWords()),
+        SeriesReadout.sentenceOf(
+          [few],
+          days[0] + 1,
+          startDay: days.first,
+          endDay: chartToday,
+          words: chartWords(),
+          average: true,
+        ),
         isNull,
       );
     });
@@ -756,11 +1251,25 @@ void main() {
     final measured = measurementsChart();
 
     // Longer than the window, so that Previous has somewhere to go.
-    ChartReady weightReady({double last = 92.5, ChartRange? range}) => readyOf(
-      weighed,
-      chartDataOf([weightYear(last: last, daysBack: 500)]),
-      range: range,
-    );
+    ChartReady weightReady({
+      double last = 92.5,
+      ChartRange? range,
+      ChartSpan? span,
+      int? without,
+    }) {
+      var data = weightYear(last: last, daysBack: 500);
+      if (without != null) {
+        final kept = [
+          for (final (at, day) in data.days.indexed)
+            if (day != without) at,
+        ];
+        data = chartSeriesOf(
+          [for (final at in kept) data.days[at]],
+          [for (final at in kept) data.values[at]],
+        );
+      }
+      return readyOf(weighed, chartDataOf([data]), range: range, span: span);
+    }
 
     // On the real zone, where a bloc hears and ends (chart_page_test).
     setUp(() async {
@@ -846,6 +1355,59 @@ void main() {
         expect(robot.closeReading, stays ? findsOneWidget : findsNothing);
       }
     });
+
+    testWidgets(
+      'names no day of the period that has gone in the first frame of '
+      'the next, nor one a re-read took away',
+      (tester) async {
+        final robot = await pumpPage(tester);
+        final mouse = await mouseOf(tester);
+        final plot = tester.getRect(robot.plotLayer);
+        Finder said(String text) => find.descendant(
+          of: find.byType(SeriesReadout),
+          matching: find.textContaining(text),
+        );
+        await click(tester, mouse, plot.center);
+        final reading = tester
+            .widget<SeriesPlot>(find.byType(SeriesPlot))
+            .reading!;
+        final day = reading.held.value!;
+        expect(said(dateOf(day)), findsOneWidget);
+
+        // One frame, the first that has the new state.
+        Future<void> showInOneFrame(ChartReady ready) async {
+          bloc.show(ready);
+          await tester.runAsync(pumpEventQueue);
+          await tester.pump();
+        }
+
+        await showInOneFrame(weightReady(without: day));
+        expect(said(dateOf(day)), findsNothing);
+        expect(said('—'), findsNothing);
+        expect(robot.closeReading, findsNothing);
+
+        await click(tester, mouse, plot.center);
+        final held = reading.held.value!;
+        await press(tester, LogicalKeyboardKey.pageUp);
+        expect(reading.value, held, reason: 'the pointer rests on it');
+        await showInOneFrame(
+          weightReady(
+            span: chartWindowOf(ChartRange.y1, today: chartToday).stepped(-1),
+          ),
+        );
+        expect(said(dateOf(held)), findsNothing);
+        expect(said('Latest'), findsOneWidget);
+
+        // A day both periods have: another one is under the pointer now.
+        await showInOneFrame(weightReady());
+        await passOver(tester, mouse, plot.centerRight - const Offset(90, 0));
+        final passed = reading.value!;
+        expect(chartToday - passed, lessThan(150));
+        expect(said(dateOf(passed)), findsOneWidget);
+        await showInOneFrame(weightReady(range: ChartRange.m6));
+        expect(said(dateOf(passed)), findsNothing);
+      },
+    );
 
     testWidgets('keeps its numbers near their names in a wide window, and its '
         'plot as wide as the card', (tester) async {

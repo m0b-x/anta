@@ -67,6 +67,35 @@ class SeriesPlotReading extends ChangeNotifier
   @override
   int? get value => held.value ?? _passing;
 
+  /// Lets go of what a chart that now shows [series] from [startDay] to [endDay]
+  /// has no value on. A held day it has stays: the chart reads its notes again
+  /// by itself, behind another app too (K24 of
+  /// `docs/macos-counters-charts.md`), and whoever shows another period lets go
+  /// of it. The day the pointer passes goes with its period
+  /// ([isSamePeriod] false), for another day is under the pointer by then.
+  ///
+  /// For the owner of the chart's readout and plot to call before they build:
+  /// after it a frame would name a day that has gone.
+  void keepTo(
+    List<SeriesPlotSeries> series, {
+    required int startDay,
+    required int endDay,
+    required bool isSamePeriod,
+  }) {
+    bool isThere(int? day) {
+      if (day == null || day < startDay || day > endDay) return false;
+      return series.any((one) {
+        final at = chartDayLowerBound(one.data.days, day);
+        return at < one.data.days.length &&
+            one.data.days[at] == day &&
+            one.data.values[at].isFinite;
+      });
+    }
+
+    if (!isSamePeriod || !isThere(_passing)) passing = null;
+    if (isHeld && !isThere(held.value)) held.value = null;
+  }
+
   @override
   void dispose() {
     held.removeListener(notifyListeners);
@@ -202,9 +231,10 @@ class _SeriesPlotState extends State<SeriesPlot> {
   /// The day a screen reader was told of last, so that it hears of one once.
   int? _told;
 
-  /// The day that was held as a drag began, as long as the drag has not left
-  /// it: a click with a shaking hand is one.
-  int? _pressed;
+  /// Where on the plot the mouse was pressed, and whether that press has
+  /// travelled far enough to be a drag.
+  double _pressedAt = 0;
+  bool _isDrag = false;
 
   @override
   void dispose() {
@@ -219,18 +249,11 @@ class _SeriesPlotState extends State<SeriesPlot> {
     if (!_sameFit(oldWidget, widget)) {
       _fit = null;
       _kept = null;
-      if (widget.reading != null) {
-        _keepWhatIsThere(
-          isSamePeriod:
-              oldWidget.startDay == widget.startDay &&
-              oldWidget.endDay == widget.endDay,
-        );
-        return;
-      }
       // New data, a range chip or an option: the read day belongs to the
       // old chart, even where no geometry is built for the new one (an
-      // empty range, a load).
-      _clearCursor();
+      // empty range, a load). On the Mac [SeriesPlotReading.keepTo] has said
+      // what stays.
+      if (widget.reading == null) _clearCursor();
     }
   }
 
@@ -239,19 +262,6 @@ class _SeriesPlotState extends State<SeriesPlot> {
   void _clearCursor() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.cursor.value = null;
-    });
-  }
-
-  /// The Mac's [_clearCursor]: a held day stays while the chart has a value on
-  /// it, for the chart reads its notes again by itself, behind another app too
-  /// (K24 of `docs/macos-counters-charts.md`). Whoever shows another period
-  /// lets go of it. The day under the pointer is another one by then.
-  void _keepWhatIsThere({required bool isSamePeriod}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final reading = widget.reading;
-      if (!mounted || reading == null) return;
-      if (!isSamePeriod || !_isRead(reading.passing)) reading.passing = null;
-      if (!_isRead(widget.cursor.value)) widget.cursor.value = null;
     });
   }
 
@@ -271,12 +281,6 @@ class _SeriesPlotState extends State<SeriesPlot> {
       }
     }
     return Int32List.fromList(days.toList()..sort());
-  }
-
-  bool _isRead(int? day) {
-    if (day == null) return false;
-    final at = chartDayLowerBound(_days, day);
-    return at < _days.length && _days[at] == day;
   }
 
   /// The period's latest day, which the readout names at rest: none that is
@@ -348,24 +352,32 @@ class _SeriesPlotState extends State<SeriesPlot> {
     day == widget.cursor.value ? _letGo() : _hold(day);
   }
 
-  void _dragFrom(double x) {
-    _takeKeys();
-    widget.reading?.passing = null;
-    _pressed = widget.cursor.value;
-    _dragTo(x);
+  void _pressAt(double x) {
+    _pressedAt = x;
+    _isDrag = false;
   }
 
   void _dragTo(double x) {
+    _isDrag = _isDrag || (x - _pressedAt).abs() >= ChartMetrics.plotClickTravel;
+    if (!_isDrag) return;
+    _takeKeys();
     final day = _geometry?.dayNearest(x);
-    if (day == null) return;
-    if (day != _pressed) _pressed = null;
-    _hold(day, isTold: false);
+    if (day != null) _hold(day, isTold: false);
   }
 
-  void _dragEnd() {
-    _pressed == null ? _tell() : _letGo();
-    _pressed = null;
+  /// The mouse let go at [x], [isOver] the plot or dragged off it. Once it has,
+  /// the day under it is passed again, which no move told of while it dragged.
+  void _dragEnd(double x, {required bool isOver}) {
+    _pass(isOver ? x : null);
+    _isDrag ? _tell() : _click(x);
   }
+
+  static final Set<LogicalKeyboardKey> _dayKeys = {
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+  };
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     final keys = HardwareKeyboard.instance;
@@ -401,7 +413,13 @@ class _SeriesPlotState extends State<SeriesPlot> {
       LogicalKeyboardKey.end => _latest,
       _ => null,
     };
-    if (day == null) return KeyEventResult.ignored;
+    // The plot takes these without a value too: passed on, an arrow would move
+    // the focus off it, and Page Up could no longer step out of the period.
+    if (day == null) {
+      return _dayKeys.contains(key)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     if (event is KeyUpEvent) {
       _tell();
       return KeyEventResult.handled;
@@ -415,7 +433,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
   int? get _shown => widget.reading?.value ?? _latest;
 
   /// The plot as one node. On the Mac it is a slider too, over the days that
-  /// have a value: it says the held one, and never one the pointer passes.
+  /// have a value: it says the held one and never one the pointer passes, but
+  /// steps on from that one, as the keys do.
   Widget _spoken(Widget child) {
     if (widget.reading == null) {
       return Semantics(
@@ -426,14 +445,16 @@ class _SeriesPlotState extends State<SeriesPlot> {
       );
     }
     return ValueListenableBuilder<int?>(
-      valueListenable: widget.cursor,
-      builder: (context, held, child) {
+      valueListenable: widget.reading!,
+      builder: (context, shown, child) {
         String? said(int? day) => widget.readingSentence?.call(day);
-        final from = _days.isEmpty ? null : held ?? _latest;
+        final from = shown ?? _latest;
         final earlier = _beside(from, -1);
         final later = _beside(from, 1);
-        final value = from == null ? null : said(held);
-        final isSlider = value != null && earlier != null && later != null;
+        final isSlider = earlier != null && later != null;
+        // None at rest while every value is still to come; the values beside it
+        // are then not said either, which semantics asks for.
+        final value = isSlider ? said(widget.cursor.value) : null;
         void move(int day) {
           _hold(day, isTold: false);
           _told = day;
@@ -445,8 +466,8 @@ class _SeriesPlotState extends State<SeriesPlot> {
           label: widget.semanticsLabel,
           slider: isSlider,
           value: value,
-          decreasedValue: isSlider ? said(earlier) : null,
-          increasedValue: isSlider ? said(later) : null,
+          decreasedValue: value == null ? null : said(earlier),
+          increasedValue: value == null ? null : said(later),
           onDecrease: isSlider ? () => move(earlier) : null,
           onIncrease: isSlider ? () => move(later) : null,
           child: child,
@@ -913,7 +934,7 @@ class _SeriesPlotState extends State<SeriesPlot> {
                           ? _PlotTouch(onPress: _read, onDrag: _read)
                           : _PlotTouch(
                               onPress: _click,
-                              onDragStart: _dragFrom,
+                              onDragDown: _pressAt,
                               onDrag: _dragTo,
                               onDragEnd: _dragEnd,
                               dragDevices: const {PointerDeviceKind.mouse},
@@ -1002,15 +1023,19 @@ class _PlotTouch {
   const _PlotTouch({
     required this.onPress,
     required this.onDrag,
-    ValueChanged<double>? onDragStart,
+    this.onDragDown,
     this.onDragEnd,
     this.dragDevices,
-  }) : onDragStart = onDragStart ?? onDrag;
+  });
 
   final ValueChanged<double> onPress;
-  final ValueChanged<double> onDragStart;
   final ValueChanged<double> onDrag;
-  final VoidCallback? onDragEnd;
+
+  /// The press came down that a drag may begin with.
+  final ValueChanged<double>? onDragDown;
+
+  /// The drag ended, over the plot or dragged off it.
+  final void Function(double x, {required bool isOver})? onDragEnd;
 
   /// What may drag, null for whatever there is. On the Mac not the trackpad's
   /// two fingers, which scroll: sideways they change nothing (K11 of
@@ -1048,6 +1073,7 @@ class _PlotLayers extends StatelessWidget {
     // takes it: with the framework default the vertical scroll would win a
     // slanted drag before the plot saw it move.
     final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
+    final onDragDown = touch.onDragDown;
     final onDragEnd = touch.onDragEnd;
     final touched = RawGestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1071,11 +1097,21 @@ class _PlotLayers extends StatelessWidget {
               ),
               (recognizer) => recognizer
                 ..gestureSettings = gestureSettings
+                ..onDown = onDragDown == null
+                    ? null
+                    : ((details) => onDragDown(details.localPosition.dx))
                 ..onStart = ((details) =>
-                    touch.onDragStart(details.localPosition.dx))
+                    touch.onDrag(details.localPosition.dx))
                 ..onUpdate = ((details) =>
                     touch.onDrag(details.localPosition.dx))
-                ..onEnd = onDragEnd == null ? null : (_) => onDragEnd(),
+                ..onEnd = onDragEnd == null
+                    ? null
+                    : ((details) => onDragEnd(
+                        details.localPosition.dx,
+                        isOver: (Offset.zero & geometry.size).contains(
+                          details.localPosition,
+                        ),
+                      )),
             ),
       },
       child: ExcludeSemantics(

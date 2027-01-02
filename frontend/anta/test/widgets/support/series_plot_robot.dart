@@ -210,7 +210,8 @@ SeriesPlotSpeech chartSpeech(String range) => SeriesPlotSpeech(
 /// The card the chart page draws the kit in: the readout over the plot on
 /// `rowGroup`, at the page's 16 dp insets, in a phone's theme, language and
 /// text scale. With a [reading] it is the Mac's, which reads by the pointer and
-/// the keys too: the layout is the suite's to put on (`useMacLayout`).
+/// the keys too: the layout is the suite's to put on (`useMacLayout`), and
+/// whether the period is the one that was shown before is its to say.
 Widget chartHarness({
   required List<SeriesPlotSeries> series,
   required ValueNotifier<int?> cursor,
@@ -231,11 +232,19 @@ Widget chartHarness({
   int weekStart = DateTime.monday,
   List<SeriesPlotReference> references = const [],
   SeriesPlotReading? reading,
+  bool isSamePeriod = true,
   ValueChanged<int>? onStep,
 }) {
   final end = endDay ?? chartToday;
   final theme = dark ? AppTheme.dark() : AppTheme.light();
   final kitWords = words ?? chartWords(locale.languageCode);
+  // As the card does before it builds.
+  reading?.keepTo(
+    series,
+    startDay: startDay,
+    endDay: end,
+    isSamePeriod: isSamePeriod,
+  );
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme,
@@ -300,7 +309,10 @@ Widget chartHarness({
                         readingSentence: (day) => SeriesReadout.sentenceOf(
                           series,
                           day,
+                          startDay: startDay,
+                          endDay: end,
                           words: kitWords,
+                          average: average,
                         ),
                         onStep: onStep,
                       ),

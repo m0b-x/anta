@@ -12,6 +12,11 @@ abstract final class ChartMetrics {
   /// grow around it, so a chart never trades its own room for theirs.
   static double get plotHeight => MacLayout.active ? 260 : 200;
 
+  /// How far along the plot a press of the Mac's mouse may travel and still be
+  /// a click, which holds a day or lets go of it: a hand shakes. From here on
+  /// it drags, and holds the day it ends on.
+  static const double plotClickTravel = 4;
+
   /// The corners of the focus ring around the plot on the Mac, the one part
   /// of the card that the keys stop at.
   static const double plotFocusRadius = 6;
@@ -333,6 +338,18 @@ abstract final class ChartMetrics {
   /// On the Mac, between the close button of a held day and the goal's block,
   /// which stands beside it as long as the day is read.
   static const double readoutCloseGap = 8;
+
+  /// The day whose date stands for its month's where the Mac's readout looks
+  /// for the widest date of a year: the last with two digits, which are written
+  /// wider than one, that every month has.
+  static const int readoutWideDay = 28;
+
+  /// What stands in for the widest trend beside the day a Mac's readout reads,
+  /// before any is known: of a number's digits this share of the next power of
+  /// ten, which is eights alone (888 of 1,000), the widest digit in most fonts,
+  /// and two decimals of them, for a mean has two whatever its values have.
+  static const double readoutWideWhole = 8 / 9;
+  static const double readoutWideDecimals = 0.88;
 
   /// A fact's number and the distance to the goal beside the latest value.
   static const double factValueSize = 17;

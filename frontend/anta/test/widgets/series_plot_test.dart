@@ -1926,6 +1926,36 @@ void main() {
       expect(inReadout('—'), findsOneWidget);
     });
 
+    testWidgets('several series fold for a thousand, which has four digits', (
+      tester,
+    ) async {
+      phone(tester);
+      // Beside each other the four have room for three digits at this scale.
+      await pumpChart(
+        tester,
+        textScale: 1.5,
+        series: [
+          for (var slot = 0; slot < 4; slot++)
+            SeriesPlotSeries(
+              data: chartSeriesOf([chartToday - 1, chartToday], [950, 1000]),
+              name: 'A',
+              slot: slot,
+            ),
+        ],
+      );
+      final cells = find.descendant(
+        of: find.byKey(SeriesPlotRobot.readoutKey),
+        matching: find.text('1000'),
+      );
+      expect(cells, findsNWidgets(4));
+      for (final cell in tester.renderObjectList<RenderBox>(cells)) {
+        expect(
+          cell.size.width,
+          greaterThanOrEqualTo(cell.getMaxIntrinsicWidth(double.infinity)),
+        );
+      }
+    });
+
     testWidgets('several series: a cell per series, "—" where a day has none', (
       tester,
     ) async {
@@ -4606,6 +4636,27 @@ void main() {
       expect(errors, isEmpty);
       cursor.value = null;
       await tester.pump();
+    }
+  });
+
+  test('a number\'s digits are counted as it is written', () {
+    for (final (value, digits) in [
+      (0.0, 1),
+      (0.5, 1),
+      (9.99, 1),
+      (9.996, 2),
+      (10.0, 2),
+      (999.0, 3),
+      (-999.99, 3),
+      (999.996, 4),
+      (1000.0, 4),
+      (-1000.0, 4),
+      (999999.0, 6),
+      (1000000.0, 7),
+      (1e15, 16),
+      (double.maxFinite, 309),
+    ]) {
+      expect(readoutIntegerDigits(value), digits, reason: '$value');
     }
   });
 }

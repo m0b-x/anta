@@ -41,6 +41,21 @@ class _ChartCardState extends State<_ChartCard> {
       : null;
 
   @override
+  void didUpdateWidget(_ChartCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final view = widget.view;
+    final last = oldWidget.view;
+    if (identical(view, last)) return;
+    _reading?.keepTo(
+      view.series,
+      startDay: view.startDay,
+      endDay: view.endDay,
+      isSamePeriod:
+          view.startDay == last.startDay && view.endDay == last.endDay,
+    );
+  }
+
+  @override
   void dispose() {
     _reading?.dispose();
     super.dispose();
@@ -102,7 +117,10 @@ class _ChartCardState extends State<_ChartCard> {
               readingSentence: (day) => SeriesReadout.sentenceOf(
                 view.series,
                 day,
+                startDay: view.startDay,
+                endDay: view.endDay,
                 words: view.words,
+                average: view.chart.drawsAverage,
                 restingDays: view.restingDays,
               ),
               onStep: _step,
