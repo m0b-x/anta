@@ -350,7 +350,10 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
     AddCounter event,
     Emitter<CounterState> emit,
   ) async {
-    if (state is! CounterLoaded) return;
+    if (state is! CounterLoaded) {
+      event.done?.complete(false);
+      return;
+    }
     try {
       await _counterService.addCounter(
         name: event.name,
@@ -366,26 +369,48 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
           counterValues: _valuesOver(latest.loadedNoteId, notes),
         ),
       );
+      event.done?.complete(true);
     } catch (e) {
-      _fail('Add counter', e, emit);
+      _fail('Add counter', e, emit, event.done);
     }
   }
 
+  /// The values go with the counters: an edited scope or start value is
+  /// another number on the page at once.
   Future<void> _onUpdateCounter(
     UpdateCounter event,
     Emitter<CounterState> emit,
   ) async {
-    if (state is! CounterLoaded) return;
+    if (state is! CounterLoaded) {
+      event.done?.complete(false);
+      return;
+    }
     try {
       await _counterService.updateCounter(
         event.counter,
         previous: event.previous,
       );
-      final latest = _loaded;
-      if (latest == null) return;
-      emit(latest.copyWith(counters: _counterService.counters));
+      try {
+        await _emitOverLatest(
+          emit,
+          (latest) => [latest.loadedNoteId, ..._pickedNotes(latest)],
+          (latest, notes) => latest.copyWith(
+            counters: _counterService.counters,
+            counterValues: _valuesOver(latest.loadedNoteId, notes),
+            pickedNoteValues: _pickedOver(latest.pickedNoteValues, notes),
+          ),
+        );
+      } catch (e) {
+        // A note's values could not be read; the edit is stored all the same.
+        debugPrint('[CounterBloc] Values after an edit not read: $e');
+        final latest = _loaded;
+        if (latest != null) {
+          emit(latest.copyWith(counters: _counterService.counters));
+        }
+      }
+      event.done?.complete(true);
     } catch (e) {
-      _fail('Update counter', e, emit);
+      _fail('Update counter', e, emit, event.done);
     }
   }
 

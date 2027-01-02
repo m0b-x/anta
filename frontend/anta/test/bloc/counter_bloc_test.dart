@@ -93,6 +93,46 @@ void main() {
     expect(loaded.counterValues, {sets: 4});
   });
 
+  test('an edit of the scope or of the start shows the value there is then, '
+      'on the page and on a card that picked a note', () async {
+    final sets = await service.addCounter(name: 'Sets', startValue: 3);
+    await service.setGlobalValue(sets, 8);
+    await service.flush();
+    bloc.add(const LoadCounters(noteId: 'n1'));
+    await pumpEventQueue();
+    bloc.add(LoadCounterForNote(counterId: sets, noteId: 'n2'));
+    await pumpEventQueue();
+    final shared = service.getCounterById(sets)!;
+
+    final done = Completer<bool>();
+    final own = shared.copyWith(scope: CounterScope.perNote);
+    bloc.add(UpdateCounter(counter: own, previous: shared, done: done));
+    expect(await done.future, isTrue);
+    final rescoped = bloc.state as CounterLoaded;
+    expect(rescoped.counterValues, {sets: 3});
+    expect(rescoped.pickedNoteValues.values, [3]);
+
+    bloc.add(
+      UpdateCounter(counter: own.copyWith(startValue: 5), previous: own),
+    );
+    await pumpEventQueue();
+    expect((bloc.state as CounterLoaded).counterValues, {sets: 5});
+  });
+
+  test('a counter added or edited says when it is stored, and that it was not '
+      'tried before the first load', () async {
+    final early = Completer<bool>();
+    bloc.add(AddCounter(name: 'Sets', done: early));
+    expect(await early.future, isFalse);
+
+    bloc.add(const LoadCounters());
+    await pumpEventQueue();
+    final added = Completer<bool>();
+    bloc.add(AddCounter(name: 'Sets', done: added));
+    expect(await added.future, isTrue);
+    expect((await db.counterDao.getAllCounters()).single.name, 'Sets');
+  });
+
   test('a tap right after a Reset shows on top of the start value', () async {
     final sets = await service.addCounter(name: 'Sets', startValue: 0);
     await service.incrementGlobal(sets);
@@ -591,6 +631,21 @@ void main() {
       final untried = Completer<bool>();
       unread.add(SetCounterValue(counterId: laps, value: 1, done: untried));
       expect(await untried.future, isFalse);
+    });
+
+    test('after an edit does not take the stored edit from the page', () async {
+      reads.noteId = 'n1';
+      await counters.reload();
+      await pumpEventQueue();
+      final done = Completer<bool>();
+      failing.add(
+        UpdateCounter(
+          counter: counters.getCounterById(laps)!.copyWith(name: 'Rounds'),
+          done: done,
+        ),
+      );
+      expect(await done.future, isTrue);
+      expect((failing.state as CounterLoaded).counters.single.name, 'Rounds');
     });
 
     test('in the refresh a sync pull sends is carried in the state', () async {

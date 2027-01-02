@@ -20,31 +20,36 @@ final class LoadCounters extends CounterEvent {
   List<Object?> get props => [noteId];
 }
 
+/// [done] — as [DeleteCounter]'s.
 final class AddCounter extends CounterEvent {
   final String name;
   final int startValue;
   final int step;
   final CounterScope scope;
+  final Completer<bool>? done;
 
   const AddCounter({
     required this.name,
     this.startValue = 1,
     this.step = 1,
     this.scope = CounterScope.global,
+    this.done,
   });
 
   @override
   List<Object?> get props => [name, startValue, step, scope];
 }
 
+/// [done] — as [DeleteCounter]'s.
 final class UpdateCounter extends CounterEvent {
   final Counter counter;
 
   /// The counter as the form opened on it: only what differs from it is
   /// written — see `CounterService.updateCounter`.
   final Counter? previous;
+  final Completer<bool>? done;
 
-  const UpdateCounter({required this.counter, this.previous});
+  const UpdateCounter({required this.counter, this.previous, this.done});
 
   @override
   List<Object?> get props => [counter, previous];

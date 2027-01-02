@@ -106,6 +106,14 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     _ => null,
   };
 
+  /// Whether [counter] has another scope now than as it was asked about: a pull
+  /// can land under an open question, and the answer was about a value this page
+  /// does not have any more, or about one note's where it is everyone's now.
+  bool _isRescoped(Counter counter) {
+    final now = _counterOf(counter.id);
+    return now != null && now.scope != counter.scope;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -187,6 +195,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
                 index: index,
                 noteId: widget.noteId,
                 hasValue: _hasValue(counter),
+                isRescoped: _isRescoped,
                 onAction: _act,
               );
             },
@@ -305,6 +314,12 @@ class _CounterManagementPageState extends State<CounterManagementPage>
           icon: Icons.restart_alt_rounded,
         );
         if (!confirmed || !isThere()) return;
+        if (_isRescoped(counter)) {
+          if (mounted) {
+            CustomSnackbar.showError(context, l10n.categoryChangeFailed);
+          }
+          return;
+        }
         final done = Completer<bool>();
         _counters.add(
           ResetCounter(
@@ -597,6 +612,9 @@ class _CounterCard extends StatefulWidget {
   /// [_CounterManagementPageState._hasValue] of the counter.
   final bool hasValue;
 
+  /// [_CounterManagementPageState._isRescoped].
+  final bool Function(Counter counter) isRescoped;
+
   final Future<void> Function(
     _CounterAction action,
     Counter counter, {
@@ -611,6 +629,7 @@ class _CounterCard extends StatefulWidget {
     required this.index,
     this.noteId,
     required this.hasValue,
+    required this.isRescoped,
     required this.onAction,
   });
 
@@ -913,6 +932,7 @@ class _CounterCardState extends State<_CounterCard> {
 
   Future<void> _setValueDialog(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
+    final asked = counter;
     final raw = await AppDialogs.textInput(
       context,
       title: l10n.counterSetValue,
@@ -923,6 +943,10 @@ class _CounterCardState extends State<_CounterCard> {
     if (raw == null || !context.mounted) return;
     final value = int.tryParse(raw.trim());
     if (value == null) return;
+    if (widget.isRescoped(asked)) {
+      CustomSnackbar.showError(context, l10n.categoryChangeFailed);
+      return;
+    }
     context.read<CounterBloc>().add(
       SetCounterValue(
         counterId: counter.id,

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -266,6 +267,138 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  });
+
+  group('The scope changed', () {
+    setUpAll(loadGoldenFonts);
+
+    const note = 'note-1';
+
+    /// A pull made the counter [id] one of the other [scope] under the page.
+    Future<void> rescope(
+      WidgetTester tester,
+      String id,
+      CounterScope scope,
+    ) async {
+      await tester.runAsync(() async {
+        await db.counterDao.updateCounter(
+          CountersCompanion(id: Value(id), scope: Value(scope.name)),
+        );
+        await service.reload();
+      });
+      await settle(tester);
+    }
+
+    Future<String> addReps(WidgetTester tester) async {
+      final id = await tester.runAsync(() async {
+        final id = await service.addCounter(
+          name: 'Reps',
+          startValue: 2,
+          scope: CounterScope.perNote,
+        );
+        await service.setValueForNote(id, 9, noteId: note);
+        await service.flush();
+        return id;
+      });
+      return id!;
+    }
+
+    testWidgets('by Edit: the card shows the value there at once', (
+      tester,
+    ) async {
+      await pumpPage(tester, noteId: note);
+      await chooseFromMenu(tester, sets, l10n.editCounter);
+      await tester.tap(find.text(l10n.perNote));
+      await tester.pump();
+      await tester.tap(find.text(l10n.save));
+      await settle(tester);
+
+      expect(service.getCounterById(sets)!.scope, CounterScope.perNote);
+      expect(shownValues()[sets], 1);
+      expect(
+        find.descendant(of: card(sets), matching: find.text('1')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('while Reset asks: what has no value here is not reset', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      await chooseFromMenu(tester, sets, l10n.resetCounter);
+      await rescope(tester, sets, CounterScope.perNote);
+      await answerDialog(tester, SemanticsIds.sheetConfirm);
+
+      expect(await tester.runAsync(() => db.counterDao.getValue(sets, '')), 4);
+      expect(find.text(l10n.counterResetSuccess), findsNothing);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets("while Reset asks: a note's own is not reset for everyone", (
+      tester,
+    ) async {
+      final reps = await addReps(tester);
+      await tester.runAsync(() => db.counterDao.upsertValue(reps, '', 5));
+      await pumpPage(tester, noteId: note);
+      await chooseFromMenu(tester, reps, l10n.resetCounter);
+      await rescope(tester, reps, CounterScope.global);
+      await answerDialog(tester, SemanticsIds.sheetConfirm);
+
+      expect(await tester.runAsync(() => db.counterDao.getValue(reps, '')), 5);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets("while its value is typed: a note's own is not stored for "
+        'everyone', (tester) async {
+      final reps = await addReps(tester);
+      await pumpPage(tester, noteId: note);
+      await tester.tap(
+        find.descendant(
+          of: card(reps),
+          matching: find.byTooltip(l10n.counterSetValue),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '12');
+      await rescope(tester, reps, CounterScope.global);
+      await answerDialog(tester, SemanticsIds.sheetConfirm);
+
+      expect(await tester.runAsync(() => db.counterDao.getValue(reps, '')), 2);
+      expect(
+        await tester.runAsync(() => db.counterDao.getValue(reps, note)),
+        9,
+      );
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  testWidgets('Edit writes what was changed in the form alone: a name the '
+      'partner gave it meanwhile stays', (tester) async {
+    await pumpPage(tester);
+    await chooseFromMenu(tester, sets, l10n.editCounter);
+    await tester.runAsync(() async {
+      await db.counterDao.updateCounter(
+        CountersCompanion(id: Value(sets), name: const Value('Rounds')),
+      );
+      await service.reload();
+    });
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, l10n.step), '5');
+    await tester.pump();
+    await tester.tap(find.text(l10n.save));
+    await settle(tester);
+
+    final rows = await tester.runAsync(db.counterDao.getAllCounters);
+    final row = rows!.singleWhere((row) => row.id == sets);
+    expect((row.name, row.step), ('Rounds', 5));
+    expect(
+      find.descendant(of: card(sets), matching: find.text('Rounds')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('Delete', () {

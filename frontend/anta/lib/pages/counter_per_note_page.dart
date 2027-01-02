@@ -227,15 +227,37 @@ Future<void> _addNote(BuildContext context) async {
   bloc.add(CounterPerNoteAddNote(noteId: picked.id));
 }
 
+/// The scope of the page's counter, null while its values are not shown.
+///
+/// Asked before a question and after it: a pull can make the counter a shared
+/// one meanwhile, and what was asked about a note would be done for everyone.
+CounterScope? _scopeOf(CounterPerNoteState state) => switch (state) {
+  CounterPerNoteLoaded(:final counter) => counter.scope,
+  _ => null,
+};
+
+/// Whether the counter of [context]'s page is another one than it was as
+/// [asked], which is said.
+bool _saysRescoped(BuildContext context, CounterScope? asked) {
+  final now = _scopeOf(context.read<CounterPerNoteBloc>().state);
+  if (now == null || now == asked) return false;
+  CustomSnackbar.showError(
+    context,
+    AppLocalizations.of(context)!.categoryChangeFailed,
+  );
+  return true;
+}
+
 Future<void> _resetAll(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
+  final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
   final confirmed = await AppDialogs.confirm(
     context,
     title: l10n.counterResetAllNotes,
     content: l10n.counterResetAllConfirm,
     icon: Icons.restart_alt_rounded,
   );
-  if (!confirmed || !context.mounted) return;
+  if (!confirmed || !context.mounted || _saysRescoped(context, asked)) return;
   final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(CounterPerNoteResetAll(done: done));
   await _reportOutcome(context, done.future, l10n.counterResetAllSuccess);
@@ -249,6 +271,7 @@ Future<void> _resetNote(
   ValueGetter<bool> isThere = _always,
 }) async {
   final l10n = AppLocalizations.of(context)!;
+  final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
   final confirmed = await AppDialogs.confirm(
     context,
     title: l10n.resetCounter,
@@ -256,6 +279,7 @@ Future<void> _resetNote(
     icon: Icons.restart_alt_rounded,
   );
   if (!confirmed || !context.mounted || !isThere()) return;
+  if (_saysRescoped(context, asked)) return;
   final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(
     CounterPerNoteReset(noteId: noteId, done: done),
@@ -540,6 +564,7 @@ class _NoteValueCard extends StatelessWidget {
 
   Future<void> _setValueDialog(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
+    final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
     final raw = await AppDialogs.textInput(
       context,
       title: l10n.counterSetValue,
@@ -549,7 +574,7 @@ class _NoteValueCard extends StatelessWidget {
     );
     if (raw == null || !context.mounted) return;
     final value = int.tryParse(raw.trim());
-    if (value == null) return;
+    if (value == null || _saysRescoped(context, asked)) return;
     context.read<CounterPerNoteBloc>().add(
       CounterPerNoteSetValue(noteId: entry.note.id, value: value),
     );

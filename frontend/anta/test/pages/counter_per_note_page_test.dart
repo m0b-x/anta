@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,6 +149,40 @@ void main() {
         await confirm(tester);
 
         expect(find.text(success), findsNothing);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final what in ['Reset', 'Reset All', 'Set value']) {
+      testWidgets('$what of a counter that became shared while it was asked '
+          'leaves everyone\'s value alone', (tester) async {
+        await pumpPage(tester);
+        if (what == 'Set value') {
+          await tester.tap(find.byTooltip(l10n.counterSetValue));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '12');
+        } else {
+          await ask(tester, all: what == 'Reset All');
+        }
+        await tester.runAsync(() async {
+          await db.counterDao.upsertValue(laps, '', 5);
+          await db.counterDao.updateCounter(
+            CountersCompanion(
+              id: Value(laps),
+              scope: Value(CounterScope.global.name),
+            ),
+          );
+        });
+        unawaited(service.reload());
+        await settle(tester);
+        await confirm(tester);
+        await tester.runAsync(service.flush);
+
+        expect(
+          await tester.runAsync(() => db.counterDao.getValue(laps, '')),
+          5,
+        );
         expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       });
