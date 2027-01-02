@@ -17,6 +17,7 @@ import '../models/calendar_event.dart';
 import '../models/event_alert.dart';
 import '../models/recurrence_rule.dart';
 import '../models/recurrence_rule_codec.dart';
+import 'alert_removal_notice.dart' show RemovedEventNotice;
 import 'alert_scheduler.dart';
 import 'event_alert_service.dart';
 import 'event_occurrence_service.dart';
@@ -612,53 +613,9 @@ class CalendarEventService {
     _cache = List.unmodifiable(next);
   }
 
-  /// Everything [deleteById]'s cascade is about to tombstone for [id]: the
-  /// capture A3 takes before the delete, so its Undo has the four child row
-  /// sets to hand to [restoreCascade].
-  ///
-  /// Read from the four tables rather than from their facades, which is the
-  /// cheaper read but the wrong one here: A3 runs from an alarm page over a
-  /// calendar that was never built, or in a process the alarm itself launched,
-  /// and on that path nobody has published them — the scheduler's warm-up does
-  /// not load presence at all, and the only other publisher is
-  /// `CalendarBloc`'s load. A facade read answered `{}` and every attendance
-  /// mark stayed tombstoned, here and — through its own HLC — on every paired
-  /// device. A table read is the one capture whose answer does not depend on
-  /// who happened to load first.
-  ///
-  /// **Live rows only**, as the facades held: a tombstone older than the
-  /// delete is a day the user had already cleared, reset or un-skipped, and
-  /// [restoreCascade] must not resurrect it. **That event's rows only**, one
-  /// keyed read per table: the capture used to read all four tables whole
-  /// and keep one event's rows.
-  Future<
-    ({
-      List<EventAlert> alerts,
-      Map<DateTime, PresenceStatus> marks,
-      Map<DateTime, String> descriptions,
-      Set<DateTime> skips,
-    })
-  >
-  captureCascade(String id) async {
-    final alerts = await _db.eventAlertDao.getActiveForEvent(id);
-    final marks = await _db.eventAbsenceDao.getActiveForEvent(id);
-    final descriptions = await _db.eventOccurrenceDao.getActiveForEvent(id);
-    final skips = await _db.eventSkipDao.getActiveForEvent(id);
-    return (
-      alerts: [for (final row in alerts) EventAlertService.alertFrom(row)],
-      marks: {
-        for (final row in marks)
-          _dateOnlyUtc(row.day): PresenceStatus.fromName(row.status),
-      },
-      descriptions: {
-        for (final row in descriptions) _dateOnlyUtc(row.day): row.description,
-      },
-      skips: {for (final row in skips) _dateOnlyUtc(row.day)},
-    );
-  }
-
-  /// Puts back the event an acknowledged alarm deleted, with everything the
-  /// cascade took with it (**A3**'s Undo): [deleteById]'s inverse, one HLC for
+  /// Puts back the event [removeWithUndo] deleted, with everything the cascade
+  /// took with it — the Undo of an alarm that was stopped (**A3**) and of the
+  /// Alerts page's *Cancel alarm* (A18): that delete's inverse, one HLC for
   /// the five tables, and the four child sets handed in rather than re-read —
   /// the delete tombstoned them, so there is nothing live left here to read.
   ///
@@ -737,10 +694,80 @@ class CalendarEventService {
   Future<void> deleteById(String id) async {
     final asking = _ensureOwn(id);
     if (asking != null) await asking;
-    await _db.transaction(() async {
-      await _dao.tombstoneEventCascade(id);
-      await _db.alertRegistrationDao.deleteForEvent(id);
+    await _db.transaction(() => _deleteRows(id));
+    await _forget(id);
+  }
+
+  /// [deleteById] for the two callers that offer Undo, an alarm that was
+  /// stopped (**A3**) and the Alerts page's *Cancel alarm* (A18): the event of
+  /// [id] as it was stored and the four child row sets that went with it, for
+  /// [restoreCascade] to put back. Null, and nothing deleted, where there is
+  /// no live event of one's own under [id]; one that is gone already leaves
+  /// the cache too, or its row would stand there to be cancelled again.
+  ///
+  /// Read and deleted in **one** transaction: what a sync pull writes between
+  /// a read before the delete and the delete itself would be tombstoned and in
+  /// no notice, and a read that fails takes the delete with it.
+  ///
+  /// Read from the five tables rather than from the cache and the facades,
+  /// which is the cheaper read but the wrong one here: A3 runs from an alarm
+  /// page over a calendar that was never built, or in a process the alarm
+  /// itself launched, and on that path nobody has published them — the
+  /// scheduler's warm-up does not load presence at all, and the only other
+  /// publisher is `CalendarBloc`'s load. A facade read answered `{}` and every
+  /// attendance mark stayed tombstoned, here and — through its own HLC — on
+  /// every paired device.
+  ///
+  /// **Live rows only**, as the facades held: a tombstone older than the
+  /// delete is a day the user had already cleared, reset or un-skipped, and
+  /// [restoreCascade] must not resurrect it. **That event's rows only**, one
+  /// keyed read per table.
+  Future<RemovedEventNotice?> removeWithUndo(String id) async {
+    final database = DatabaseLifecycle.identity.value;
+    var isGone = false;
+    final notice = await _db.transaction(() async {
+      final row = (await _dao.getByIdsIncludingDeleted([id])).firstOrNull;
+      if (row == null || row.isDeleted) {
+        isGone = true;
+        return null;
+      }
+      if (row.ownerId != null &&
+          await _db.sharedRowDao.isShared('calendar_events', id)) {
+        return null;
+      }
+      final alerts = await _db.eventAlertDao.getActiveForEvent(id);
+      final marks = await _db.eventAbsenceDao.getActiveForEvent(id);
+      final descriptions = await _db.eventOccurrenceDao.getActiveForEvent(id);
+      final skips = await _db.eventSkipDao.getActiveForEvent(id);
+      await _deleteRows(id);
+      return (
+        database: database,
+        event: _rowToEvent(row, null),
+        alerts: [for (final row in alerts) EventAlertService.alertFrom(row)],
+        marks: {
+          for (final row in marks)
+            _dateOnlyUtc(row.day): PresenceStatus.fromName(row.status),
+        },
+        descriptions: {
+          for (final row in descriptions)
+            _dateOnlyUtc(row.day): row.description,
+        },
+        skips: {for (final row in skips) _dateOnlyUtc(row.day)},
+        at: DateTime.now(),
+      );
     });
+    if (notice != null || isGone) await _forget(id);
+    return notice;
+  }
+
+  /// The rows a delete takes, for a caller that holds the transaction.
+  Future<void> _deleteRows(String id) async {
+    await _dao.tombstoneEventCascade(id);
+    await _db.alertRegistrationDao.deleteForEvent(id);
+  }
+
+  /// Drops a deleted event from the cache and the facades.
+  Future<void> _forget(String id) async {
     _writes++;
     _cache = List.unmodifiable(_cache.where((e) => e.id != id));
     // The cascade touched this event's rows alone, so the four facades drop

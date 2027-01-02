@@ -285,22 +285,25 @@ void main() {
       }
     }
 
-    test('the capture reads that event alone', () async {
+    test('the delete that hands over what it took reads that event '
+        'alone', () async {
+      final stored = service.events.firstWhere((e) => e.id == 'a');
       counter.reset();
 
-      final captured = await service.captureCascade('a');
+      final taken = (await service.removeWithUndo('a'))!;
 
-      expect(counter.selects, hasLength(4));
+      // The event's row and its four children beside the delete's one read.
+      expect(counter.selects, hasLength(6));
       expectOnlyKeyedChildReads();
-      expect(captured.marks, {markDay: PresenceStatus.missed});
-      expect(captured.descriptions, {noteDay: 'legs'});
-      expect(captured.skips, {skipDay});
-      expect(captured.alerts.single.id, 'al');
+      expect(taken.event, stored);
+      expect(taken.marks, {markDay: PresenceStatus.missed});
+      expect(taken.descriptions, {noteDay: 'legs'});
+      expect(taken.skips, {skipDay});
+      expect(taken.alerts.single.id, 'al');
     });
 
     test('the delete drops its rows in place and reloads no child '
         'wholesale; the restore puts them back from the sets', () async {
-      final captured = await service.captureCascade('a');
       final event = service.events.firstWhere((e) => e.id == 'a');
       counter.reset();
 
@@ -320,10 +323,10 @@ void main() {
       counter.reset();
       await service.restoreCascade(
         event,
-        marks: captured.marks,
-        descriptions: captured.descriptions,
-        skips: captured.skips,
-        alerts: captured.alerts,
+        marks: {markDay: PresenceStatus.missed},
+        descriptions: {noteDay: 'legs'},
+        skips: {skipDay},
+        alerts: const [alert],
       );
 
       expectOnlyKeyedChildReads();

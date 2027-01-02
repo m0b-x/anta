@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +14,7 @@ import 'package:anta/constants/occurrence_descriptions.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/alert_hub_entry.dart';
@@ -30,6 +30,7 @@ import 'package:anta/services/event_occurrence_service.dart';
 import 'package:anta/services/event_presence_service.dart';
 import 'package:anta/services/event_skip_service.dart';
 
+import '../database/support/cascade_rows.dart';
 import '../database/support/db_test_support.dart';
 import '../support/mac_layout_variant.dart';
 
@@ -37,6 +38,7 @@ import '../support/mac_layout_variant.dart';
 /// four other tables with it, here and by sync on every device, and its Undo
 /// has to bring all of them back.
 void main() {
+  late StatementCounter counter;
   late AppDatabase db;
   late CalendarEventService events;
   late CalendarBloc bloc;
@@ -59,6 +61,9 @@ void main() {
   );
   const alert = EventAlert(id: 'a1', eventId: 'e1', mode: AlertMode.ring);
 
+  final removedText = AppLocalizationsEn().eventAlertEventRemoved;
+  final failedText = AppLocalizationsEn().categoryChangeFailed;
+
   void resetServices() {
     CalendarEventService.reset();
     EventAlertService.reset();
@@ -70,7 +75,8 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     resetServices();
-    db = await openTestDatabase();
+    counter = StatementCounter();
+    db = await openTestDatabase(interceptor: counter);
     events = await CalendarEventService.forTesting(db);
     final alerts = await EventAlertService.forTesting(db);
     final presence = await EventPresenceService.forTesting(db);
@@ -94,8 +100,23 @@ void main() {
     await db.close();
   });
 
-  /// The bloc holding what is stored, and the page over the event's alert.
-  Future<void> pumpPage(WidgetTester tester) async {
+  List<AlertHubEntry> rows() => [
+    for (final event in events.events)
+      AlertHubEntry(
+        event: event,
+        alert: alert,
+        day: first,
+        fireAt: DateTime(first.year, first.month, first.day, 7),
+      ),
+  ];
+
+  /// The bloc holding what is stored, and the page over the event's alert, or
+  /// over what [listed] answers; [pushed] over another that it can be left for.
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    List<AlertHubEntry> Function()? listed,
+    bool pushed = false,
+  }) async {
     // ignore: invalid_use_of_visible_for_testing_member
     bloc.emit(
       CalendarPageLoaded(
@@ -104,28 +125,28 @@ void main() {
         selectedDay: first,
       ),
     );
+    final page = AlertsPage.forTesting(
+      loadEntries: () async => (listed ?? rows)(),
+      loadPartnerLook: () async => const PartnerLook(),
+    );
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('en'),
-        home: BlocProvider<CalendarBloc>.value(
-          value: bloc,
-          child: AlertsPage.forTesting(
-            loadEntries: () async => [
-              for (final event in events.events)
-                AlertHubEntry(
-                  event: event,
-                  alert: alert,
-                  day: first,
-                  fireAt: DateTime(first.year, first.month, first.day, 7),
-                ),
-            ],
-            loadPartnerLook: () async => const PartnerLook(),
-          ),
+      BlocProvider<CalendarBloc>.value(
+        value: bloc,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: pushed ? const Scaffold() : page,
         ),
       ),
     );
+    if (pushed) {
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(MaterialPageRoute<void>(builder: (_) => page)),
+      );
+    }
     await tester.pumpAndSettle();
   }
 
@@ -152,44 +173,134 @@ void main() {
     expect(EventSkips.daysFor('e1'), {skipped});
   }
 
-  testWidgets('its Undo brings back the event with its mark, its skipped day '
-      'and its day\'s words, under one stamp', (tester) async {
-    await pumpPage(tester);
+  Future<Map<String, List<CascadeRow>>> stored(WidgetTester tester) async =>
+      (await tester.runAsync(() => cascadeRows(db, 'e1')))!;
+
+  /// The phone's way to *Cancel alarm*, up to the press that confirms it.
+  Future<void> cancel(WidgetTester tester) async {
     await tester.longPress(find.text('Wake up'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Cancel alarm'));
+  }
+
+  /// [cancel] and the delete it asks for; answers the tombstones it left.
+  Future<Map<String, List<CascadeRow>>> cancelled(WidgetTester tester) async {
+    await cancel(tester);
     await waitFor(tester, () => held().isEmpty);
+    await tester.pumpAndSettle();
+    return stored(tester);
+  }
+
+  /// Presses Undo and expects every row of [deleted] back: the rows and not
+  /// the facades alone, which are patched from the notice.
+  Future<void> undo(
+    WidgetTester tester,
+    Map<String, List<CascadeRow>> deleted,
+  ) async {
+    await tester.tap(find.text('Undo'));
+    await waitFor(tester, () => held().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(held(), ['e1']);
+    await tester.runAsync(() => expectRestored(db, 'e1', deleted: deleted));
+  }
+
+  /// Runs [does] before the next statement that begins with [start].
+  void onNext(String start, Future<void> Function() does) {
+    counter.onStatement = (statement, _) {
+      if (!statement.startsWith(start)) return null;
+      counter.onStatement = null;
+      return does();
+    };
+  }
+
+  testWidgets('its Undo brings back the event with its mark, its skipped day '
+      'and its day\'s words, under one stamp', (tester) async {
+    await pumpPage(tester);
+    final deleted = await cancelled(tester);
     expect(EventPresence.marksFor('e1'), isEmpty);
     expect(OccurrenceDescriptions.overridesFor('e1'), isEmpty);
     expect(EventSkips.daysFor('e1'), isEmpty);
 
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Undo'));
-    await waitFor(tester, () => held().isNotEmpty);
-
-    expect(held(), ['e1']);
+    await undo(tester, deleted);
     expectWhole();
-    // One act, so one stamp on the five tables: another device merges the
-    // restore as a whole.
-    final stamps = await tester.runAsync(
-      () => db
-          .customSelect(
-            'SELECT hlc_timestamp FROM calendar_events '
-            'WHERE id = ? AND is_deleted = 0 '
-            'UNION SELECT hlc_timestamp FROM calendar_event_absences '
-            'WHERE event_id = ? AND is_deleted = 0 '
-            'UNION SELECT hlc_timestamp FROM calendar_event_occurrences '
-            'WHERE event_id = ? AND is_deleted = 0 '
-            'UNION SELECT hlc_timestamp FROM calendar_event_skips '
-            'WHERE event_id = ? AND is_deleted = 0 '
-            'UNION SELECT hlc_timestamp FROM calendar_event_alerts '
-            'WHERE event_id = ? AND is_deleted = 0',
-            variables: [for (var i = 0; i < 5; i++) Variable<String>('e1')],
-          )
-          .get(),
-    );
-    expect(stamps, hasLength(1));
+  });
+
+  testWidgets('"Event removed" waits until it is', (tester) async {
+    await pumpPage(tester);
+    final gate = Completer<void>();
+    onNext('UPDATE "calendar_events"', () => gate.future);
+    await cancel(tester);
+    await waitFor(tester, () => counter.onStatement == null);
     await tester.pumpAndSettle();
+    expect(find.text(removedText), findsNothing);
+
+    gate.complete();
+    await waitFor(tester, () => held().isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text(removedText), findsOneWidget);
+  });
+
+  for (final (name, statement) in [
+    ('read', 'SELECT * FROM "calendar_event_skips"'),
+    ('deleted', 'DELETE FROM "alert_registrations"'),
+  ]) {
+    testWidgets('an event that cannot be $name stays with all it has, and the '
+        'page says so', (tester) async {
+      await pumpPage(tester);
+      final before = await stored(tester);
+      onNext(statement, () => Future.error(StateError('failed on purpose')));
+      await cancel(tester);
+      await waitFor(tester, () => find.text(failedText).evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+
+      expect(find.text(removedText), findsNothing);
+      expect(find.text('Wake up'), findsOneWidget);
+      expect(held(), ['e1']);
+      expectWhole();
+      expect(await stored(tester), before);
+    });
+  }
+
+  testWidgets('a second Cancel on a row not read again leaves the first its '
+      'Undo', (tester) async {
+    final before = rows();
+    await pumpPage(tester, listed: () => before);
+    final deleted = await cancelled(tester);
+
+    await cancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.text(removedText), findsOneWidget);
+
+    await undo(tester, deleted);
+  });
+
+  testWidgets('its Undo works after the page was left', (tester) async {
+    await pumpPage(tester, pushed: true);
+    final deleted = await cancelled(tester);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertsPage), findsNothing);
+
+    await undo(tester, deleted);
+  });
+
+  testWidgets('its Undo over another database writes nothing and says so, '
+      'though the page was left', (tester) async {
+    await pumpPage(tester, pushed: true);
+    final deleted = await cancelled(tester);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+
+    DatabaseLifecycle.notifyDatabaseReplaced();
+    await tester.tap(find.text('Undo'));
+    // The bloc answers outside the test's clock, and the first bar goes by it.
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+    expect(find.text(removedText), findsNothing);
+    expect(find.text(failedText), findsOneWidget);
+
+    expect(held(), isEmpty);
+    expect(await stored(tester), deleted);
   });
 
   Future<void> handToPartner(WidgetTester tester) async {
@@ -266,9 +377,7 @@ void main() {
         expect(EventPresence.marksFor('e1'), isEmpty);
         expect(EventSkips.daysFor('e1'), isEmpty);
 
-        await tester.tap(find.text('Undo'));
-        await waitFor(tester, () => held().isNotEmpty);
-        await tester.pumpAndSettle();
+        await undo(tester, await stored(tester));
         expect(find.text('Wake up'), findsOneWidget);
         expectWhole();
       });

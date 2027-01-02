@@ -65,17 +65,10 @@ mixin _CalendarNotices on _CalendarActions {
     if (!mounted) return;
     final notice = AlertRemovalNotice.instance.take();
     if (notice == null) return;
-    final bloc = context.read<CalendarBloc>();
     // The delete went through the service, whose cache dropped the event:
     // re-emitting it is the whole reload.
-    bloc.add(const RefreshCalendarView());
-    final l10n = AppLocalizations.of(context)!;
-    CustomSnackbar.showWithAction(
-      context,
-      message: l10n.eventAlertEventRemoved,
-      actionLabel: l10n.undo,
-      onAction: () => bloc.add(RestoreRemovedEvent(notice: notice)),
-    );
+    context.read<CalendarBloc>().add(const RefreshCalendarView());
+    showEventRemoved(context, notice);
   }
 
   /// Serves — and clears — a Keep taken on the alarm page.

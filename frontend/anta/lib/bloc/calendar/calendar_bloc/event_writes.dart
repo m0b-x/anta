@@ -73,7 +73,10 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     Emitter<CalendarPageState> emit,
   ) async {
     final current = state;
-    if (current is! CalendarPageLoaded) return;
+    if (current is! CalendarPageLoaded) {
+      event.restored?.complete(false);
+      return;
+    }
     final notice = event.notice;
     final restored = notice.event.copyWith(
       startDate: _dateOnly(notice.event.startDate),
@@ -81,6 +84,11 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     final CalendarEventService service;
     try {
       service = await _svc();
+      if (notice.database != DatabaseLifecycle.identity.value) {
+        debugPrint('[CalendarBloc] Restore refused: another database is open');
+        event.restored?.complete(false);
+        return;
+      }
       await service.restoreCascade(
         restored,
         marks: notice.marks,
@@ -90,8 +98,10 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
       );
     } catch (e) {
       debugPrint('[CalendarBloc] Restore error: $e');
+      event.restored?.complete(false);
       return;
     }
+    event.restored?.complete(true);
     try {
       await (await NoteMoneyLedgerService.getInstance()).refresh(
         service.events,
@@ -189,9 +199,8 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
     }
   }
 
-  /// What the delete takes is captured before it, and only for a caller that
-  /// asked ([DeleteCalendarEvent.removed]): four reads no other delete needs.
-  /// A capture that fails keeps the event, or its Undo would lose the rest.
+  /// What the delete takes is read with it, and only for a caller that asked
+  /// ([DeleteCalendarEvent.removed]): five reads no other delete needs.
   Future<void> _onDeleteEvent(
     DeleteCalendarEvent event,
     Emitter<CalendarPageState> emit,
@@ -203,19 +212,18 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
       return;
     }
     final CalendarEventService service;
-    RemovedEventNotice? notice;
     try {
       service = await _svc();
-      if (event.removed != null) {
-        notice = await _noticeOf(service, event.eventId);
+      if (event.removed case final removed?) {
+        removed.complete(await service.removeWithUndo(event.eventId));
+      } else {
+        await service.deleteById(event.eventId);
       }
-      await service.deleteById(event.eventId);
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('[CalendarBloc] Delete error: $e');
-      event.removed?.complete(null);
+      event.removed?.completeError(e, st);
       return;
     }
-    event.removed?.complete(notice);
     _invalidateDayCache();
     // The delete cascaded the alert rows and the registry rows, but the
     // platform still holds the entries — cancelling them is exactly what this
@@ -231,25 +239,6 @@ mixin _CalendarBlocEventWrites on _CalendarBlocAlertsAndShares {
         holdsPartnerEvents: _holdsPartner(service.events),
         holdsSharedByMe: _holdsShared(service.events),
       ),
-    );
-  }
-
-  /// The event of [id] as it is stored, with all its delete takes along; null
-  /// when it is gone already.
-  Future<RemovedEventNotice?> _noticeOf(
-    CalendarEventService service,
-    String id,
-  ) async {
-    final event = service.events.where((e) => e.id == id).firstOrNull;
-    if (event == null) return null;
-    final captured = await service.captureCascade(id);
-    return (
-      event: event,
-      alerts: captured.alerts,
-      marks: captured.marks,
-      descriptions: captured.descriptions,
-      skips: captured.skips,
-      at: DateTime.now(),
     );
   }
 }

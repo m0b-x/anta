@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,6 +8,7 @@ import 'package:anta/constants/event_skips.dart';
 import 'package:anta/constants/occurrence_descriptions.dart';
 import 'package:anta/database/daos/sync_dao.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/alert_payload.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/event_alert.dart';
@@ -21,6 +22,7 @@ import 'package:anta/services/event_presence_service.dart';
 import 'package:anta/services/event_skip_service.dart';
 import 'package:anta/services/session_chip.dart';
 
+import '../database/support/cascade_rows.dart';
 import '../database/support/db_test_support.dart';
 
 /// The notice is what turns A3's silent deletion into an offer, and it waits
@@ -40,6 +42,16 @@ void main() {
 
   const alerts = [EventAlert(id: 'a1', eventId: 'e1', mode: AlertMode.ring)];
 
+  RemovedEventNotice noticeAt(DateTime at) => (
+    database: DatabaseLifecycle.identity.value,
+    event: event,
+    alerts: alerts,
+    marks: const {},
+    descriptions: const {},
+    skips: const {},
+    at: at,
+  );
+
   final notice = AlertRemovalNotice.instance;
 
   tearDown(notice.clearForTesting);
@@ -50,13 +62,7 @@ void main() {
     notice.addListener(listener);
     addTearDown(() => notice.removeListener(listener));
 
-    notice.publish(
-      event,
-      alerts: alerts,
-      marks: const {},
-      descriptions: const {},
-      skips: const {},
-    );
+    notice.publish(noticeAt(DateTime.now()));
 
     expect(notified, 1);
     expect(notice.hasPending, isTrue);
@@ -71,13 +77,7 @@ void main() {
     var now = DateTime(2026, 9, 20, 7);
     notice.clock = () => now;
 
-    notice.publish(
-      event,
-      alerts: alerts,
-      marks: const {},
-      descriptions: const {},
-      skips: const {},
-    );
+    notice.publish(noticeAt(now));
     now = now.add(AlertRemovalNotice.freshness + const Duration(seconds: 1));
 
     expect(notice.take(), isNull);
@@ -166,6 +166,7 @@ void main() {
         expect(OccurrenceDescriptions.overridesFor('e1'), isEmpty);
         expect(EventSkips.daysFor('e1'), isEmpty);
 
+        final deleted = await cascadeRows(db, 'e1');
         final offered = notice.take()!;
         await events.restoreCascade(
           offered.event,
@@ -181,25 +182,25 @@ void main() {
         expect(OccurrenceDescriptions.overridesFor('e1'), {marked: 'ran 5k'});
         expect(EventSkips.daysFor('e1'), {cancelled});
 
-        // One act, so one HLC across the five tables: the restore merges as a
+        // The rows and not the facades, which are patched from the notice: one
+        // act, so one HLC across the five tables, and the restore merges as a
         // single ordered change rather than five another device can interleave.
-        final stamps = await db
-            .customSelect(
-              'SELECT hlc_timestamp FROM calendar_events WHERE id = ? '
-              'UNION SELECT hlc_timestamp FROM calendar_event_absences '
-              'WHERE event_id = ? AND is_deleted = 0 '
-              'UNION SELECT hlc_timestamp FROM calendar_event_occurrences '
-              'WHERE event_id = ? AND is_deleted = 0 '
-              'UNION SELECT hlc_timestamp FROM calendar_event_skips '
-              'WHERE event_id = ? AND is_deleted = 0 '
-              'UNION SELECT hlc_timestamp FROM calendar_event_alerts '
-              'WHERE event_id = ? AND is_deleted = 0',
-              variables: [for (var i = 0; i < 5; i++) Variable<String>('e1')],
-            )
-            .get();
-        expect(stamps, hasLength(1));
+        await expectRestored(db, 'e1', deleted: deleted);
       },
     );
+
+    test('a removal that fails keeps the event and offers nothing', () async {
+      await db.customStatement(
+        'CREATE TRIGGER refused BEFORE UPDATE ON calendar_event_alerts '
+        "BEGIN SELECT RAISE(ABORT, 'failed on purpose'); END",
+      );
+
+      expect(await AlertAcknowledgement.apply(payloadOf()), isFalse);
+
+      expect(events.events.single.id, 'e1');
+      expect((await db.eventAlertDao.getActiveForEvent('e1')), hasLength(1));
+      expect(notice.hasPending, isFalse);
+    });
 
     test('a reminder never does', () async {
       // Tapping a "10 min before" reminder is someone looking at the event.

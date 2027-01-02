@@ -92,6 +92,7 @@ import '../widgets/calendar_month_header.dart';
 import '../widgets/calendar_title_cell.dart';
 import '../widgets/calendar_toolbar.dart';
 import '../widgets/click_areas.dart';
+import '../widgets/event_removed_snackbar.dart';
 import '../widgets/filter_preset_sheet.dart';
 import '../widgets/event_template_picker_sheet.dart';
 import '../widgets/form_menu_item.dart';

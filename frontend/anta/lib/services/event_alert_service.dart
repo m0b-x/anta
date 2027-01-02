@@ -611,7 +611,7 @@ class EventAlertService {
 
   /// [row] as every reader of the facade sees it. Public for the one capture
   /// that reads `calendar_event_alerts` from outside this service —
-  /// `CalendarEventService.captureCascade`, which runs where this service may
+  /// `CalendarEventService.removeWithUndo`, which runs where this service may
   /// never have been constructed, so the facade cannot answer for it
   /// ([companionFor]'s inverse).
   static EventAlert alertFrom(EventAlertRow row) => _rowToAlert(row);

@@ -199,7 +199,12 @@ final class RestoreRemovedEvent extends CalendarPageEvent {
   /// what [DeleteCalendarEvent.removed] answered.
   final RemovedEventNotice notice;
 
-  const RestoreRemovedEvent({required this.notice});
+  /// Whether the event is back: false where the write failed or another
+  /// database is open by now. Not part of [props],
+  /// [CreateCalendarEvent.shareOutcome]'s way.
+  final Completer<bool>? restored;
+
+  const RestoreRemovedEvent({required this.notice, this.restored});
 
   @override
   List<Object?> get props => [notice];
@@ -209,8 +214,10 @@ final class DeleteCalendarEvent extends CalendarPageEvent {
   final String eventId;
 
   /// For a caller that offers Undo: answered once the event is gone, with all
-  /// that [RestoreRemovedEvent] needs to bring it back. Null where nothing was
-  /// deleted. Not part of [props], [CreateCalendarEvent.shareOutcome]'s way.
+  /// that [RestoreRemovedEvent] needs to bring it back. Null where there was
+  /// nothing of this person's to delete, an error where the delete failed: the
+  /// event is still there then, with all it had. Not part of [props],
+  /// [CreateCalendarEvent.shareOutcome]'s way.
   final Completer<RemovedEventNotice?>? removed;
 
   const DeleteCalendarEvent({required this.eventId, this.removed});

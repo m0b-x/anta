@@ -50,6 +50,7 @@ import '../widgets/agenda_list_view.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/digest_editor_sheet.dart';
+import '../widgets/event_removed_snackbar.dart';
 import '../widgets/form_rows.dart';
 import '../widgets/mac_alerts_list.dart';
 import '../widgets/permission_tile.dart';
@@ -461,6 +462,12 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
   /// event. Undo is the calendar's own for an alarm that was stopped: it
   /// brings back the event with its alerts, its marks, its skipped days and
   /// the words of single days, which the delete takes on every device (A18).
+  /// Not a snooze that was standing, nor the event's rows under Recent and
+  /// Missed: this device's registrations are deleted for good.
+  ///
+  /// Nothing is said before the delete has answered. An event that was gone
+  /// already is no news either, and the bar that says so may still be up with
+  /// its Undo.
   Future<void> _cancelRemovable(AlertHubEntry entry) async {
     // Not this phone's to delete, and its Undo would restore nothing.
     if (entry.event.fromPartner) return;
@@ -475,18 +482,17 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
+    final host = CustomSnackbar.hostOf(context);
     final removed = Completer<RemovedEventNotice?>();
     bloc.add(DeleteCalendarEvent(eventId: entry.event.id, removed: removed));
-    CustomSnackbar.showWithAction(
-      context,
-      message: l10n.eventAlertEventRemoved,
-      actionLabel: l10n.undo,
-      // Pressed before the delete has landed, it waits for what that took.
-      onAction: () async {
-        final notice = await removed.future;
-        if (notice != null) bloc.add(RestoreRemovedEvent(notice: notice));
-      },
-    );
+    final RemovedEventNotice? notice;
+    try {
+      notice = await removed.future;
+    } catch (_) {
+      host.showError(l10n.categoryChangeFailed);
+      return;
+    }
+    if (notice != null && mounted) showEventRemoved(context, notice);
   }
 
   /// Null on a row with nothing to cancel: an alarm of an event that stays is

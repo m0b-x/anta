@@ -9,10 +9,16 @@ import 'calendar_event_service.dart';
 import 'database_manager.dart';
 import 'session_chip.dart';
 
-/// An event deleted because one of its alerts was acknowledged (**A3**), held
-/// with everything needed to put it back: the delete cascades four child
-/// tables, so all four row sets ride along, not the alerts alone.
+/// An event `CalendarEventService.removeWithUndo` deleted — one of its alarms
+/// was stopped (**A3**), or the Alerts page cancelled it (A18) — held with
+/// everything needed to put it back: the delete cascades four child tables, so
+/// all four row sets ride along, not the alerts alone.
+///
+/// [database] is the `DatabaseLifecycle.identity` it was deleted from: an Undo
+/// pressed after a switch must not write the event into the database that is
+/// open by then.
 typedef RemovedEventNotice = ({
+  int database,
   CalendarEvent event,
   List<EventAlert> alerts,
   Map<DateTime, PresenceStatus> marks,
@@ -56,21 +62,8 @@ class AlertRemovalNotice extends ChangeNotifier {
   /// Whether there is a fresh notice waiting. Cheap enough for a listener.
   bool get hasPending => _pending != null;
 
-  void publish(
-    CalendarEvent event, {
-    required List<EventAlert> alerts,
-    required Map<DateTime, PresenceStatus> marks,
-    required Map<DateTime, String> descriptions,
-    required Set<DateTime> skips,
-  }) {
-    _pending = (
-      event: event,
-      alerts: alerts,
-      marks: marks,
-      descriptions: descriptions,
-      skips: skips,
-      at: clock(),
-    );
+  void publish(RemovedEventNotice notice) {
+    _pending = notice;
     notifyListeners();
   }
 
@@ -134,22 +127,9 @@ abstract final class AlertAcknowledgement {
       // A partner's event is never this phone's to remove, whatever an
       // entry armed by an older build says.
       if (!target.removeAfterAlert || target.fromPartner) return false;
-      // Captured **before** the delete, all four sets: the cascade tombstones
-      // the alert, absence, description and skip rows under its own stamp, and
-      // every facade is republished from what survives — so by the time Undo
-      // runs there is nothing left to read them from.
-      //
-      // From the tables, never the facades: nothing on this path publishes
-      // them — see `CalendarEventService.captureCascade`.
-      final captured = await service.captureCascade(target.id);
-      await service.deleteById(target.id);
-      AlertRemovalNotice.instance.publish(
-        target,
-        alerts: captured.alerts,
-        marks: captured.marks,
-        descriptions: captured.descriptions,
-        skips: captured.skips,
-      );
+      final notice = await service.removeWithUndo(target.id);
+      if (notice == null) return false;
+      AlertRemovalNotice.instance.publish(notice);
       await AlertScheduler.reconcileEventById(
         target.id,
         AlertReconcileReason.ringHandled,
