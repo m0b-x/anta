@@ -1,6 +1,6 @@
 # ANTA for macOS — W5, the calendar's forms and small windows (2026-12-28)
 
-**Status: CLOSING, all six slices landed, reviewed and answered, the design review's answers and a second list with them (`f66dd99f`, F52 and F53); the gate, the Mac's suite on a build and the phone's suites run on this tree, then the references and the pull request — issue #36, branch `feature/36-macos-calendar-forms`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
+**Status: SHIPPED on 2027-01-02, pull request #42 (`ae3ffa29`): all six slices, their reviews' answers and the design review's (`f66dd99f`, F52 and F53); the gate green (30613), the Mac's suite green on a build; the phone's suites were still running at the merge — issue #36, branch `feature/36-macos-calendar-forms`. What is open is §9.** Program: `docs/macos-program.md`, row W5. Visual spec: `docs/macos-calendar-forms-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Deferred
 
