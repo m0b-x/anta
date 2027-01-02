@@ -1,9 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../constants/counter_metrics.dart';
+import '../constants/row_metrics.dart';
+import '../constants/shell_metrics.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/counter.dart';
 import '../services/app_navigator.dart';
+import 'app_dialogs.dart';
 import 'form_rows.dart';
 
 /// Result returned from [showCounterFormDialog].
@@ -69,6 +74,23 @@ Future<CounterFormResult?> showCounterFormDialog(
         final errorStyle = theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.error,
         );
+        final isMac = MacLayout.active;
+        final fieldStyle = isMac
+            ? TextStyle(
+                fontSize: RowMetrics.titleFontSize,
+                height:
+                    CounterMetrics.fieldLineHeight / RowMetrics.titleFontSize,
+              )
+            : null;
+        final fieldPadding = isMac ? CounterMetrics.fieldPadding : null;
+        // The theme's own would take from the height the padding makes.
+        final fieldDensity = isMac ? VisualDensity.standard : null;
+        Widget segmentLabel(String text) => isMac
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(text, maxLines: 1, softWrap: false),
+              )
+            : Text(text);
         // The error line keeps its room, sized for the longest reason that
         // field can give, whether it shows or not: a number retyped through
         // an empty field would otherwise move everything below it twice.
@@ -100,9 +122,13 @@ Future<CounterFormResult?> showCounterFormDialog(
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
               ],
+              style: fieldStyle,
               decoration: InputDecoration(
                 labelText: label,
                 border: const OutlineInputBorder(),
+                isDense: isMac,
+                contentPadding: fieldPadding,
+                visualDensity: fieldDensity,
                 helper: error == null ? slot : null,
                 error: error == null ? null : slot,
               ),
@@ -111,7 +137,15 @@ Future<CounterFormResult?> showCounterFormDialog(
           );
         }
 
-        return AlertDialog(
+        void save() {
+          if (name().isEmpty || numbers() == null) {
+            setDialogState(() {});
+            return;
+          }
+          AppNavigator.pop(ctx, true);
+        }
+
+        final dialog = AlertDialog(
           title: Text(existing != null ? l10n.editCounter : l10n.addCounter),
           content: SingleChildScrollView(
             child: Column(
@@ -119,9 +153,13 @@ Future<CounterFormResult?> showCounterFormDialog(
               children: [
                 TextField(
                   controller: nameController,
+                  style: fieldStyle,
                   decoration: InputDecoration(
                     labelText: l10n.counterName,
                     border: const OutlineInputBorder(),
+                    isDense: isMac,
+                    contentPadding: fieldPadding,
+                    visualDensity: fieldDensity,
                   ),
                   autofocus: true,
                   onChanged: (_) => setDialogState(() {}),
@@ -147,16 +185,22 @@ Future<CounterFormResult?> showCounterFormDialog(
                   segments: [
                     ButtonSegment(
                       value: CounterScope.global,
-                      label: Text(l10n.global),
-                      icon: const Icon(Icons.public_rounded, size: 18),
+                      label: segmentLabel(l10n.global),
+                      icon: isMac
+                          ? null
+                          : const Icon(Icons.public_rounded, size: 18),
                     ),
                     ButtonSegment(
                       value: CounterScope.perNote,
-                      label: Text(l10n.perNote),
-                      icon: const Icon(Icons.note_alt_rounded, size: 18),
+                      label: segmentLabel(l10n.perNote),
+                      icon: isMac
+                          ? null
+                          : const Icon(Icons.note_alt_rounded, size: 18),
                     ),
                   ],
                   selected: {scope},
+                  showSelectedIcon: !isMac,
+                  style: isMac ? _macSwitchStyle(theme) : null,
                   onSelectionChanged: (values) {
                     setDialogState(() => scope = values.first);
                   },
@@ -172,18 +216,13 @@ Future<CounterFormResult?> showCounterFormDialog(
             FilledButton(
               onPressed:
                   name().isNotEmpty && startError == null && stepError == null
-                  ? () {
-                      if (name().isEmpty || numbers() == null) {
-                        setDialogState(() {});
-                        return;
-                      }
-                      AppNavigator.pop(ctx, true);
-                    }
+                  ? save
                   : null,
               child: Text(l10n.save),
             ),
           ],
         );
+        return isMac ? _ReturnSaves(onSave: save, child: dialog) : dialog;
       },
     ),
   );
@@ -197,4 +236,51 @@ Future<CounterFormResult?> showCounterFormDialog(
     step: saved.step,
     scope: scope,
   );
+}
+
+/// The Mac's toolbar switch, 28 high (`docs/macos-counters-charts-spec.md` §5).
+ButtonStyle _macSwitchStyle(ThemeData theme) => ButtonStyle(
+  visualDensity: ShellMetrics.toolbarSwitchDensity,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  padding: const WidgetStatePropertyAll(ShellMetrics.toolbarSwitchPadding),
+  textStyle: WidgetStatePropertyAll(
+    theme.textTheme.labelLarge?.copyWith(
+      fontSize: ShellMetrics.toolbarSwitchLabelSize,
+      fontWeight: ShellMetrics.toolbarSwitchLabelWeight,
+    ),
+  ),
+);
+
+/// On the Mac, has Return in a field of [child] save, and ⌘↩ anywhere in it;
+/// with the keys on nothing Return does too. A button keeps its own, and a
+/// repeat is of the key that opened the form.
+class _ReturnSaves extends StatelessWidget {
+  const _ReturnSaves({required this.onSave, required this.child});
+
+  final VoidCallback onSave;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    includeSemantics: false,
+    onKeyEvent: _onKey,
+    child: EnterAnswers(onEnter: onSave, child: child),
+  );
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    final isReturn =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isReturn || event is KeyUpEvent) return KeyEventResult.ignored;
+    final isInField =
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<EditableTextState>() !=
+        null;
+    if (!isInField && !HardwareKeyboard.instance.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) onSave();
+    return KeyEventResult.handled;
+  }
 }

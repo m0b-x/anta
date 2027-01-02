@@ -1,0 +1,53 @@
+# Counters from the sidebar: the steps of a shared counter, a value typed where
+# it stands by Return and given up by Esc, the values of a counter per note one
+# level deeper, and a quit while a number is typed.
+# - The suite's seed has no counter, so the flow starts over with one that has:
+#   Sets, shared, pinned and at 12, and Reps, per note and by steps of 5.
+# - A counter keeps its id through an import, a note does not, so Values per
+#   Note is read empty here; its rows are the suites', and so are the keys of
+#   the list: the harness has no Home and no End for a Mac window.
+# - The quit ends the process without asking, and the launch reads what it
+#   wrote.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar.json
+window show
+window size 1280x800
+wait id:sidebar-list
+
+tap id:sidebar-counters --wait id:settings-bar-counters
+expect id:counter-row-qa-counter-sets id:counter-row-qa-counter-reps id:counter-add --absent id:counter-value-qa-counter-reps
+shot 76_counters
+tap id:counter-more-qa-counter-sets --settle 400
+text id:counter-value-qa-counter-sets --match 13
+tap id:counter-less-qa-counter-sets --settle 400
+text id:counter-value-qa-counter-sets --match 12
+
+window click id:counter-value-qa-counter-sets
+type "40"
+window key enter
+text id:counter-value-qa-counter-sets --match 40
+window click id:counter-value-qa-counter-sets
+type "99"
+window key escape
+text id:counter-value-qa-counter-sets --match 40
+shot 76_typed
+errors --strict
+
+# One level deeper, and back by the key.
+window click id:counter-row-qa-counter-reps --wait id:counter-note-add
+expect id:counter-notes-reset --absent id:counter-add
+shot 76_per_note
+window key cmd+[ --wait id:counter-add
+
+# A quit with the number still in its field.
+window click id:counter-value-qa-counter-sets
+type "55"
+errors --strict
+window key cmd+q --quits
+launch
+window show
+window size 1280x800
+wait id:sidebar-list
+tap id:sidebar-counters --wait id:counter-add
+text id:counter-value-qa-counter-sets --match 55
+errors --strict

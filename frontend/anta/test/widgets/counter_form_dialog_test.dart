@@ -1,11 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/counter.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/counter_form_dialog.dart';
+
+import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The counter form refuses a number it cannot keep (review C12): a step of
 /// 0 is a counter no tap moves, and a field that does not parse was saved as
@@ -18,10 +23,12 @@ void main() {
     Counter? existing,
     Locale locale = const Locale('en'),
     double textScale = 1.0,
+    ThemeData? theme,
   }) async {
     answers = [];
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
@@ -313,5 +320,155 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(answers, [null]);
+  });
+
+  group('On the Mac', () {
+    setUpAll(() async {
+      await loadGoldenFonts();
+      await loadMacFontStandIn();
+    });
+
+    Future<void> openMac(
+      WidgetTester tester, {
+      Counter? existing,
+      Size surface = const Size(1280, 800),
+      Locale locale = const Locale('en'),
+      double textScale = 1,
+      ThemeData? theme,
+    }) {
+      useMacLayout(tester, surface: surface);
+      return open(
+        tester,
+        existing: existing,
+        locale: locale,
+        textScale: textScale,
+        theme: theme ?? AppTheme.light(),
+      );
+    }
+
+    final laps = Counter(
+      id: 'laps',
+      name: 'Laps',
+      startValue: 0,
+      step: 1,
+      createdAt: DateTime.utc(2026),
+    );
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) {
+      testWidgets('${key.keyLabel} in a field saves', (tester) async {
+        await openMac(tester);
+        await type(tester, 'Counter Name', 'Sets');
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(answers.single?.name, 'Sets');
+      });
+    }
+
+    testWidgets('⌘↩ saves with the keys on a button, and Return there is the '
+        "button's", (tester) async {
+      await openMac(tester, existing: laps);
+      Future<void> focusCancel() async {
+        Focus.of(tester.element(find.text('Cancel'))).requestFocus();
+        await tester.pump();
+      }
+
+      await focusCancel();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(answers.single?.name, 'Laps');
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await focusCancel();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(answers.last, isNull);
+    });
+
+    testWidgets('the Return that opened it, held down, does not save', (
+      tester,
+    ) async {
+      await openMac(tester, existing: laps);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      answers.clear();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      expect(answers, isEmpty);
+      expect(find.text('Edit Counter'), findsOneWidget);
+    });
+
+    testWidgets('Return without a name, or with a step of 0, keeps the form', (
+      tester,
+    ) async {
+      await openMac(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await type(tester, 'Counter Name', 'Sets');
+      await type(tester, 'Step', '0');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(answers, isEmpty);
+      expect(reason("Step can't be 0"), findsOneWidget);
+    });
+
+    testWidgets('its fields are 36 high and its switch 28', (tester) async {
+      await openMac(tester);
+      for (final label in ['Counter Name', 'Start Value', 'Step']) {
+        final box = find.descendant(
+          of: field(label),
+          matching: find.byWidgetPredicate(
+            (w) => '${w.runtimeType}' == '_BorderContainer',
+          ),
+        );
+        expect(tester.getSize(box).height, 36, reason: label);
+      }
+      expect(
+        tester.getSize(find.byType(SegmentedButton<CounterScope>)).height,
+        28,
+      );
+      expect(
+        tester
+            .getSize(
+              find
+                  .descendant(
+                    of: find.byType(AlertDialog),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .width,
+        lessThanOrEqualTo(400),
+      );
+    });
+
+    for (final (locale, theme) in [
+      (const Locale('de'), AppTheme.light),
+      (const Locale('ro'), AppTheme.dark),
+    ]) {
+      testWidgets('in $locale at a zoom of 2.0 it fits the smallest window', (
+        tester,
+      ) async {
+        await openMac(
+          tester,
+          surface: const Size(700, 480),
+          locale: locale,
+          textScale: 2,
+          theme: theme(),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
