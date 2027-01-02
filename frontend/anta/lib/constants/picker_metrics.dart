@@ -31,6 +31,11 @@ abstract final class PickerMetrics {
   /// The accent behind today, and in the band between a range's ends.
   static const double todayWash = CalendarCellMetrics.todayTonalWash;
   static const double rangeWash = 0.16;
+
+  /// Today in the ring style, and from the ring's edge to the fill of a cell
+  /// that is selected too.
+  static const double todayRingWidth = CalendarCellMetrics.todayRingWidth;
+  static const double todayRingInset = 3.5;
   static const double outsideTextAlpha = CalendarCellMetrics.outsideTextAlpha;
 
   /// The pointer's tint: of `onSurface`, and of `onPrimary` over a fill.
@@ -52,6 +57,17 @@ abstract final class PickerMetrics {
   static const int gridWeeks = 6;
   static const double gridHeight = gridWeeks * rowHeight;
 
+  /// The weekdays over that grid, and the week numbers before it.
+  static const double weekdayRowHeight = CalendarCellMetrics.weekdayRowHeight;
+  static const double weekdayTextSize = CalendarCellMetrics.weekdayTextSize;
+  static const double weekNumberWidth = CalendarCellMetrics.weekNumberWidth;
+  static const double weekNumberTextSize = 11;
+
+  /// What a month, a year and the list of the dates stand in: as tall as the
+  /// month, so that going from one to another moves nothing. The others scroll.
+  static const double dateViewHeight =
+      pagingRowHeight + weekdayRowHeight + gridHeight;
+
   /// The grid of a year's months.
   static const int monthColumns = 3;
   static const int monthRows = 4;
@@ -63,6 +79,9 @@ abstract final class PickerMetrics {
   static const double pagingTitleSize = 15;
   static const FontWeight pagingTitleWeight = FontWeight.w600;
 
+  /// Before the title where it is a control; after it is the glyph's own air.
+  static const double pagingTitlePadding = 6;
+
   /// The date window's switches, *Clear* beside its summary, and what each
   /// switch keeps free under it.
   static const double controlHeight = 28;
@@ -70,6 +89,16 @@ abstract final class PickerMetrics {
 
   /// The lines the summary of a range or of several dates always has.
   static const int summaryLines = 2;
+
+  /// Under the summary, over the switch of the views.
+  static const double summaryGap = 4;
+
+  /// Beside the word of *Clear*.
+  static const EdgeInsets clearPadding = EdgeInsets.symmetric(horizontal: 8);
+
+  /// Round what is wrong with a typed date: in line with the row's own text
+  /// above it, and clear of the year below.
+  static const EdgeInsets typedErrorPadding = EdgeInsets.fromLTRB(16, 4, 16, 4);
 
   /// The time pad's hour and minute. Their digits follow no text zoom.
   static Size get timePartSize =>

@@ -1230,6 +1230,12 @@ abstract final class SemanticsIds {
   static const String monthYearToday = 'month-year-today';
   static const String monthYearTyped = 'month-year-typed';
 
+  /// The Mac's month/year picker has a year's months in place of the wheels,
+  /// and the typed date always in sight: [monthYearTyped] is its field there.
+  static const String monthYearPrevious = 'month-year-previous';
+  static const String monthYearNext = 'month-year-next';
+  static String monthYearMonth(int month) => 'month-year-month-$month';
+
   /// The description sheet's ✕ and Done (Tier 1, D14) — a guarded form sheet
   /// since then, so a flow that leaves it dirty meets the dialog and needs a
   /// stable ✕ to have opened with.
