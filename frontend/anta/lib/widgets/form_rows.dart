@@ -11,6 +11,7 @@ import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/picker_metrics.dart';
 import '../constants/row_metrics.dart';
+import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../utils/no_break_fit.dart';

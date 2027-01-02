@@ -456,6 +456,11 @@ abstract final class FormMetrics {
   static double get descriptionLineHeight => MacLayout.active ? 18 : 22;
   static double get descriptionCellPadding => MacLayout.active ? 11 : 13;
 
+  /// The editor's buttons at that cell's end, from its top: a phone's target is
+  /// as high as the one-line cell, and the Mac's 28 is centred on the first
+  /// line.
+  static double get descriptionActionTop => MacLayout.active ? 6 : 0;
+
   /// Under a description cell's caption — the editor's over-the-limit line,
   /// the detail sheet's inert-box line — so the two cells end alike.
   static const double descriptionCaptionBottomPadding = 12;
@@ -826,4 +831,24 @@ abstract final class FormMetrics {
   /// inside itself: a value's few lines are read whole, and the field still
   /// stands between the pinned preview and the bar over the keyboard.
   static const int generatorTextMaxLines = 4;
+
+  /// Over a banner that begins a settings page, under its search field: on the
+  /// Mac, whose list has no air of its own at the top, what makes the two 12
+  /// apart.
+  static double get settingsBannerGap =>
+      MacLayout.active ? 12 - settingsSearchPadding.bottom : 0;
+
+  /// The least air About keeps at its text's sides and over its icon on the
+  /// Mac. Material takes a dialog's [dialogInset] down to a third as the text
+  /// grows to 2.0, which put the words on the edge.
+  static const double aboutMinInset = 20;
+  static const double dialogInset = 24;
+
+  /// What About adds to Material's air at [scaler] to keep [aboutMinInset];
+  /// nothing at 1.0, and nothing on the phone.
+  static double aboutExtraInset(TextScaler scaler) {
+    if (!MacLayout.active) return 0;
+    final grown = (scaler.scale(labelSize) / labelSize - 1).clamp(0.0, 1.0);
+    return math.max(0, aboutMinInset - dialogInset * (1 - grown * 2 / 3));
+  }
 }

@@ -495,11 +495,18 @@ class AppDialogs {
       builder: (ctx) => AlertDialog(
         // Named, or Android announces the route as Flutter's generic "Alert".
         semanticLabel: l10n.about,
+        // The Mac's smallest window at 2.0 is shorter than the text.
+        scrollable: MacLayout.active,
         // The two actions stack at the end rather than the start when German
         // or Romanian at 2.0 leaves them no room side by side.
         actionsOverflowAlignment: OverflowBarAlignment.end,
         // Centred: the dialog stretches its icon slot to the dialog's width.
-        icon: Center(child: SizedBox.square(dimension: 48, child: icon)),
+        icon: Padding(
+          padding: EdgeInsets.only(
+            top: FormMetrics.aboutExtraInset(MediaQuery.textScalerOf(ctx)),
+          ),
+          child: Center(child: SizedBox.square(dimension: 48, child: icon)),
+        ),
         // The title merges into the dialog's own title node, so the id marks
         // the dialog a flow waits for, and the version is read beside it.
         title: Semantics(
@@ -520,7 +527,14 @@ class AppDialogs {
             ),
           ),
         ),
-        content: Text(description),
+        content: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: FormMetrics.aboutExtraInset(
+              MediaQuery.textScalerOf(ctx),
+            ),
+          ),
+          child: Text(description),
+        ),
         actions: _actions([
           TextButton(
             onPressed: () => showLicensePage(

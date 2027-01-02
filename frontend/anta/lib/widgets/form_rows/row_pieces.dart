@@ -29,6 +29,48 @@ VoidCallback? _tapOf(
         onOpen(context);
       };
 
+/// What a row that can open something is built by: [builder] is given what its
+/// opener takes for the anchor, and on the Mac the row wears a tint while the
+/// popover beside it is open.
+class _OpenerRow extends StatelessWidget {
+  const _OpenerRow({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) =>
+      MacLayout.active ? TintedSheetAnchor(builder: builder) : builder(context);
+}
+
+/// The ink well a row is, in its [FocusRing]. On the Mac the line says alone
+/// that the row has the keys, without Material's grey under it, and the
+/// pointer's tint is one that stands off the sheet round the group.
+class _RowWell extends StatelessWidget {
+  const _RowWell({super.key, required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FocusRing(
+      child: InkWell(
+        onTap: onTap,
+        focusColor: MacLayout.active ? Colors.transparent : null,
+        hoverColor: MacLayout.active
+            ? scheme.onSurface.withValues(
+                alpha: scheme.brightness == Brightness.light
+                    ? ShellMetrics.formRowHoverLight
+                    : ShellMetrics.formRowHoverDark,
+              )
+            : null,
+        child: child,
+      ),
+    );
+  }
+}
+
 /// The width a one-line row leaves its trailing text: all of it but the gap
 /// before it, so the text never overflows and the label takes what is left.
 double _besideGap(double width) =>

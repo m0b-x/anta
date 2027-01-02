@@ -459,7 +459,9 @@ class _TimePadSheetState extends State<TimePadSheet> {
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: scheme.onSurface.withValues(
-                              alpha: entry.periodIsSuggestion ? 0.45 : 1,
+                              alpha: entry.periodIsSuggestion
+                                  ? PickerMetrics.timeSuggestedAlpha
+                                  : 1,
                             ),
                           ),
                         ),
@@ -476,6 +478,13 @@ class _TimePadSheetState extends State<TimePadSheet> {
             tooltip: material.deleteButtonTooltip,
             iconSize: FormMetrics.headerGlyphSize,
             icon: const Icon(Icons.backspace_outlined),
+            style: MacLayout.active
+                ? _outlined(
+                    const ButtonStyle(),
+                    scheme,
+                    resting: BorderSide.none,
+                  )
+                : null,
             onPressed: entry.canBackspace
                 ? () => _apply((entry) => entry.backspace())
                 : null,
@@ -570,13 +579,13 @@ class _TimePadSheetState extends State<TimePadSheet> {
   }
 }
 
-/// [resting], the outline of a part or a key, and on the Mac its focus line: in
-/// its place, or clear of the edge in `onSurface` where [isMarked] says that an
-/// accent line or fill is there already.
+/// [resting], the outline of a part or a key, and on the Mac its focus line in
+/// its place: always clear of the edge and in `onSurface`, for a line in
+/// `primary` is how the pad says where the digits go and which half it would
+/// take.
 WidgetStateProperty<BorderSide> _outline(
   ColorScheme scheme, {
   required BorderSide resting,
-  required bool isMarked,
 }) => WidgetStateProperty.resolveWith(
   (states) =>
       !MacLayout.active ||
@@ -584,11 +593,30 @@ WidgetStateProperty<BorderSide> _outline(
           FocusManager.instance.highlightMode != FocusHighlightMode.traditional
       ? resting
       : BorderSide(
-          color: isMarked ? scheme.onSurface : scheme.primary,
+          color: scheme.onSurface,
           width: PickerMetrics.focusLineWidth,
-          strokeAlign: isMarked
-              ? PickerMetrics.selectedFocusAlign
-              : BorderSide.strokeAlignInside,
+          strokeAlign: PickerMetrics.selectedFocusAlign,
+        ),
+);
+
+/// [style] with that outline. On the Mac its focus line says alone where the
+/// keys are, as on a row: Material's grey under it goes, and the tints for the
+/// pointer and a press stay.
+ButtonStyle _outlined(
+  ButtonStyle style,
+  ColorScheme scheme, {
+  required BorderSide resting,
+}) => style.copyWith(
+  side: _outline(scheme, resting: resting),
+  overlayColor: !MacLayout.active
+      ? null
+      : WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.focused) &&
+                  !states.contains(WidgetState.hovered) &&
+                  !states.contains(WidgetState.pressed)
+              ? Colors.transparent
+              : style.overlayColor?.resolve(states),
         ),
 );
 
@@ -623,30 +651,27 @@ class _TimePart extends StatelessWidget {
         selected: active,
         child: TextButton(
           onPressed: onPressed,
-          style:
-              TextButton.styleFrom(
-                fixedSize: PickerMetrics.timePartSize,
-                padding: EdgeInsets.zero,
-                backgroundColor: active
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHighest,
-                foregroundColor: foreground,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    PickerMetrics.timePartRadius,
-                  ),
-                ),
-              ).copyWith(
-                side: _outline(
-                  scheme,
-                  resting: BorderSide(
-                    color: active ? scheme.primary : Colors.transparent,
-                    width: PickerMetrics.timePartLineWidth,
-                  ),
-                  isMarked: active,
+          style: _outlined(
+            TextButton.styleFrom(
+              fixedSize: PickerMetrics.timePartSize,
+              padding: EdgeInsets.zero,
+              backgroundColor: active
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerHighest,
+              foregroundColor: foreground,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  PickerMetrics.timePartRadius,
                 ),
               ),
+            ),
+            scheme,
+            resting: BorderSide(
+              color: active ? scheme.primary : Colors.transparent,
+              width: PickerMetrics.timePartLineWidth,
+            ),
+          ),
           child: Semantics(
             label: '$label, $shown',
             excludeSemantics: true,
@@ -713,7 +738,14 @@ class _PadKey extends StatelessWidget {
         scheme.onSecondaryContainer,
       ),
       _KeyTone.periodChosen => (scheme.primary, scheme.onPrimary),
-      _ => (scheme.surfaceContainerHigh, scheme.onSurface),
+      _ => (
+        // The sheet's ground is one tone under the phone's key in light, and a
+        // pad this small reads as loose digits on it.
+        MacLayout.active
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainerHigh,
+        scheme.onSurface,
+      ),
     };
     final textStyle = switch (tone) {
       _ when MacLayout.active => theme.textTheme.titleLarge?.copyWith(
@@ -738,39 +770,32 @@ class _PadKey extends StatelessWidget {
       identifier: identifier,
       child: FilledButton(
         onPressed: onPressed,
-        style:
-            FilledButton.styleFrom(
-              backgroundColor: background,
-              foregroundColor: foreground,
-              disabledBackgroundColor: background.withValues(alpha: 0.45),
-              disabledForegroundColor: foreground.withValues(alpha: 0.3),
-              minimumSize: Size.fromHeight(height),
-              padding: EdgeInsets.zero,
-              textStyle: textStyle,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              // The Mac's: macOS's own density takes 8 off the height, and
-              // Material raises a filled button under the pointer.
-              visualDensity: MacLayout.active ? VisualDensity.standard : null,
-              elevation: MacLayout.active ? 0 : null,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(
-                  PickerMetrics.timeKeyRadius,
-                ),
-              ),
-            ).copyWith(
-              side: _outline(
-                scheme,
-                resting: tone == _KeyTone.periodSuggested
-                    ? BorderSide(
-                        color: scheme.primary,
-                        width: PickerMetrics.timePartLineWidth,
-                      )
-                    : BorderSide.none,
-                isMarked:
-                    tone == _KeyTone.periodSuggested ||
-                    tone == _KeyTone.periodChosen,
-              ),
+        style: _outlined(
+          FilledButton.styleFrom(
+            backgroundColor: background,
+            foregroundColor: foreground,
+            disabledBackgroundColor: background.withValues(alpha: 0.45),
+            disabledForegroundColor: foreground.withValues(alpha: 0.3),
+            minimumSize: Size.fromHeight(height),
+            padding: EdgeInsets.zero,
+            textStyle: textStyle,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            // The Mac's: macOS's own density takes 8 off the height, and
+            // Material raises a filled button under the pointer.
+            visualDensity: MacLayout.active ? VisualDensity.standard : null,
+            elevation: MacLayout.active ? 0 : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(PickerMetrics.timeKeyRadius),
             ),
+          ),
+          scheme,
+          resting: tone == _KeyTone.periodSuggested
+              ? BorderSide(
+                  color: scheme.primary,
+                  width: PickerMetrics.timePartLineWidth,
+                )
+              : BorderSide.none,
+        ),
         child: semanticsLabel == null
             ? text
             : Semantics(

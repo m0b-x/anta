@@ -92,6 +92,16 @@ const macGoldenCells = [
   ),
 ];
 
+/// The Mac's Settings at their tightest: the app's own text size at its
+/// largest (the window has no other), the longest words, the smallest window.
+const settingsLargeTextCell = GoldenCell(
+  dark: true,
+  locale: Locale('de'),
+  textScale: 2.0,
+  size: Size(ShellMetrics.windowMinWidth, ShellMetrics.windowMinHeight),
+  platform: TargetPlatform.macOS,
+);
+
 /// The golden's path, relative to `test/goldens/`.
 String goldenName(String surface, GoldenCell cell) =>
     'images/${surface}_${cell.label}.png';

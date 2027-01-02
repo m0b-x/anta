@@ -254,12 +254,11 @@ class _GuideHubListState extends State<GuideHubList> {
       ),
     );
     final gap = GuideMetrics.hubTitleGap + theme.visualDensity.horizontal * 2;
-    final column = GuideMetrics.hubGlyphSize + gap;
     final room =
         width -
         GuideMetrics.hubRowPadding.horizontal -
-        column /* the glyph */ -
-        column /* the chevron */;
+        (GuideMetrics.hubGlyphSize + gap) -
+        (GuideMetrics.hubChevronSize + gap);
     final painter = TextPainter(
       textDirection: direction,
       textScaler: textScaler,
@@ -320,7 +319,7 @@ class _HubRow extends StatelessWidget {
         subtitle: description,
         trailing: Icon(
           Icons.chevron_right_rounded,
-          size: GuideMetrics.hubGlyphSize,
+          size: GuideMetrics.hubChevronSize,
           color: colorScheme.onSurfaceVariant,
         ),
         onTap: onTap,

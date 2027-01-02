@@ -1,4 +1,4 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +16,7 @@ import 'package:anta/widgets/second_click_area.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/window_guidelines.dart';
 
 /// Month and year as the Mac has it: a typed date over the twelve months of a
 /// year. The wheels, and how a typed date is read, are
@@ -61,9 +62,11 @@ void main() {
     bool hasAnchor = true,
     Locale locale = const Locale('en'),
     double zoom = 1,
+    bool hasClickArea = true,
+    bool dark = false,
   }) async {
     final answer = _Answer();
-    final theme = AppTheme.light();
+    final theme = dark ? AppTheme.dark() : AppTheme.light();
     await tester.pumpWidget(
       MaterialApp(
         theme: theme.copyWith(
@@ -72,12 +75,12 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
-        navigatorObservers: [SecondClickArea.routes],
+        navigatorObservers: [if (hasClickArea) SecondClickArea.routes],
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(zoom)),
-          child: SecondClickArea(child: child!),
+          child: hasClickArea ? SecondClickArea(child: child!) : child!,
         ),
         home: Scaffold(
           body: Align(
@@ -135,22 +138,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The month that has the keys.
-  int? keysOn() {
-    final context = FocusManager.instance.primaryFocus!.context! as Element;
-    for (var of = 1; of <= 12; of++) {
-      if (find
-          .descendant(
-            of: month(of),
-            matching: find.byElementPredicate((element) => element == context),
-          )
-          .evaluate()
-          .isNotEmpty) {
-        return of;
-      }
-    }
-    return null;
+  /// The month that shows the focus line.
+  int? lineOn(WidgetTester tester) {
+    final months = [
+      for (var of = 1; of <= 12; of++)
+        if (cellOf(tester, of).hasLine) of,
+    ];
+    return months.isEmpty ? null : months.single;
   }
+
+  Finder told(String text) => find.byWidgetPredicate(
+    (w) => w is FormCaption && w.error && w.text == text,
+  );
 
   testWidgets('opens on the date, typed and selected whole, over the months of '
       'its year', (tester) async {
@@ -213,15 +212,21 @@ void main() {
       expect(answer.value, d(2026, 3, 31));
     });
 
-    testWidgets('made twice answers once', (tester) async {
+    testWidgets('and a screen reader\'s press in the same frame answer once', (
+      tester,
+    ) async {
       useMacLayout(tester);
-      final answer = await open(tester);
-      final at = tester.getCenter(month(2));
-      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
-      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      // Nothing else keeps the second from the window: a click would find the
+      // navigator deaf until the next frame, and a key has gone to the row.
+      final answer = await open(tester, hasClickArea: false);
+      final other = tester.getSemantics(
+        find.descendant(of: month(3), matching: find.byType(PickerCell)),
+      );
+      await tester.tap(month(2), kind: PointerDeviceKind.mouse);
+      other.owner!.performAction(other.id, SemanticsAction.tap);
       await tester.pumpAndSettle();
-      expect(answer.times, 1);
-      expect(find.text('open'), findsOneWidget);
+      expect((answer.times, answer.value), (1, d(2026, 2, 28)));
+      expect(find.text('open'), findsOneWidget, reason: 'the page is there');
     });
 
     testWidgets('answers in the year shown, whatever is typed', (tester) async {
@@ -328,6 +333,52 @@ void main() {
       expect(answer.times, 1);
     });
 
+    testWidgets('without a year is of the year shown, and one with a year '
+        'turns to none', (tester) async {
+      useMacLayout(tester);
+      var answer = await open(tester);
+      await tester.enterText(field, '15 aug');
+      await click(tester, byId(SemanticsIds.monthYearNext));
+      expect(typed(tester).text, '15 aug');
+      await click(tester, apply);
+      expect(answer.value, d(2027, 8, 15));
+
+      answer = await open(tester);
+      await tester.enterText(field, '15/08/2030');
+      await tester.pumpAndSettle();
+      expect((yearOf(tester), marked(tester)), ('2026', 1));
+      await click(tester, byId(SemanticsIds.monthYearNext));
+      await click(tester, apply);
+      expect(answer.value, d(2030, 8, 15));
+    });
+
+    testWidgets('that is none is told of by ⌘↩ too', (tester) async {
+      useMacLayout(tester);
+      for (final hasAnchor in [true, false]) {
+        final answer = await open(tester, hasAnchor: hasAnchor);
+        for (final (text, error) in [
+          ('13/13', l10n.monthYearPickerInvalid),
+          ('01/01/2200', l10n.monthYearPickerRange('1900', '2100')),
+        ]) {
+          await tester.enterText(field, text);
+          await press(
+            tester,
+            LogicalKeyboardKey.enter,
+            with_: LogicalKeyboardKey.metaLeft,
+          );
+          expect(told(error), findsOneWidget);
+          expect(answer.times, 0);
+        }
+        await tester.enterText(field, '15/08/2027');
+        await press(
+          tester,
+          LogicalKeyboardKey.enter,
+          with_: LogicalKeyboardKey.metaLeft,
+        );
+        expect((answer.times, answer.value), (1, d(2027, 8, 15)));
+      }
+    });
+
     testWidgets('that is none is told of under the field, and nothing moves', (
       tester,
     ) async {
@@ -335,9 +386,6 @@ void main() {
       final answer = await open(tester);
       final window = tester.getRect(popover);
       final months = tester.getRect(month(1));
-      Finder told(String text) => find.byWidgetPredicate(
-        (w) => w is FormCaption && w.error && w.text == text,
-      );
       await tester.enterText(field, '13/13');
       await submit(tester);
       expect(told(l10n.monthYearPickerInvalid), findsOneWidget);
@@ -404,22 +452,120 @@ void main() {
     });
   });
 
-  testWidgets('Tab goes from the date to the year and then its months, where '
-      'the arrows go on', (tester) async {
-    useMacLayout(tester);
-    final answer = await open(tester);
-    for (var tab = 0; tab < 10 && keysOn() == null; tab++) {
-      await press(tester, LogicalKeyboardKey.tab);
+  group('the keys', () {
+    bool isTyping(WidgetTester tester) =>
+        tester.widget<TextField>(field).focusNode!.hasPrimaryFocus;
+
+    Future<void> tabToMonths(WidgetTester tester) async {
+      for (var tab = 0; tab < 10 && lineOn(tester) == null; tab++) {
+        await press(tester, LogicalKeyboardKey.tab);
+      }
+      expect(lineOn(tester), isNotNull);
     }
-    expect(keysOn(), 1);
-    await press(tester, LogicalKeyboardKey.tab);
-    expect(keysOn(), 2);
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(keysOn(), 5);
-    await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(keysOn(), 6);
-    await press(tester, LogicalKeyboardKey.space);
-    expect(answer.value, d(2026, 6, 30));
+
+    testWidgets('go round by Tab in seven stops, the months one of them', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      await open(tester, initial: d(2026, 6, 30));
+      expect(isTyping(tester), isTrue);
+      final lines = <int?>[];
+      do {
+        await press(tester, LogicalKeyboardKey.tab);
+        lines.add(lineOn(tester));
+      } while (!isTyping(tester) && lines.length < 30);
+      // ‹, Today, ›, the months, ✕, Apply and the field again.
+      expect(lines, [null, null, null, 6, null, null, null]);
+    });
+
+    testWidgets('walk the months by the arrows, and over the ends of a year', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await open(tester, initial: d(2026, 6, 30));
+      await tabToMonths(tester);
+      for (final (key, month, year) in const [
+        (LogicalKeyboardKey.arrowDown, 9, '2026'),
+        (LogicalKeyboardKey.arrowRight, 10, '2026'),
+        (LogicalKeyboardKey.arrowUp, 7, '2026'),
+        (LogicalKeyboardKey.arrowLeft, 6, '2026'),
+        (LogicalKeyboardKey.arrowDown, 9, '2026'),
+        (LogicalKeyboardKey.arrowDown, 12, '2026'),
+        (LogicalKeyboardKey.arrowRight, 1, '2027'),
+        (LogicalKeyboardKey.arrowUp, 10, '2026'),
+      ]) {
+        await press(tester, key);
+        expect((lineOn(tester), yearOf(tester)), (month, year));
+      }
+      expect(answer.times, 0, reason: 'walking chooses nothing');
+      await press(
+        tester,
+        LogicalKeyboardKey.space,
+        with_: LogicalKeyboardKey.altLeft,
+      );
+      expect(answer.times, 0);
+      await press(tester, LogicalKeyboardKey.space);
+      expect((answer.times, answer.value), (1, d(2026, 10, 30)));
+    });
+
+    testWidgets('⇞ and ⇟ turn the year and keep the month, or the nearest '
+        'there is', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(
+        tester,
+        initial: d(2026, 6, 30),
+        first: d(2025, 9, 10),
+        last: d(2027, 2, 12),
+      );
+      await tabToMonths(tester);
+      for (final (key, month, year) in const [
+        (LogicalKeyboardKey.pageDown, 2, '2027'),
+        (LogicalKeyboardKey.pageDown, 2, '2027'),
+        (LogicalKeyboardKey.pageUp, 2, '2026'),
+        (LogicalKeyboardKey.pageUp, 9, '2025'),
+        (LogicalKeyboardKey.pageUp, 9, '2025'),
+        (LogicalKeyboardKey.pageDown, 9, '2026'),
+      ]) {
+        await press(tester, key);
+        expect((lineOn(tester), yearOf(tester)), (month, year));
+      }
+      await press(
+        tester,
+        LogicalKeyboardKey.pageUp,
+        with_: LogicalKeyboardKey.altLeft,
+      );
+      expect((lineOn(tester), yearOf(tester)), (9, '2026'));
+      expect(answer.times, 0);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((answer.times, answer.value), (1, d(2026, 9, 30)));
+    });
+
+    testWidgets('↩ answers the month that has them', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await tabToMonths(tester);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((answer.times, answer.value), (1, d(2026, 2, 28)));
+    });
+
+    testWidgets('stay on a month that can be chosen', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(
+        tester,
+        initial: d(2026, 11, 30),
+        first: d(2026, 3, 10),
+        last: d(2027, 2, 12),
+      );
+      await tabToMonths(tester);
+      await click(tester, byId(SemanticsIds.monthYearNext));
+      expect(lineOn(tester), 2);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect((lineOn(tester), yearOf(tester)), (2, '2027'));
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((answer.times, answer.value), (1, d(2027, 2, 12)));
+    });
   });
 
   for (final locale in AppLocalizations.supportedLocales) {
@@ -442,6 +588,25 @@ void main() {
         await tester.pumpAndSettle();
         await click(tester, month(12));
         expect(answer.value, d(2026, 12, 31));
+      });
+    }
+  }
+
+  for (final dark in [false, true]) {
+    for (final zoom in const [1.0, 2.0]) {
+      testWidgets('meets the guidelines at $zoom, ${dark ? 'dark' : 'light'}', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        // The year shown is this one, with its month marked as today's.
+        final now = DateTime.now();
+        await open(
+          tester,
+          initial: d(now.year, now.month == 1 ? 2 : 1, 31),
+          dark: dark,
+          zoom: zoom,
+        );
+        await expectMeetsGuidelines(tester);
       });
     }
   }

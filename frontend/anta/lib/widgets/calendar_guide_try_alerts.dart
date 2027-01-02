@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/calendar_categories.dart';
 import '../constants/guide_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/alert_payload.dart';
 import '../models/calendar_event.dart';
@@ -362,12 +363,14 @@ class GuideAlertsDemo extends GuideCardDemo {
                 identifier: control('quick'),
                 onTap: () => _quickAlarm(context),
               ),
-            FormActionRow(
-              glyph: Icons.open_in_new_rounded,
-              label: l10n.calendarGuideOpenPermissions(l10n.permissionsTitle),
-              identifier: control('permissions'),
-              onTap: () => AppNavigator.toPermissions(context),
-            ),
+            // The Mac has no such page to lead to.
+            if (!MacLayout.active)
+              FormActionRow(
+                glyph: Icons.open_in_new_rounded,
+                label: l10n.calendarGuideOpenPermissions(l10n.permissionsTitle),
+                identifier: control('permissions'),
+                onTap: () => AppNavigator.toPermissions(context),
+              ),
           ],
         ),
       ],

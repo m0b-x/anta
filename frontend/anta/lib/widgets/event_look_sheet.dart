@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import 'automation_id.dart';
@@ -70,6 +71,8 @@ class EventLookSheet extends StatefulWidget {
       context,
       kind: FormSheetKind.subSheet,
       anchor: anchor,
+      // Its icon picker's, which takes its place.
+      tallest: ShellMetrics.popoverFillHeight,
       builder: (_) =>
           EventLookSheet(draft: draft, category: category, sandbox: sandbox),
     );

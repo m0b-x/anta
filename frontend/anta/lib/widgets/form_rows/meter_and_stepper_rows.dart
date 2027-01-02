@@ -373,9 +373,7 @@ class FormMeterRow extends FormDividedRow {
       identifier: identifier,
       onTap: onTap,
       child: ExcludeSemantics(
-        child: FocusRing(
-          child: InkWell(onTap: onTap, child: row),
-        ),
+        child: _RowWell(onTap: onTap, child: row),
       ),
     );
   }

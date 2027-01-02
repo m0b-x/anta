@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/folder.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -776,6 +777,56 @@ void main() {
       unawaited(shell.open(_editor, page: HoldingPage(held)));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('the window is dimmed once, by the panel beneath them all', (
+      tester,
+    ) async {
+      /// The dims that are painted over the window, bottom first.
+      List<Color> dims() => [
+        for (final barrier in tester.widgetList<ModalBarrier>(
+          find.byType(ModalBarrier),
+        ))
+          if (barrier.color case final color? when color.a > 0) color,
+      ];
+      final dim = [
+        Colors.black.withValues(alpha: ShellMetrics.panelScrimOpacity),
+      ];
+
+      await shell.pump(tester);
+      expect(dims(), isEmpty);
+      unawaited(AppNavigator.toGuideHub(at(tester, 'root')));
+      await tester.pumpAndSettle();
+      expect(dims(), dim);
+
+      unawaited(shell.open(_editor, page: HoldingPage(held)));
+      await tester.pumpAndSettle();
+      unawaited(
+        AppNavigator.push<void>(
+          at(tester, 'of settings'),
+          const StubPage('second'),
+          destination: const NavDestination(NavDestinationKind.syncGuide),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        shell.routes.pushed.whereType<SplitPanelRoute>().where(
+          (panel) => panel.isActive,
+        ),
+        hasLength(3),
+      );
+      expect(dims(), dim);
+
+      // A click outside is still heard by the one on top, and by it alone.
+      for (final panel in [guides(), panel()]) {
+        await tester.tapAt(const Offset(99, 700));
+        await tester.pumpAndSettle();
+        expect(panel.isActive, isFalse);
+        expect(dims(), dim);
+      }
+      await tester.tapAt(const Offset(99, 700));
+      await tester.pumpAndSettle();
+      expect(dims(), isEmpty);
+    });
 
     testWidgets('closing them leads back to the guide', (tester) async {
       await openGuides(tester);

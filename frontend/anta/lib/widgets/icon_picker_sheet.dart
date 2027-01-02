@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/folder_search_service.dart' show normalizeForSearch;
 import '../services/settings_service.dart';
@@ -230,6 +231,22 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final viewPadding = MediaQuery.viewPaddingOf(context).bottom;
     final bottomClearance = viewInsets > viewPadding ? viewInsets : viewPadding;
+    Widget search = FormSearchRow(
+      controller: _searchController,
+      hint: l10n.searchIcons,
+      clearTooltip: l10n.clearSearch,
+      identifier: SemanticsIds.iconPickSearch,
+      onChanged: _onQueryChanged,
+    );
+    if (MacLayout.active) {
+      // With the header's text, or the small window cuts the hint at a zoom of
+      // 2.0; the whole row, for it must not grow at the first letter typed. The
+      // phone's is cut there too, and stays so until the owner says.
+      search = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: FormMetrics.headerMaxTextScale,
+        child: search,
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,18 +273,7 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
             RowMetrics.groupInset,
             0,
           ),
-          child: FormRowGroup(
-            trailingGap: false,
-            children: [
-              FormSearchRow(
-                controller: _searchController,
-                hint: l10n.searchIcons,
-                clearTooltip: l10n.clearSearch,
-                identifier: SemanticsIds.iconPickSearch,
-                onChanged: _onQueryChanged,
-              ),
-            ],
-          ),
+          child: FormRowGroup(trailingGap: false, children: [search]),
         ),
         Expanded(
           child: _query.isEmpty

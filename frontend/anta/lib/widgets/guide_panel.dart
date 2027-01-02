@@ -7,6 +7,7 @@ import '../models/guide_book.dart';
 import '../models/nav_destination.dart';
 import '../pages/calendar_guide_page.dart';
 import '../pages/guide_book_page.dart';
+import '../pages/guide_hub_page.dart';
 import '../pages/guide_topic_page.dart';
 import '../services/shell_controller.dart';
 import 'split_panel.dart';
@@ -137,6 +138,18 @@ class GuidePanelRoute extends SplitPanelRoute {
       ],
     ),
   ];
+
+  @override
+  SplitPanelSearch search(AppLocalizations l10n) => (
+    hint: l10n.calendarGuideSearchHint,
+    identifier: SemanticsIds.settingsHubSearch,
+  );
+
+  /// The pages of all four, as the phone's hub finds them (D2 of
+  /// `docs/guide-hub-roadmap.md`).
+  @override
+  SplitPanelFound get found =>
+      (query) => GuideSearchResults(query: query);
 
   @override
   String note(AppLocalizations l10n) => l10n.guidePhoneNote;
