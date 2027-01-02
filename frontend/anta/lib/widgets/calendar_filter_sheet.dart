@@ -11,6 +11,7 @@ import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/calendar_event.dart';
@@ -511,6 +512,10 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// [_chipLayout] reserved whichever preset holds the last slot — a later
   /// preset matching the draft takes it, and a row that went from one run to
   /// two would move every row below it by a run under the finger.
+  ///
+  /// The clamp is for a person's names. On the Mac "No filter", the app's own
+  /// words, has the width they need: at a zoom of 2.0 half of its narrow window
+  /// cuts them. The phone cuts them there too; its gate is the owner's to lift.
   Widget _savedChips(CalendarFilterPreset? match, AppLocalizations l10n) {
     const perRun = FormMetrics.savedFilterChipsPerRunMin;
     return FormChipRow(
@@ -525,21 +530,23 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                             FormMetrics.chipSpacing * (perRun - 1)) /
                         perRun)
                     .floorToDouble();
+            final noneClamp = MacLayout.active ? constraints.maxWidth : clamp;
             final (:count, :runs, :runHeight) = _chipLayout(
               context,
               constraints.maxWidth,
               clamp,
+              noneClamp,
               l10n.filterPresetNone,
             );
             final chips = _chipPresets(match, count);
-            return ConstrainedBox(
+            final row = ConstrainedBox(
               constraints: BoxConstraints(minHeight: runs * runHeight),
               child: Wrap(
                 spacing: FormMetrics.chipSpacing,
                 runSpacing: 0,
                 children: [
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: clamp),
+                    constraints: BoxConstraints(maxWidth: noneClamp),
                     child: FormChip(
                       label: l10n.filterPresetNone,
                       selected: !widget.scope.narrows(_draft),
@@ -562,6 +569,17 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                 ],
               ),
             );
+            if (!MacLayout.active) return row;
+            // The chips stand as far apart as their targets make them, and as
+            // far from the group's edge and the divider with what that leaves.
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                vertical:
+                    FormMetrics.chipSpacing -
+                    (FormMetrics.chipTapTarget - FormMetrics.chipHeight) / 2,
+              ),
+              child: row,
+            );
           },
         ),
       ],
@@ -576,19 +594,21 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// How many presets the chip row shows after "No filter", the runs it
   /// reserves and the height of one, each chip laid out as [FormChip] draws
   /// its label (the ground `Material`'s `bodyMedium` under the chip's own
-  /// size and weight) and clamped to [clamp].
+  /// size and weight) and clamped to [clamp], "No filter" to [noneClamp].
   ///
   /// When every preset fits in [CalendarFilterSheet.chipRows] runs, all of
   /// them show at the runs they take. Otherwise the count is the largest
   /// whose layout — the presets before the last slot as they stand, the
   /// last slot as wide as the widest preset that can take it — still fits,
   /// and the row reserves that layout's runs, so a match moving into the
-  /// last slot never adds a run. Two half-run chips always fit one run, so
-  /// at least one preset shows.
+  /// last slot never adds a run. At least one preset shows: two half-run chips
+  /// fit one run, and where a wider "No filter" leaves no half the preset has a
+  /// run of its own, over the one that was asked for.
   ({int count, int runs, double runHeight}) _chipLayout(
     BuildContext context,
     double maxWidth,
     double clamp,
+    double noneClamp,
     String noneLabel,
   ) {
     final all = _presets?.presets ?? const <CalendarFilterPreset>[];
@@ -608,7 +628,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       textScaler: scaler,
       maxLines: 1,
     );
-    double widthOf(String label) {
+    double widthOf(String label, double clamp) {
       painter
         ..text = TextSpan(text: label, style: style)
         ..layout();
@@ -632,8 +652,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
       return runs;
     }
 
-    final none = widthOf(noneLabel);
-    final widths = [for (final preset in all) widthOf(preset.name)];
+    final none = widthOf(noneLabel, noneClamp);
+    final widths = [for (final preset in all) widthOf(preset.name, clamp)];
     var count = widths.length;
     var runs = runsOf([none, ...widths]);
     if (runs > rows && widths.isNotEmpty) {
@@ -981,11 +1001,12 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         // rather than hidden, so nothing below moves as the
                         // draft does.
                         // Update's label carries a name, so it holds one
-                        // line; Save as new's words never change, so its
-                        // height cannot either. This row's value is a name
-                        // until the first change makes it None: one line,
-                        // placed by None, so the two rows under it do not
-                        // move as they enable.
+                        // line (but on the Mac, whose window is narrower, may
+                        // take two while it carries none); Save as new's words
+                        // never change, so its height cannot either. This row's
+                        // value is a name until the first change makes it None:
+                        // one line, placed by None, so the two rows under it do
+                        // not move as they enable.
                         FormPickerRow(
                           glyph: Icons.bookmark_border_rounded,
                           label: l10n.calendarFilterSavedFilter,
@@ -1002,7 +1023,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                               ? l10n.filterPresetUpdateSaved
                               : l10n.filterPresetUpdateNamed(base.name),
                           identifier: SemanticsIds.filterUpdateSaved,
-                          singleLine: true,
+                          singleLine: !MacLayout.active || base != null,
                           onTap:
                               base == null ||
                                   !narrows ||
