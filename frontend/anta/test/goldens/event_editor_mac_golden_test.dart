@@ -10,6 +10,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/models/calendar_category.dart';
 import 'package:anta/models/calendar_event.dart';
@@ -23,6 +24,16 @@ import 'package:anta/widgets/markdown_bar.dart';
 import '../database/support/db_test_support.dart';
 import '../widgets/support/layout_errors.dart';
 import 'support/golden_matrix.dart';
+
+/// The app's own zoom at its largest, in the smallest window and the longest
+/// language: three lines of the description take the height of six.
+const _zoomed = GoldenCell(
+  dark: false,
+  locale: Locale('de'),
+  textScale: 2.0,
+  size: Size(ShellMetrics.windowMinWidth, ShellMetrics.windowMinHeight),
+  platform: TargetPlatform.macOS,
+);
 
 /// The event form as the Mac has it: a new event, as tall as its rows; a full
 /// one while its description has the keys, with the formatting bar in the top
@@ -134,7 +145,9 @@ void main() {
       expect(errors, isEmpty);
       await expectGolden('event_editor_mac_new', cell);
     });
+  }
 
+  for (final cell in [...macGoldenCells, _zoomed]) {
     testWidgets('a full event on the Mac, its description typed in, '
         '${cell.label}', (tester) async {
       final errors = await open(
