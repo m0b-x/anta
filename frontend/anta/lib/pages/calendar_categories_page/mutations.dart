@@ -250,13 +250,12 @@ mixin _CategoriesMutations on _CategoriesLoading {
   /// read — that ask belongs to the Sharing page's open alone — and the tap
   /// waits on that load, local reads only, so the sheet never opens on
   /// nothing. While a bloc is held, from the tap until the sheet has
-  /// closed, another tap opens nothing — and on the Mac no other sheet of the
-  /// page does, nor this one over another.
-  Future<void> _openPartner(CalendarCategory category) =>
-      _oneSheet(() => _showPartner(category));
-
-  Future<void> _showPartner(CalendarCategory category) async {
-    if (_shareBloc != null) return;
+  /// closed, another tap opens nothing. On the Mac it is one of the page's
+  /// sheets ([_oneSheet]) from when it opens: nothing says that it still loads,
+  /// so another one may open meanwhile, and this one then does not.
+  Future<void> _openPartner(CalendarCategory category) async {
+    if (_shareBloc != null || _hasSheet) return;
+    final asked = _sheetsAsked;
     final bloc = ShareBloc(
       service: () async => _shareService ?? await widget.shareService(),
     )..add(const ShareLoadRequested());
@@ -266,13 +265,16 @@ mixin _CategoriesMutations on _CategoriesLoading {
         (state) => state is ShareLoaded || state is ShareLoadFailed,
       );
       if (!mounted || bloc.state is! ShareLoaded) return;
+      if (asked != _sheetsAsked) return;
       _dropKeyboard();
-      await SharedCategorySheet.show(
-        context,
-        anchor: _partnerRows[category.id]?.currentContext,
-        bloc: bloc,
-        categoryId: category.id,
-        partner: _partnerLook,
+      await _oneSheet(
+        () => SharedCategorySheet.show(
+          context,
+          anchor: _partnerRows[category.id]?.currentContext,
+          bloc: bloc,
+          categoryId: category.id,
+          partner: _partnerLook,
+        ),
       );
       // The sheet writes my alerts for the category; its "Alerts on" reads
       // them from the facade.

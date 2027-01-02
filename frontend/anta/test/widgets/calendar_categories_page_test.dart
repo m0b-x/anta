@@ -3342,8 +3342,12 @@ class _ReceivingShareService extends FakeShareService {
     : super(availability: ShareReady(audience));
 
   @override
-  Future<int> setCategoryShown(String id, bool shown) async {
-    final armed = await super.setCategoryShown(id, shown);
+  Future<int> setCategoryShown(
+    String id,
+    bool shown, {
+    void Function()? onStored,
+  }) async {
+    final armed = await super.setCategoryShown(id, shown, onStored: onStored);
     CalendarCategories.updatePartnerHidden(hidden);
     CalendarEventService.notifyExternalChange(cacheCurrent: true);
     return armed;

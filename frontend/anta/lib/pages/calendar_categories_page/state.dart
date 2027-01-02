@@ -107,8 +107,11 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
   /// order, so the steps the store had yet to hear of would be lost for good.
   int _ordersUnderWay = 0;
 
-  /// Whether a sheet of this page is open or on its way ([_oneSheet]).
+  /// Whether a sheet of this page is open or on its way ([_oneSheet]), and how
+  /// many have been: the partner's window, which takes its turn only as it
+  /// opens, tells by it that another one came first.
   bool _hasSheet = false;
+  int _sheetsAsked = 0;
 
   /// [open]s a sheet of this page. On the Mac only where none is open or on
   /// its way: a key pressed again while the first one still reads what it
@@ -117,6 +120,7 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
     if (!MacLayout.active) return open();
     if (_hasSheet) return Future.value();
     _hasSheet = true;
+    _sheetsAsked++;
     return open().whenComplete(() => _hasSheet = false);
   }
 

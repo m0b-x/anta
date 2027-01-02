@@ -257,6 +257,16 @@ class FakeShareService implements ShareService {
   /// real one waits on the calendar's reload.
   Completer<void>? settingsHold;
 
+  /// When set, the next setting that an alert pass follows waits on it after it
+  /// has stored, as a real one waits on that pass.
+  Completer<void>? alertPassHold;
+
+  Future<void> _alertPass() async {
+    final parked = alertPassHold;
+    alertPassHold = null;
+    if (parked != null) await parked.future;
+  }
+
   Future<void> _settingsHeld() async {
     final parked = settingsHold;
     settingsHold = null;
@@ -264,7 +274,11 @@ class FakeShareService implements ShareService {
   }
 
   @override
-  Future<int> setCategoryShown(String id, bool shown) async {
+  Future<int> setCategoryShown(
+    String id,
+    bool shown, {
+    void Function()? onStored,
+  }) async {
     await _settingsHeld();
     final failure = settingsFailure;
     if (failure != null) throw failure;
@@ -275,6 +289,8 @@ class FakeShareService implements ShareService {
     // anything: the catalogue is what a notice's listener asks whether the
     // category still stands hidden.
     CalendarCategories.updatePartnerHidden(hidden);
+    onStored?.call();
+    await _alertPass();
     final armed = shown || wasHidden ? 0 : armedByCategory[id] ?? 0;
     // The service's own contract: a hide that took alerts off is said once
     // it is written.
@@ -352,7 +368,11 @@ class FakeShareService implements ShareService {
   }
 
   @override
-  Future<void> setAlerts(ShareAlerts value) async => shareAlerts = value;
+  Future<void> setAlerts(ShareAlerts value, {void Function()? onStored}) async {
+    shareAlerts = value;
+    onStored?.call();
+    await _alertPass();
+  }
 
   @override
   Future<Set<String>> hiddenCategories() async => hidden;

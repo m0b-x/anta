@@ -1970,6 +1970,26 @@ void main() {
       expect(await ShareNoticeListener.heldPartnerEvents(asked), {'t2', 't3'});
     });
 
+    test('a setting that ends with an alert pass says that it is stored '
+        'before it', () async {
+      final share = await seedPartner();
+      final said = <String>[];
+      duringReconcile = () async => said.add('pass');
+      addTearDown(() => duringReconcile = null);
+
+      await share.setAlerts(
+        ShareAlerts.category,
+        onStored: () => said.add('stored'),
+      );
+      await share.setCategoryShown(
+        'p1',
+        false,
+        onStored: () => said.add('stored'),
+      );
+
+      expect(said, ['stored', 'pass', 'stored', 'pass']);
+    });
+
     test('hiding one of theirs takes its events out of what every surface '
         'reads, at once; the rows stay stored, nothing leaves the phone, and '
         'the alert pass runs', () async {

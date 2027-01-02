@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show VoidCallback, debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../models/share_overview.dart';
@@ -79,7 +79,11 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
         'category shown',
         // A hide that takes my alerts off is said by the service's notice,
         // which needs neither this bloc nor its sheet alive when it lands.
-        (service) => service.setCategoryShown(event.categoryId, event.shown),
+        (service, onStored) => service.setCategoryShown(
+          event.categoryId,
+          event.shown,
+          onStored: onStored,
+        ),
         shows: (state) => state.copyWith(
           overview: state.overview.withPartnerShown(
             event.categoryId,
@@ -92,7 +96,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       (event, emit) => _set(
         emit,
         'look',
-        (service) => service.setEventLook(event.look),
+        (service, _) => service.setEventLook(event.look),
         shows: (state) =>
             state.copyWith(look: state.look.copyWith(eventLook: event.look)),
       ),
@@ -101,7 +105,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       (event, emit) => _set(
         emit,
         'note look',
-        (service) => service.setNoteLook(event.look),
+        (service, _) => service.setNoteLook(event.look),
         shows: (state) =>
             state.copyWith(look: state.look.copyWith(noteLook: event.look)),
       ),
@@ -110,7 +114,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       (event, emit) => _set(
         emit,
         'mark mine',
-        (service) => service.setMarkMine(event.markMine),
+        (service, _) => service.setMarkMine(event.markMine),
         shows: (state) =>
             state.copyWith(look: state.look.copyWith(markMine: event.markMine)),
       ),
@@ -119,7 +123,8 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       (event, emit) => _set(
         emit,
         'alerts',
-        (service) => service.setAlerts(event.alerts),
+        (service, onStored) =>
+            service.setAlerts(event.alerts, onStored: onStored),
         shows: (state) => state.copyWith(alerts: event.alerts),
       ),
     );
@@ -211,21 +216,30 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
   /// A receiver's setting: shown at once ([shows]), written, then the state
   /// read back from what is stored — so a write that failed shows the value
   /// that stands. No outcome: nothing here has a snackbar or an undo. It is
-  /// shown before it is stored, so a quit of the Mac waits for it.
+  /// shown before it is stored, so a quit of the Mac waits for it — until
+  /// [write] says that it is, for the alert pass some of them end with can take
+  /// longer than a quit waits before it asks.
   Future<void> _set(
     Emitter<ShareState> emit,
     String what,
-    Future<void> Function(ShareService service) write, {
+    Future<void> Function(ShareService service, VoidCallback onStored) write, {
     required ShareLoaded Function(ShareLoaded state) shows,
   }) async {
     _pending.add(shows);
     final shown = state;
     if (shown is ShareLoaded) emit(shows(shown));
+    final stored = Completer<void>();
+    void onStored() {
+      if (!stored.isCompleted) stored.complete();
+    }
+
+    unawaited(waitedForByQuit(stored.future));
     try {
-      await waitedForByQuit(_resolve().then(write));
+      await write(await _resolve(), onStored);
     } catch (e, st) {
       debugPrint('[ShareBloc] $what not written: $e\n$st');
     } finally {
+      onStored();
       _pending.remove(shows);
     }
     await _reload(emit);

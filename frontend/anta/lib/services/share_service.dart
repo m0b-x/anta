@@ -1185,9 +1185,11 @@ class ShareService {
 
   Future<ShareAlerts> alerts() => _settings.getShareAlerts();
 
-  /// Stores [value] and runs the pass that arms or cancels by it.
-  Future<void> setAlerts(ShareAlerts value) async {
+  /// Stores [value] and runs the pass that arms or cancels by it. [onStored]
+  /// is called between the two, for who waits on the store alone.
+  Future<void> setAlerts(ShareAlerts value, {void Function()? onStored}) async {
     await _settings.setShareAlerts(value);
+    onStored?.call();
     await _reconcileAlerts();
   }
 
@@ -1215,7 +1217,14 @@ class ShareService {
   /// more, once the hide is written, [notify] says those alerts are off
   /// (D30, A13) — from here, so the bar needs no sheet and no bloc of the
   /// surface that asked to be alive by then.
-  Future<int> setCategoryShown(String id, bool shown) async {
+  ///
+  /// [onStored] is [setAlerts]'s: called once the choice is stored, before
+  /// what it takes effect on.
+  Future<int> setCategoryShown(
+    String id,
+    bool shown, {
+    void Function()? onStored,
+  }) async {
     // Read at the act: the write's alert pass comes before the notice, and
     // a switch during that pass would otherwise let whoever says it take
     // the notice for the next database's.
@@ -1236,6 +1245,7 @@ class ShareService {
                 debugPrint('[ShareService] armed alerts not counted: $e\n$st');
               }
             },
+      onStored: onStored,
     );
     // Only for a hide that landed where it was asked: a switch abandoned it,
     // and the notice would be said under a database that never hid it.
@@ -1306,6 +1316,7 @@ class ShareService {
   Future<bool> _writeHidden(
     Set<String> Function(Set<String>) next, {
     Future<void> Function()? before,
+    void Function()? onStored,
   }) {
     final asked = DatabaseLifecycle.generation;
     final write = _hiddenWrites.then((_) async {
@@ -1321,6 +1332,7 @@ class ShareService {
         await SettingsService.setShareHiddenCategoriesOf(_db, wanted);
         return wanted;
       });
+      onStored?.call();
       if (wanted == null || DatabaseLifecycle.generation != generation) {
         return false;
       }

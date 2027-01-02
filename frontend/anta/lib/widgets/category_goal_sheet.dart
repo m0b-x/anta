@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/category_kinds.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/category_profile.dart';
 import '../utils/category_profile_labels.dart';
@@ -123,7 +124,9 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
 
   /// The stored value, kept verbatim until the owner changes the value or
   /// the type: the field holds whole hours and whole money, so 7.5 h would
-  /// otherwise come back as 7 from a Done that only moved the period.
+  /// otherwise come back as 7 from a Done that only moved the period. On the
+  /// Mac, where a click outside stores what is on screen, another type only
+  /// sets it aside ([_kept]): it is there again when its own is come back to.
   int? _keptValue;
   String? _keptText;
 
@@ -187,8 +190,12 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
       value.clamp(CategoryGoalLimits.min, CategoryGoalLimits.maxFor(digits));
 
   void _onValueChanged() => setState(() {
-    if (_value.text != _keptText) _dropKept();
+    // The field of the stored type, which an amount shares with its other type.
+    final isItsField = _isGap == (widget.initial?.kind == TargetKind.maxGap);
+    if (isItsField && _value.text != _keptText) _dropKept();
   });
+
+  int? get _kept => _type == widget.initial?.kind ? _keptValue : null;
 
   void _dropKept() {
     _keptValue = null;
@@ -221,8 +228,11 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
       _amountText = _value.text;
     }
     _type = kind;
-    _dropKept();
-    if (kind == TargetKind.budget && !_periodPicked) {
+    final isMac = MacLayout.active;
+    if (!isMac) _dropKept();
+    if (isMac && kind == _opened.kind && !_periodPicked) {
+      _period = _opened.period ?? _period;
+    } else if (kind == TargetKind.budget && !_periodPicked) {
       _period = TargetPeriod.month;
     }
     _setText(_isGap ? _daysText : _amountText);
@@ -261,7 +271,7 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
   /// The goal the owner is looking at: the stored value while it is kept.
   ReportTarget get _onScreen {
     final target = _target(_type, _number, _period);
-    final kept = _keptValue;
+    final kept = _kept;
     if (kept == null) return target;
     return ReportTarget(kind: target.kind, value: kept, period: target.period);
   }
@@ -276,7 +286,8 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
     title: AppLocalizations.of(context)!.categoryGoalTitle,
     child: FormPopoverDraft(
       primaryAction: () => _canSave ? _done : null,
-      isClean: () => _onScreen == _opened,
+      // No goal can be made of a number under the least one.
+      isClean: () => _number >= CategoryGoalLimits.min && _onScreen == _opened,
       child: _buildSheet(context),
     ),
   );

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse, Tristate;
 
 import 'package:drift/drift.dart'
-    show BatchedStatements, QueryExecutor, TransactionExecutor;
+    show BatchedStatements, QueryExecutor, TransactionExecutor, Value;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -868,6 +868,51 @@ void main() {
       expect(shownOrder(tester), now);
     });
 
+    testWidgets('numbers what a pull added meanwhile as well, so that no two '
+        'have one place', (tester) async {
+      await pump(tester);
+      final moved = order().first;
+      final first = hold();
+      await moveDownByKeys(tester, moved);
+      await moveDownByKeys(tester, moved);
+      unawaited(
+        db
+            .into(db.calendarCategories)
+            .insert(
+              CalendarCategoriesCompanion.insert(
+                id: 'pulled',
+                name: 'Pilates',
+                colorValue: 0xFF445566,
+                iconKey: 'event',
+                sortOrder: const Value(3),
+                createdAt: DateTime.now(),
+                updatedAt: DateTime.now(),
+              ),
+            ),
+      );
+      unawaited(service.reload());
+      await drain(tester);
+      final second = hold();
+      first.complete();
+      await drain(tester);
+      expect(order(), contains('pulled'));
+      expect(shownOrder(tester), isNot(contains('pulled')));
+      await moveDownByKeys(tester, moved);
+      second.complete();
+      await settle(tester);
+
+      final places = [
+        for (final row in (await tester.runAsync(
+          db.calendarCategoryDao.getAll,
+        ))!)
+          row.sortOrder,
+      ]..sort();
+      expect(places, [for (var i = 0; i < order().length; i++) i]);
+      expect(order().indexOf(moved), 3);
+      expect(order().last, 'pulled');
+      expect(shownOrder(tester), order());
+    });
+
     testWidgets('that the store refuses is taken back, and said', (
       tester,
     ) async {
@@ -1479,6 +1524,10 @@ void main() {
         expect(question, findsOneWidget, reason: "the person's to answer");
         expect(answers, isEmpty);
         expect(delete, findsNothing);
+        expect(
+          find.text(l10n.categoryDeleted),
+          isGone ? findsNothing : findsOneWidget,
+        );
 
         await tester.tap(byId(SemanticsIds.sheetCancel));
         await settle(tester);
@@ -1493,7 +1542,8 @@ void main() {
     }
 
     testWidgets("a Save takes its own form away, and not the quit's question "
-        'over it', (tester) async {
+        'over it, and hands back what it stored', (tester) async {
+      share.emit(const ShareReady(_maria));
       await pump(tester);
       final gate = hold();
       await tester.tap(menuOf(reading.id));
@@ -1501,8 +1551,14 @@ void main() {
       await choose(tester, SemanticsIds.categoryMenuUp);
       await tester.tap(shellOf(garden.id));
       await tester.pumpAndSettle();
+      final handedBack = ModalRoute.of(tester.element(form))!.popped;
       final answers = quit(asks: true);
       await name(tester, 'Orchard');
+      final shareRow = byId(SemanticsIds.categoryEditorShare);
+      await tester.ensureVisible(shareRow);
+      await tester.pumpAndSettle();
+      await tester.tap(shareRow);
+      await tester.pump();
       await _primaryKey(tester);
       await tester.pump(AppConstants.appExitFlushLimit);
       await settle(tester);
@@ -1513,6 +1569,15 @@ void main() {
       expect(question, findsOneWidget);
       expect(answers, isEmpty);
       expect(form, findsNothing);
+      expect(
+        await handedBack,
+        isA<CategoryEditorResult>()
+            .having((result) => result.category.name, 'its name', 'Orchard')
+            .having((result) => result.share, 'its share', isTrue),
+      );
+      expect(share.categorySets, [
+        {garden.id},
+      ]);
       await tester.tap(byId(SemanticsIds.sheetCancel));
       await settle(tester);
       expect(answers, [AppExitResponse.cancel]);
@@ -1584,27 +1649,45 @@ void main() {
     () {
       final window = find.byType(SharedCategorySheet);
 
-      testWidgets('that still reads what it shows', (tester) async {
-        await addTheirs(tester);
-        await pump(tester);
-        final read = share.overviewHold = Completer<void>();
-        await press(tester, LogicalKeyboardKey.end);
-        await press(tester, LogicalKeyboardKey.enter);
-        await press(tester, LogicalKeyboardKey.arrowUp);
-        await press(tester, LogicalKeyboardKey.enter);
-        await settle(tester);
-        expect(form, findsNothing);
-        read.complete();
-        await settle(tester);
-        expect(window, findsOneWidget);
-        expect(form, findsNothing);
-        await press(tester, LogicalKeyboardKey.escape);
-        await settle(tester);
-        expect(window, findsNothing);
-        await tester.tap(shellOf(reading.id));
-        await tester.pumpAndSettle();
-        expect(form, findsOneWidget);
-      });
+      for (final isClosed in [false, true]) {
+        testWidgets('that still reads what it shows: another sheet opens all '
+            'the same, and the window then does not'
+            '${isClosed ? ', even once that one has closed' : ''}', (
+          tester,
+        ) async {
+          final theirs = await addTheirs(tester);
+          await pump(tester);
+          final read = share.overviewHold = Completer<void>();
+          await press(tester, LogicalKeyboardKey.end);
+          await press(tester, LogicalKeyboardKey.enter);
+          await press(tester, LogicalKeyboardKey.arrowUp);
+          await press(tester, LogicalKeyboardKey.enter);
+          await settle(tester);
+          expect(form, findsOneWidget);
+          if (isClosed) {
+            await press(tester, LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          share.overviewHold = null;
+          read.complete();
+          await settle(tester);
+          expect(window, findsNothing);
+          expect(form, isClosed ? findsNothing : findsOneWidget);
+
+          if (!isClosed) {
+            await press(tester, LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(
+            find.ancestor(
+              of: byId(SemanticsIds.categoryPartnerRow(theirs)),
+              matching: find.byType(ContentRowShell),
+            ),
+          );
+          await settle(tester);
+          expect(window, findsOneWidget);
+        });
+      }
 
       testWidgets('over a delete that still counts what it would move', (
         tester,
@@ -1703,10 +1786,42 @@ void main() {
     expect(share.shownSets, [(theirs, false)]);
   });
 
-  group('a stored goal of 7.5 h, which the field shows as 7,', () {
-    /// The goal's small window over a stored 7.5 h a week, and what it
-    /// answers.
-    Future<List<CategoryGoalResult?>> openGoal(WidgetTester tester) async {
+  testWidgets("a quit does not wait for the alert pass after a partner's "
+      'switch, which is stored before it', (tester) async {
+    final theirs = await addTheirs(tester);
+    await pump(tester);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.enter);
+    await settle(tester);
+    final store = share.settingsHold = Completer<void>();
+    final pass = share.alertPassHold = Completer<void>();
+    await tester.tap(byId(SemanticsIds.sharedCategorySheetShow));
+    await tester.pump();
+    final answers = quit();
+    await settle(tester);
+    expect(answers, isEmpty, reason: 'nothing is stored yet');
+    store.complete();
+    await settle(tester);
+    expect(share.shownSets, [(theirs, false)]);
+    expect(answers, [AppExitResponse.exit]);
+    pass.complete();
+    await settle(tester);
+  });
+
+  group('the small window of a goal', () {
+    const sevenAndAHalf = ReportTarget(
+      kind: TargetKind.atLeast,
+      value: 450,
+      period: TargetPeriod.week,
+    );
+
+    /// The window over [initial], and what it answers.
+    Future<List<CategoryGoalResult?>> openGoal(
+      WidgetTester tester, {
+      ReportTarget? initial = sevenAndAHalf,
+      ReportMeasure primary = ReportMeasure.hours,
+      List<TargetPreset> presets = const [],
+    }) async {
       await pump(tester);
       final row = tester.element(shellOf(garden.id));
       final answers = <CategoryGoalResult?>[];
@@ -1714,13 +1829,9 @@ void main() {
         CategoryGoalSheet.show(
           row,
           anchor: row,
-          initial: const ReportTarget(
-            kind: TargetKind.atLeast,
-            value: 450,
-            period: TargetPeriod.week,
-          ),
-          primary: ReportMeasure.hours,
-          presets: const [],
+          initial: initial,
+          primary: primary,
+          presets: presets,
         ).then(answers.add),
       );
       await tester.pumpAndSettle();
@@ -1738,46 +1849,118 @@ void main() {
       await tester.pump();
     }
 
-    for (final (how, touch) in <(String, _Leave)>[
-      (
-        'typed over and typed again',
-        (tester) async {
-          await type(tester, '8');
-          await type(tester, '7');
-        },
-      ),
-      (
-        'left for another type and come back to',
-        (tester) async {
-          for (final kind in [TargetKind.atMost, TargetKind.atLeast]) {
-            await tester.tap(byId(SemanticsIds.categoryGoalType(kind.name)));
-            await tester.pump();
-          }
-        },
-      ),
-    ]) {
-      testWidgets('$how, is the 7 h it then says', (tester) async {
-        final answers = await openGoal(tester);
-        await touch(tester);
-        await _clickOutside(tester);
-        await tester.pumpAndSettle();
-        expect(
-          answers.single,
-          isA<CategoryGoalSaved>().having(
-            (saved) => saved.target.value,
-            'the minutes',
-            420,
-          ),
-        );
-      });
+    Future<void> look(WidgetTester tester, List<TargetKind> kinds) async {
+      for (final kind in kinds) {
+        await tester.tap(byId(SemanticsIds.categoryGoalType(kind.name)));
+        await tester.pump();
+      }
     }
 
-    testWidgets('only looked at, stays', (tester) async {
-      final answers = await openGoal(tester);
+    /// What a click outside answers.
+    Future<CategoryGoalResult?> left(
+      WidgetTester tester,
+      List<CategoryGoalResult?> answers,
+    ) async {
       await _clickOutside(tester);
       await tester.pumpAndSettle();
-      expect(answers, [null]);
+      return answers.single;
+    }
+
+    Matcher saves(int value) => isA<CategoryGoalSaved>().having(
+      (saved) => saved.target.value,
+      'the value',
+      value,
+    );
+
+    testWidgets('keeps the 7 h that were typed over a stored 7.5 h, which the '
+        'field shows as 7', (tester) async {
+      final answers = await openGoal(tester);
+      await type(tester, '8');
+      await type(tester, '7');
+      expect(await left(tester, answers), saves(420));
     });
+
+    testWidgets('keeps the 7 h that were typed under another type, back at '
+        'the stored one', (tester) async {
+      final answers = await openGoal(tester);
+      await look(tester, [TargetKind.atMost]);
+      await type(tester, '8');
+      await type(tester, '7');
+      await look(tester, [TargetKind.atLeast]);
+      expect(await left(tester, answers), saves(420));
+    });
+
+    testWidgets('keeps another type as it says it, in whole hours', (
+      tester,
+    ) async {
+      final answers = await openGoal(tester);
+      await look(tester, [TargetKind.atMost]);
+      expect(await left(tester, answers), saves(420));
+    });
+
+    testWidgets('stores nothing of a goal only looked at', (tester) async {
+      final answers = await openGoal(tester);
+      expect(await left(tester, answers), isNull);
+    });
+
+    testWidgets('stores nothing once the stored type is come back to, and says '
+        'the stored value again', (tester) async {
+      final answers = await openGoal(tester);
+      final says = find.textContaining('7.5');
+      expect(says, findsOneWidget);
+      await look(tester, [TargetKind.maxGap, TargetKind.atMost]);
+      expect(says, findsNothing);
+      await look(tester, [TargetKind.atLeast]);
+      expect(says, findsOneWidget);
+      expect(await left(tester, answers), isNull);
+    });
+
+    testWidgets('stores nothing after a look at Budget, which shows a month', (
+      tester,
+    ) async {
+      final answers = await openGoal(
+        tester,
+        initial: const ReportTarget(
+          kind: TargetKind.atLeast,
+          value: 750,
+          period: TargetPeriod.week,
+        ),
+        primary: ReportMeasure.money,
+      );
+      await look(tester, [TargetKind.budget, TargetKind.atLeast]);
+      expect(await left(tester, answers), isNull);
+    });
+
+    testWidgets('makes no goal of a look at another type and back', (
+      tester,
+    ) async {
+      final answers = await openGoal(
+        tester,
+        initial: null,
+        primary: ReportMeasure.money,
+        presets: const [TargetPreset(TargetKind.atLeast, TargetPeriod.week)],
+      );
+      await look(tester, [TargetKind.budget, TargetKind.atLeast]);
+      expect(await left(tester, answers), isNull);
+    });
+
+    for (final text in ['', '0']) {
+      for (final (way, leave) in <(String, _Leave)>[
+        ('a click outside', _clickOutside),
+        ('Escape', _escape),
+        ('⌘Q', (_) async => quit()),
+      ]) {
+        testWidgets('with ${text.isEmpty ? 'no number' : 'a 0'} in it is left '
+            'by $way, and stores nothing', (tester) async {
+          final answers = await openGoal(tester);
+          await type(tester, text);
+          await leave(tester);
+          await settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(answers, [null]);
+        });
+      }
+    }
   });
 }
 

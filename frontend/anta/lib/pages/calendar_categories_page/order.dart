@@ -12,14 +12,21 @@ mixin _CategoriesOrder on _CategoriesMutations {
   /// local order, which is what makes the last write the whole truth however
   /// the futures land — and what [_ordersUnderWay] keeps true of a step made
   /// while an earlier one is still on its way.
+  ///
+  /// A category that a pull added meanwhile is not on screen yet. It is
+  /// numbered after those that are: left out, it would keep a place that one of
+  /// them is given.
   Future<void> _persistOrder(List<CalendarCategory> ordered) {
     setState(() => _categories = ordered);
-    _ordersUnderWay++;
-    return _guarded(
-      () => _service!
-          .reorder([for (final c in ordered) c.id])
-          .whenComplete(() => _ordersUnderWay--),
-    );
+    return _guarded(() {
+      final service = _service!;
+      final ids = {
+        for (final category in ordered) category.id,
+        for (final category in service.categories) category.id,
+      };
+      _ordersUnderWay++;
+      return service.reorder([...ids]).whenComplete(() => _ordersUnderWay--);
+    });
   }
 
   /// Persists a new order of one section, [section], as the full list
