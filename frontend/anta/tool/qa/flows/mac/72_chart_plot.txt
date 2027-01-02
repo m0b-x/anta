@@ -1,0 +1,43 @@
+# A chart's plot under the pointer and the keys: passing over it holds nothing,
+# a click holds the day, the arrows walk from it, and Escape or a second click
+# lets it go.
+# - Only a held day has the button back to the latest. What the plot says is the
+#   held day, or the latest, and never the one the pointer passes: that one is
+#   in the picture alone, for the readout is no node.
+# - The click is AppKit's, so that the keys are then where a real one puts them.
+# - The suite's seed has no chart (70_charts_beside).
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/charts.json
+window show
+window size 1280x800
+wait id:sidebar-list
+tap id:sidebar-charts --wait id:charts-title
+tap id:chart-row-qa-chart-weight --wait id:chart-plot
+text id:chart-plot --match "Latest"
+expect --absent id:chart-readout-latest
+
+hover id:chart-plot --settle 500
+text id:chart-plot --match "Latest"
+expect --absent id:chart-readout-latest
+shot 72_passed
+hover id:chart-title --settle 500
+shot 72_left
+
+window click id:chart-plot --wait id:chart-readout-latest
+text id:chart-plot --match "^(?!.*Latest).+" --capture held
+shot 72_held
+window key left --settle 500
+text id:chart-plot --match "^(?!{{var:held}}$).+"
+window key right --settle 500
+text id:chart-plot --match "^{{var:held}}$"
+window key escape --wait-gone id:chart-readout-latest
+expect id:chart-plot id:chart-title
+text id:chart-plot --match "Latest"
+
+window key home --wait id:chart-readout-latest
+text id:chart-plot --match "^(?!.*Latest).+"
+window key escape --wait-gone id:chart-readout-latest
+
+window click id:chart-plot --wait id:chart-readout-latest
+window click id:chart-plot --wait-gone id:chart-readout-latest
+errors --strict
