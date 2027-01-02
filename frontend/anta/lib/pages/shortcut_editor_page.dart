@@ -36,6 +36,7 @@ import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
 import '../services/page_seat.dart';
 import '../services/quit_guard.dart';
+import '../services/shell_controller.dart' show ShellSeat;
 
 class ShortcutEditorPage extends StatefulWidget {
   final CustomMarkdownShortcut? shortcut;
@@ -46,6 +47,9 @@ class ShortcutEditorPage extends StatefulWidget {
   @override
   State<ShortcutEditorPage> createState() => _ShortcutEditorPageState();
 }
+
+/// The shape of Material's buttons, for the line that shows one has the keys.
+const BorderRadius _stadium = BorderRadius.all(Radius.circular(1000));
 
 class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   late TextEditingController _labelController;
@@ -112,6 +116,10 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
     _beforeRepeatController,
     _afterRepeatController,
   ]);
+
+  /// Whether the page is in the pane of the Mac's Settings, where its seat
+  /// asks before it goes.
+  late final bool _isSeated = ShellSeat.of(context) != null;
 
   /// Set when the page leaves on purpose, by a save or a confirmed discard, so
   /// that nothing asks again.
@@ -529,6 +537,8 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
   }
 
   void _save() {
+    // ⌘↩ and a click may both come before the page is gone.
+    if (_leaving) return;
     if (_labelController.text.isEmpty) {
       setState(() {
         _labelError = AppLocalizations.of(context)!.labelCannotBeEmpty;
@@ -653,7 +663,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
               ],
             ),
           ),
-          FormSwitch(
+          _switch(
             value: _isAdvancedMode,
             onChanged: (value) {
               HapticFeedback.selectionClick();
@@ -669,6 +679,18 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
       ),
     );
   }
+
+  /// A switch beside its own text, the kit's on the Mac alone: that one names
+  /// its target's size, which is not the platform's own on Windows.
+  Widget _switch({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => MacLayout.active
+      ? FocusRing(
+          borderRadius: BorderRadius.circular(8),
+          child: FormSwitch(value: value, onChanged: onChanged),
+        )
+      : Switch(value: value, onChanged: onChanged);
 
   Widget _buildSectionHeader(String title, IconData icon) {
     return Row(
@@ -1001,7 +1023,7 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                   style: TextStyle(fontSize: EditorSettingsMetrics.rowTextSize),
                 ),
               ),
-              FormSwitch(
+              _switch(
                 value: _incrementDateOnRepeat,
                 onChanged: (value) {
                   HapticFeedback.selectionClick();
@@ -1145,13 +1167,17 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
           ),
         if (_counterBindings.length < _maxCounterBindings) ...[
           const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _addCounterBinding,
-            icon: const Icon(Icons.add, size: 18),
-            label: Text(
-              _counterBindings.isEmpty
-                  ? l10n.addCounterBinding
-                  : l10n.addSecondCounterBinding,
+          FocusRing(
+            within: true,
+            borderRadius: _stadium,
+            child: OutlinedButton.icon(
+              onPressed: _addCounterBinding,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(
+                _counterBindings.isEmpty
+                    ? l10n.addCounterBinding
+                    : l10n.addSecondCounterBinding,
+              ),
             ),
           ),
         ],
@@ -1173,10 +1199,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
             runSpacing: 8,
             children: [
               for (int i = 0; i < _counterBindings.length; i++)
-                ActionChip(
-                  avatar: const Icon(Icons.add, size: 16),
-                  label: Text('{c${i + 1}}'),
-                  onPressed: () => _insertTokenAtCursor('{c${i + 1}}'),
+                FocusRing(
+                  within: true,
+                  borderRadius: BorderRadius.circular(8),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: Text('{c${i + 1}}'),
+                    onPressed: () => _insertTokenAtCursor('{c${i + 1}}'),
+                  ),
                 ),
             ],
           ),
@@ -1285,50 +1315,54 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                     final perSegment = constraints.maxWidth / 3;
                     final fontSize = (perSegment / 5).clamp(10.0, 13.0);
                     final labelStyle = TextStyle(fontSize: fontSize);
-                    return SegmentedButton<CounterOp>(
-                      segments: [
-                        ButtonSegment(
-                          value: CounterOp.increment,
-                          label: Text(
-                            l10n.counterOpIncrement,
-                            style: labelStyle,
+                    return FocusRing(
+                      within: true,
+                      borderRadius: _stadium,
+                      child: SegmentedButton<CounterOp>(
+                        segments: [
+                          ButtonSegment(
+                            value: CounterOp.increment,
+                            label: Text(
+                              l10n.counterOpIncrement,
+                              style: labelStyle,
+                            ),
+                            icon: const Icon(Icons.add, size: 16),
                           ),
-                          icon: const Icon(Icons.add, size: 16),
-                        ),
-                        ButtonSegment(
-                          value: CounterOp.keep,
-                          label: Text(l10n.counterOpKeep, style: labelStyle),
-                          icon: const Icon(Icons.drag_handle, size: 16),
-                        ),
-                        ButtonSegment(
-                          value: CounterOp.decrement,
-                          label: Text(
-                            l10n.counterOpDecrement,
-                            style: labelStyle,
+                          ButtonSegment(
+                            value: CounterOp.keep,
+                            label: Text(l10n.counterOpKeep, style: labelStyle),
+                            icon: const Icon(Icons.drag_handle, size: 16),
                           ),
-                          icon: const Icon(Icons.remove, size: 16),
+                          ButtonSegment(
+                            value: CounterOp.decrement,
+                            label: Text(
+                              l10n.counterOpDecrement,
+                              style: labelStyle,
+                            ),
+                            icon: const Icon(Icons.remove, size: 16),
+                          ),
+                        ],
+                        selected: {binding.op},
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
                         ),
-                      ],
-                      selected: {binding.op},
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
+                        onSelectionChanged: (selection) {
+                          if (selection.isEmpty) return;
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _counterBindings = [
+                              for (int i = 0; i < _counterBindings.length; i++)
+                                if (i == index)
+                                  _counterBindings[i].copyWith(
+                                    op: selection.first,
+                                  )
+                                else
+                                  _counterBindings[i],
+                            ];
+                          });
+                        },
                       ),
-                      onSelectionChanged: (selection) {
-                        if (selection.isEmpty) return;
-                        HapticFeedback.selectionClick();
-                        setState(() {
-                          _counterBindings = [
-                            for (int i = 0; i < _counterBindings.length; i++)
-                              if (i == index)
-                                _counterBindings[i].copyWith(
-                                  op: selection.first,
-                                )
-                              else
-                                _counterBindings[i],
-                          ];
-                        });
-                      },
                     );
                   },
                 ),
@@ -1709,10 +1743,14 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                           },
                         ),
                       const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _showCreateCounterDialog,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: Text(l10n.addCounter),
+                      FocusRing(
+                        within: true,
+                        borderRadius: _stadium,
+                        child: OutlinedButton.icon(
+                          onPressed: _showCreateCounterDialog,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: Text(l10n.addCounter),
+                        ),
                       ),
                     ],
                     if (_insertType == 'date') ...[
@@ -1744,57 +1782,79 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
                               itemBuilder: (context, index) {
                                 final format =
                                     MarkdownConstants.dateFormatChoices[index];
+                                // The list clips its end rows to its own.
+                                const corner = Radius.circular(8);
                                 final isSelected =
                                     format == _selectedDateFormat;
                                 final formattedDate = DateFormat(
                                   format,
                                 ).format(DateTime.now());
-                                return ListTile(
-                                  dense: true,
-                                  visualDensity: VisualDensity.compact,
-                                  selected: isSelected,
-                                  selectedTileColor: Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer
-                                      .withValues(alpha: 0.3),
-                                  leading: Icon(
-                                    isSelected
-                                        ? Icons.radio_button_checked
-                                        : Icons.radio_button_off,
-                                    color: isSelected
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).colorScheme.outline,
-                                    size: EditorSettingsMetrics.buttonGlyphSize,
+                                return FocusRing(
+                                  borderRadius: BorderRadius.vertical(
+                                    top: index == 0 ? corner : Radius.zero,
+                                    bottom:
+                                        index ==
+                                            MarkdownConstants
+                                                    .dateFormatChoices
+                                                    .length -
+                                                1
+                                        ? corner
+                                        : Radius.zero,
                                   ),
-                                  title: Text(
-                                    formattedDate,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
+                                  child: ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    selected: isSelected,
+                                    selectedTileColor: Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer
+                                        .withValues(alpha: 0.3),
+                                    leading: Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_off,
                                       color: isSelected
                                           ? Theme.of(
                                               context,
                                             ).colorScheme.primary
-                                          : null,
+                                          : Theme.of(
+                                              context,
+                                            ).colorScheme.outline,
+                                      size:
+                                          EditorSettingsMetrics.buttonGlyphSize,
                                     ),
-                                  ),
-                                  subtitle: Text(
-                                    format,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
+                                    title: Text(
+                                      formattedDate,
+                                      style: TextStyle(
+                                        fontSize:
+                                            EditorSettingsMetrics.rowTextSize,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                        color: isSelected
+                                            ? Theme.of(
+                                                context,
+                                              ).colorScheme.primary
+                                            : null,
+                                      ),
                                     ),
+                                    subtitle: Text(
+                                      format,
+                                      style: TextStyle(
+                                        fontSize: EditorSettingsMetrics
+                                            .controlCaptionSize,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(
+                                        () => _selectedDateFormat = format,
+                                      );
+                                    },
                                   ),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    setState(
-                                      () => _selectedDateFormat = format,
-                                    );
-                                  },
                                 );
                               },
                             ),
@@ -2132,14 +2192,16 @@ class _ShortcutEditorPageState extends State<ShortcutEditorPage> {
     return EditorSettingsScale(
       child: _SaveKeys(
         onSave: _save,
-        // What asks where the page is a route of its own, over a sheet of the
-        // panel's: a pane's page is asked by its seat.
+        // What asks where the page is a route of its own. In the pane the seat
+        // asks for every way out, the way back and ⌘[ with them: the panel
+        // has to know that the question stands, or a road from elsewhere would
+        // act over it (G45).
         child: ListenableBuilder(
           listenable: _typed,
           builder: (context, child) => PopScope<Object?>(
-            canPop: _leaving || !_isDirty,
+            canPop: _isSeated || _leaving || !_isDirty,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) unawaited(_confirmLeave());
+              if (!didPop && !_isSeated) unawaited(_confirmLeave());
             },
             child: child!,
           ),
@@ -2196,8 +2258,9 @@ class _SaveKeysState extends State<_SaveKeys> {
 /// as a field takes the keys or gives them up, and off while neither of
 /// [fields] has them.
 ///
-/// The keys are a field's also while they are on a button here, which is how a
-/// keyboard alone reaches one, and while a button's menu has them.
+/// None of them takes the keys itself, which would take them from the field it
+/// acts on: Tab goes from field to field, past some twenty buttons. The keys
+/// are a field's also while a button's menu has them.
 class _FormattingBar extends StatefulWidget {
   const _FormattingBar({
     required this.shortcuts,
@@ -2217,21 +2280,14 @@ class _FormattingBar extends StatefulWidget {
 }
 
 class _FormattingBarState extends State<_FormattingBar> {
-  /// Around the buttons, which take the keys themselves.
-  final FocusNode _buttons = FocusNode(
-    debugLabel: 'Formatting buttons',
-    canRequestFocus: false,
-    skipTraversal: true,
-  );
-
   /// The field that had the keys last.
   FocusNode? _field;
 
   @override
   void initState() {
     super.initState();
-    for (final node in [...widget.fields, _buttons]) {
-      node.addListener(_onKeys);
+    for (final field in widget.fields) {
+      field.addListener(_onKeys);
     }
   }
 
@@ -2240,7 +2296,6 @@ class _FormattingBarState extends State<_FormattingBar> {
     for (final field in widget.fields) {
       field.removeListener(_onKeys);
     }
-    _buttons.dispose();
     super.dispose();
   }
 
@@ -2252,10 +2307,9 @@ class _FormattingBarState extends State<_FormattingBar> {
   bool _isOn(BuildContext context) {
     final field = _field;
     if (field == null) return false;
-    if (field.hasFocus || _buttons.hasFocus) return true;
+    if (field.hasFocus) return true;
     if (ModalRoute.isCurrentOf(context) ?? true) return false;
-    final kept = field.enclosingScope?.focusedChild;
-    return kept == field || (kept?.ancestors.contains(_buttons) ?? false);
+    return field.enclosingScope?.focusedChild == field;
   }
 
   @override
@@ -2275,28 +2329,24 @@ class _FormattingBarState extends State<_FormattingBar> {
           child: IgnorePointer(
             ignoring: !isOn,
             child: ExcludeFocus(
-              excluding: !isOn,
-              child: Focus(
-                focusNode: _buttons,
-                child: MarkdownBar(
-                  shortcuts: widget.shortcuts,
-                  isPreviewMode: false,
-                  canUndo: false,
-                  canRedo: false,
-                  previewFontSize: 16,
-                  onUndo: () {},
-                  onRedo: () {},
-                  onDecreaseFontSize: () {},
-                  onIncreaseFontSize: () {},
-                  onSettings: () {},
-                  onShortcutPressed: (shortcut) =>
-                      widget.onPressed(shortcut, _field!),
-                  splitEnabled: false,
-                  // The note's tools have nothing to do in these two fields.
-                  utilityConfigs: const [],
-                  showBackground: false,
-                  fadeGround: colors.rowGroup,
-                ),
+              child: MarkdownBar(
+                shortcuts: widget.shortcuts,
+                isPreviewMode: false,
+                canUndo: false,
+                canRedo: false,
+                previewFontSize: 16,
+                onUndo: () {},
+                onRedo: () {},
+                onDecreaseFontSize: () {},
+                onIncreaseFontSize: () {},
+                onSettings: () {},
+                onShortcutPressed: (shortcut) =>
+                    widget.onPressed(shortcut, _field!),
+                splitEnabled: false,
+                // The note's tools have nothing to do in these two fields.
+                utilityConfigs: const [],
+                showBackground: false,
+                fadeGround: colors.rowGroup,
               ),
             ),
           ),

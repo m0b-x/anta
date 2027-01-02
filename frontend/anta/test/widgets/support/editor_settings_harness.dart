@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:anta/bloc/app_settings/app_settings_bloc.dart';
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
+import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/settings_catalogue.dart';
@@ -16,6 +18,7 @@ import 'package:anta/services/counter_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/shell_controller.dart';
+import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/settings_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -51,19 +54,22 @@ class EditorSettingsHarness {
     category: 'Gym',
   );
 
-  /// One with every option in use, a date moved and repeated with a counter.
-  static const CustomMarkdownShortcut full = CustomMarkdownShortcut(
+  /// The two counters the database holds, whose names outgrow a field.
+  late List<String> counterIds;
+
+  /// One with every option in use, a date moved and repeated with two counters.
+  CustomMarkdownShortcut get full => CustomMarkdownShortcut(
     id: 'full',
     label: 'Week',
     iconCodePoint: 0xe640,
     iconFontFamily: 'MaterialIcons',
     beforeText: '- {c1} ',
-    afterText: '',
+    afterText: '{c2}',
     insertType: 'date',
     dateFormat: 'yyyy-MM-dd',
-    dateOffset: DateOffset(days: 1),
-    repeatConfig: RepeatConfig(count: 3, incrementDate: true),
-    counters: [CounterBinding(counterId: 'sets')],
+    dateOffset: const DateOffset(days: 1),
+    repeatConfig: const RepeatConfig(count: 3, incrementDate: true),
+    counters: [for (final id in counterIds) CounterBinding(counterId: id)],
   );
 
   /// Registers what every test of a suite needs; to be called in its `main`.
@@ -100,8 +106,14 @@ class EditorSettingsHarness {
       bars = MarkdownBarBloc(barService: await MarkdownBarService.getInstance())
         ..add(const LoadMarkdownBar());
       await bars.stream.firstWhere((state) => state is MarkdownBarLoaded);
-      counters = CounterBloc(counterService: await CounterService.getInstance())
-        ..add(const LoadCounters());
+      final stored = await CounterService.getInstance();
+      for (var i = stored.counters.length; i < 2; i++) {
+        await stored.addCounter(
+          name: 'Sets of every exercise of the week, all rests counted $i',
+        );
+      }
+      counterIds = [for (final counter in stored.counters) counter.id];
+      counters = CounterBloc(counterService: stored)..add(const LoadCounters());
       await counters.stream.firstWhere((state) => state is CounterLoaded);
     });
 
@@ -170,6 +182,71 @@ class EditorSettingsHarness {
     await settle(tester);
     expect(find.byType(ShortcutEditorPage), findsOneWidget);
     return route;
+  }
+
+  /// Gives the keys to the control [of] is or holds, with a key pressed last:
+  /// after a touch no focus is shown.
+  Future<void> focus(WidgetTester tester, Finder of) async {
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    nodeIn(of).requestFocus();
+    await settle(tester, rounds: 2);
+  }
+
+  /// The first node of [of] that Tab would stop at.
+  static FocusNode nodeIn(Finder of) => FocusManager
+      .instance
+      .rootScope
+      .traversalDescendants
+      .firstWhere((node) => _isIn(node.context, of));
+
+  /// Whether the keys are on [of], or on a control in it.
+  static bool hasKeys(Finder of) =>
+      _isIn(FocusManager.instance.primaryFocus?.context, of);
+
+  static bool _isIn(BuildContext? context, Finder of) {
+    if (context == null) return false;
+    final around = of.evaluate().toSet();
+    var isIn = around.contains(context);
+    context.visitAncestorElements((element) {
+      isIn = isIn || around.contains(element);
+      return !isIn;
+    });
+    return isIn;
+  }
+
+  /// Whether the Mac's focus line is drawn round [control].
+  static bool isRinged(WidgetTester tester, Finder control) {
+    final ring = find
+        .ancestor(of: control, matching: find.byType(FocusRing))
+        .first;
+    final box = tester.widget<DecoratedBox>(
+      find.descendant(of: ring, matching: find.byType(DecoratedBox)).first,
+    );
+    return (box.decoration as BoxDecoration).border != null;
+  }
+
+  /// Mounts [page] over another as a phone or Windows has it: a route of its
+  /// own, without the Mac's layout.
+  Future<void> pumpPhone(WidgetTester tester, Widget page) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      provide(
+        MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: [AppNavigator.routeObserver],
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: AppTheme.light(),
+          home: const StubPage('below'),
+        ),
+      ),
+    );
+    unawaited(
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => page),
+      ),
+    );
+    await settle(tester);
   }
 
   Finder rowOf(SettingsHubRow row) =>

@@ -1,15 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:anta/constants/app_theme.dart';
-import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
+import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/pages/settings_page.dart';
 import 'package:anta/pages/shortcut_editor_page.dart';
@@ -20,7 +21,6 @@ import 'package:anta/widgets/markdown_bar.dart';
 
 import 'support/editor_settings_harness.dart';
 import 'support/layout_errors.dart';
-import 'support/shell_harness.dart';
 
 /// The page of one shortcut in the Mac's Settings: what leaving it asks (G3,
 /// G23 of `docs/macos-settings.md`), its Save, and the formatting buttons over
@@ -41,10 +41,11 @@ void main() {
     matching: find.byType(MarkdownBar),
   );
   Finder bold() => id(SemanticsIds.markdownBarShortcut('default_bold'));
-  final save = find.descendant(
+  Finder saveNamed(String words) => find.descendant(
     of: find.byType(ShortcutEditorPage),
-    matching: find.widgetWithText(TextButton, l10n.save),
+    matching: find.widgetWithText(TextButton, words),
   );
+  final save = saveNamed(l10n.save);
 
   String textOf(WidgetTester tester, Finder field) =>
       tester.widget<TextField>(field).controller!.text;
@@ -227,6 +228,69 @@ void main() {
       });
     }
 
+    testWidgets('the way back asks as the seat does: a road from elsewhere '
+        'takes its question\'s place and opens nothing over it', (
+      tester,
+    ) async {
+      await editor.pump(tester);
+      final route = await editor.openShortcut(tester);
+      await tester.enterText(label, 'Reps');
+      await editor.settle(tester, rounds: 3);
+      final openRoutes = editor.shell.routes.pushed.length;
+
+      unawaited(AppNavigator.goBack());
+      await editor.settle(tester);
+      unawaited(
+        editor.shell.open(
+          const NavDestination(NavDestinationKind.settings),
+          page: const SettingsPage(),
+        ),
+      );
+      await editor.settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsOneWidget);
+      expect(find.byType(SettingsPage), findsNothing);
+      expect(editor.shell.routes.pushed, hasLength(openRoutes));
+
+      await tester.tap(id(SemanticsIds.unsavedKeepEditing));
+      await editor.settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(EditorSettingsHarness.depthOf(route), 2);
+      expect(textOf(tester, label), 'Reps');
+      await leave(tester);
+    });
+
+    testWidgets('a second way out asks no second question', (tester) async {
+      await editor.pump(tester);
+      await editor.openShortcut(tester);
+      await tester.enterText(label, 'Reps');
+      await editor.settle(tester, rounds: 3);
+      for (final go in [
+        () => unawaited(AppNavigator.goBack()),
+        () => unawaited(AppNavigator.goBack()),
+        () => unawaited(QuitGuard.instance.mayQuit().then(answers.add)),
+      ]) {
+        go();
+        await editor.settle(tester);
+        expect(id(SemanticsIds.unsavedDialog), findsOneWidget);
+      }
+      expect(answers, [false]);
+      await tester.tap(id(SemanticsIds.unsavedKeepEditing));
+      await editor.settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(textOf(tester, label), 'Reps');
+      await leave(tester);
+    });
+
+    testWidgets('a new one asks nothing while it is untouched', (tester) async {
+      await editor.pump(tester);
+      await editor.openShortcut(tester, shortcut: null);
+      await tester.tap(find.byTooltip(l10n.close));
+      await editor.settle(tester);
+      expect(id(SemanticsIds.unsavedDialog), findsNothing);
+      expect(editor.panel, findsNothing);
+      await leave(tester);
+    });
+
     testWidgets('as a page over the window, back asks as well', (tester) async {
       await editor.pump(tester);
       unawaited(
@@ -249,27 +313,10 @@ void main() {
     });
 
     testWidgets('on the phone it goes unasked, as it did', (tester) async {
-      final navigator = GlobalKey<NavigatorState>();
-      await tester.pumpWidget(
-        editor.provide(
-          MaterialApp(
-            navigatorKey: navigator,
-            navigatorObservers: [AppNavigator.routeObserver],
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: AppTheme.light(),
-            home: const StubPage('below'),
-          ),
-        ),
+      await editor.pumpPhone(
+        tester,
+        ShortcutEditorPage(onSave: editor.saved.add),
       );
-      unawaited(
-        navigator.currentState!.push(
-          MaterialPageRoute<void>(
-            builder: (_) => ShortcutEditorPage(onSave: editor.saved.add),
-          ),
-        ),
-      );
-      await editor.settle(tester);
       await tester.enterText(label, 'Reps');
       await editor.settle(tester, rounds: 3);
       expect(find.byType(FloatingActionButton), findsOneWidget);
@@ -330,6 +377,56 @@ void main() {
         await leave(tester);
       });
     }
+
+    testWidgets('acts once for ⌘↩ and a click in one frame', (tester) async {
+      await editor.pump(tester);
+      final route = await editor.openShortcut(tester, shortcut: null);
+      await tester.enterText(label, 'Reps');
+      await tester.pump();
+      final click = tester.widget<TextButton>(save).onPressed!;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      click();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await editor.settle(tester);
+      expect(editor.saved, hasLength(1));
+      expect(EditorSettingsHarness.depthOf(route), 1);
+      await leave(tester);
+    });
+
+    testWidgets('acts once for ⌘↩ held down', (tester) async {
+      await editor.pump(tester);
+      final route = await editor.openShortcut(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await editor.settle(tester);
+      expect(editor.saved, hasLength(1));
+      expect(EditorSettingsHarness.depthOf(route), 1);
+      expect(editor.panel, findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('by ⌘↩ with the keys in the column\'s search field', (
+      tester,
+    ) async {
+      await editor.pump(tester);
+      await editor.openShortcut(tester);
+      await tester.enterText(label, 'Reps');
+      final search = id(SemanticsIds.settingsHubSearch);
+      await tester.tap(search);
+      await editor.settle(tester, rounds: 3);
+      expect(EditorSettingsHarness.hasKeys(search), isTrue);
+      await commandReturn(tester);
+      expect(editor.saved.single.label, 'Reps');
+      await leave(tester);
+    });
 
     testWidgets('⌘↩ over its own question does not save', (tester) async {
       await editor.pump(tester);
@@ -436,54 +533,151 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('a keyboard alone reaches them from Before, and Space gives '
-        'the keys back', (tester) async {
+    testWidgets('are no stop for Tab: After is next to Before, and what is '
+        'over the buttons before it', (tester) async {
+      Future<void> tab({bool back = false}) async {
+        if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await editor.settle(tester, rounds: 3);
+      }
+
       await editor.pump(tester);
       await editor.openShortcut(tester);
       await enter(tester, before);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await editor.settle(tester, rounds: 3);
-      expect(hasKeys(tester, before), isFalse);
-      expect(isOn(tester), isTrue);
-      final onButton = FocusManager.instance.primaryFocus!.context!;
-      expect(
-        find.ancestor(
-          of: find.byElementPredicate((element) => element == onButton),
-          matching: bar,
-        ),
-        findsOneWidget,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await editor.settle(tester);
+      await tab();
+      expect(hasKeys(tester, after), isTrue);
+      await tab(back: true);
       expect(hasKeys(tester, before), isTrue);
-      expect(textOf(tester, before), isNot('- '));
+      await tab(back: true);
+      expect(hasKeys(tester, before), isFalse);
+      expect(EditorSettingsHarness.hasKeys(bar), isFalse);
+      expect(isOn(tester), isFalse);
+      await tab();
+      expect(hasKeys(tester, before), isTrue);
       await leave(tester);
     });
 
-    testWidgets('are passed by Tab while they are off', (tester) async {
+    testWidgets('act for a screen reader\'s own press, which takes no keys', (
+      tester,
+    ) async {
       await editor.pump(tester);
       await editor.openShortcut(tester);
-      await enter(tester, before);
-      FocusManager.instance.primaryFocus!.unfocus();
-      await tester.pump();
-      for (var i = 0; i < 12 && !hasKeys(tester, before); i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pump();
-        expect(
-          bar
-              .evaluate()
-              .single
-              .findAncestorWidgetOfExactType<ExcludeFocus>()!
-              .excluding,
-          !hasKeys(tester, before),
-        );
-      }
-      expect(hasKeys(tester, before), isTrue);
+      await enter(tester, after);
+      tester.semantics.tap(
+        find.semantics.descendant(
+          of: find.semantics.byPredicate(
+            (node) =>
+                node.identifier ==
+                SemanticsIds.markdownBarShortcut('default_bold'),
+          ),
+          matching: find.semantics.byAction(SemanticsAction.tap),
+        ),
+      );
+      await editor.settle(tester, rounds: 3);
+      expect(textOf(tester, after), ' reps****');
+      expect(hasKeys(tester, after), isTrue);
       await leave(tester);
     });
   });
+
+  group('the keys are shown by the focus line', () {
+    testWidgets('on a date format, a token, a counter\'s operation and both '
+        'switches', (tester) async {
+      await editor.pump(tester);
+      await editor.openShortcut(tester, shortcut: editor.full);
+      final page = find.byType(ShortcutEditorPage);
+      Finder inPage(Type type) =>
+          find.descendant(of: page, matching: find.byType(type));
+      for (final control in [
+        inPage(ListTile).at(0),
+        inPage(ListTile).at(1),
+        inPage(Switch).at(0),
+        inPage(Switch).at(1),
+        inPage(SegmentedButton<CounterOp>).first,
+        inPage(ActionChip).first,
+      ]) {
+        expect(EditorSettingsHarness.isRinged(tester, control), isFalse);
+        await editor.focus(tester, control);
+        expect(
+          EditorSettingsHarness.isRinged(tester, control),
+          isTrue,
+          reason: '$control',
+        );
+      }
+      await leave(tester);
+    });
+
+    testWidgets('on the two buttons that add a counter', (tester) async {
+      await editor.pump(tester);
+      await editor.openShortcut(
+        tester,
+        shortcut: EditorSettingsHarness.mine.copyWith(
+          insertType: 'counter',
+          counters: [
+            CounterBinding(
+              counterId: editor.counterIds.first,
+              op: CounterOp.keep,
+            ),
+          ],
+        ),
+      );
+      for (final words in [l10n.addCounter, l10n.addSecondCounterBinding]) {
+        final button = find.text(words);
+        expect(EditorSettingsHarness.isRinged(tester, button), isFalse);
+        await editor.focus(
+          tester,
+          find.ancestor(of: button, matching: find.byType(OutlinedButton)),
+        );
+        expect(EditorSettingsHarness.isRinged(tester, button), isTrue);
+      }
+      await leave(tester);
+    });
+  });
+
+  testWidgets('a date format is 13 over 11.5', (tester) async {
+    await editor.pump(tester);
+    await editor.openShortcut(tester, shortcut: editor.full);
+    final texts = find.descendant(
+      of: find
+          .descendant(
+            of: find.byType(ShortcutEditorPage),
+            matching: find.byType(ListTile),
+          )
+          .first,
+      matching: find.byType(Text),
+    );
+    expect(
+      [for (final text in tester.widgetList<Text>(texts)) text.style!.fontSize],
+      [13, 11.5],
+    );
+    await leave(tester);
+  });
+
+  testWidgets(
+    'without the Mac\'s layout a switch keeps the platform\'s own target',
+    (tester) async {
+      await editor.pumpPhone(
+        tester,
+        ShortcutEditorPage(
+          shortcut: editor.full.copyWith(counters: const []),
+          onSave: editor.saved.add,
+        ),
+      );
+      final heights = {
+        for (final toggle in find.byType(Switch).evaluate())
+          toggle.size!.height,
+      };
+      expect(heights, {
+        defaultTargetPlatform == TargetPlatform.windows ? 40 : 48,
+      });
+      await leave(tester);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+  );
 
   group('at 700 × 480 fits whole with every option open:', () {
     for (final language in const ['de', 'ro']) {
@@ -496,10 +690,7 @@ void main() {
               locale: Locale(language),
               textScale: zoom,
             );
-            await editor.openShortcut(
-              tester,
-              shortcut: EditorSettingsHarness.full,
-            );
+            await editor.openShortcut(tester, shortcut: editor.full);
             final page = tester
                 .stateList<ScrollableState>(
                   find.descendant(
@@ -514,10 +705,15 @@ void main() {
               await tester.pump();
             }
           });
-          expect([
-            for (final error in errors) '$error',
-          ], isEmpty);
-          expect(FormMetrics.headerActionHeight, 28);
+          expect([for (final error in errors) '$error'], isEmpty);
+          expect(
+            tester
+                .getSize(
+                  saveNamed(lookupAppLocalizations(Locale(language)).save),
+                )
+                .height,
+            28,
+          );
           await leave(tester);
         });
       }
