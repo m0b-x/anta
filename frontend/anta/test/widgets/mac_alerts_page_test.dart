@@ -455,6 +455,39 @@ void main() {
       expect(alerts.reads, greaterThan(2));
     });
 
+    testWidgets('fills as the pointer is anywhere over it, its switch too', (
+      tester,
+    ) async {
+      alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+      await pump(tester);
+      final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await pointer.addPointer(location: Offset.zero);
+      addTearDown(pointer.removePointer);
+      final hover = Theme.of(
+        tester.element(find.byType(MacAlertsList)),
+      ).hoverColor;
+      Finder fill() => inRow(
+        'Leg day',
+        find.byWidgetPredicate(
+          (widget) => widget is ColoredBox && widget.color == hover,
+        ),
+      );
+      final whole = tester.getSize(inRow('Leg day', find.byType(FocusRing)));
+
+      for (final over in [
+        find.text('Leg day'),
+        inRow('Leg day', find.byType(Switch)),
+      ]) {
+        await pointer.moveTo(tester.getCenter(over));
+        await tester.pump();
+        expect(tester.getSize(fill()), whole);
+      }
+
+      await pointer.moveTo(tester.getCenter(find.text('Today')));
+      await tester.pump();
+      expect(fill(), findsNothing);
+    });
+
     testWidgets('opens its day in the Calendar', (tester) async {
       alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
       await pump(tester);
@@ -854,9 +887,7 @@ void main() {
       twoDays();
       await pump(tester);
       final list = tester.getRect(find.byType(MacAlertsList));
-      final group = tester.getRect(
-        inRow('Leg day', find.byType(InkWell)).first,
-      );
+      final group = tester.getRect(inRow('Leg day', find.byType(FocusRing)));
       expect(group.left, list.left + ShellMetrics.pageColumnInset);
       expect(group.width, 606);
       expect(
@@ -961,6 +992,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DigestEditorSheet), findsOneWidget);
     });
+
+    for (final (name, digest) in [
+      ('a digest that is on and has nothing to send', SeatedAlerts.nextDays),
+      ('digests that are all off', SeatedAlerts.birthdays),
+    ]) {
+      testWidgets('$name it is not empty either', (tester) async {
+        EventDigests.updateCache([digest]);
+        await pump(tester);
+
+        expect(find.text(digest.name), findsOneWidget);
+        expect(count(0), findsOneWidget);
+        expect(find.byType(ColumnEmptyState), findsNothing);
+      });
+    }
 
     testWidgets('ten digests it offers no more', (tester) async {
       EventDigests.updateCache([
@@ -1067,7 +1112,13 @@ void main() {
     );
     final toggle = nodeOf('Alert for Leg day');
     expect(toggle.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-    expect(toggle.parent, row);
+    // No button in a button: the switch is beside the row's, and read next.
+    expect(toggle.parent, row.parent);
+    final read = tester.semantics
+        .simulatedAccessibilityTraversal()
+        .map((node) => node.id)
+        .toList();
+    expect(read.indexOf(toggle.id), read.indexOf(row.id) + 1);
     expect(
       tester
           .getSemantics(

@@ -184,7 +184,8 @@ class _MacAlertsListState extends State<MacAlertsList> {
           position: _positionOf(isFirst: digests.isEmpty, isLast: true),
           onTap: onAddDigest,
         ),
-      if (fires.isEmpty)
+      // A digest fills the page, whether or not it has anything to send (A27).
+      if (fires.isEmpty && digests.isEmpty)
         ColumnEmptyState(
           icon: Icons.notifications_none_rounded,
           text: l10n.alertsEmptyDesc,
@@ -636,100 +637,152 @@ class _MacAlertsRow extends StatelessWidget {
       dividerIndent: time == null
           ? RowMetrics.dividerIndentWithSlot
           : RowMetrics.dividerIndentPlain,
-      // One node for the row and one in it for the switch: a tap on either is
-      // its own, and the pointer's hover fills the whole row under both.
-      child: Semantics(
-        container: true,
-        button: onOpen == null ? null : true,
-        identifier: identifier,
-        child: InkWell(
-          onTap: onOpen,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
-            child: Padding(
-              padding: RowMetrics.twoLinePadding.copyWith(
-                right: FormMetrics.rowEndPadding,
-              ),
-              child: Row(
-                children: [
-                  if (time != null) ...[
-                    SizedBox(
-                      width: timeWidth,
-                      child: Text(
-                        time,
-                        softWrap: false,
-                        style: timeStyle.copyWith(color: ink),
-                      ),
+      // The switch is a node after the row's button and not one in it (A26).
+      child: _RowHover(
+        fills: onOpen != null,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                container: true,
+                button: onOpen == null ? null : true,
+                identifier: identifier,
+                child: InkWell(
+                  onTap: onOpen,
+                  hoverColor: Colors.transparent,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: RowMetrics.twoLineMinHeight,
                     ),
-                    SizedBox(width: RowMetrics.gap),
-                  ],
-                  SizedBox.square(
-                    dimension: RowMetrics.alertGlyphSlot,
-                    child: Center(
-                      child: Opacity(
-                        opacity: isOn ? 1 : FormMetrics.switchedOffOpacity,
-                        child: leading,
+                    child: Padding(
+                      padding: RowMetrics.twoLinePadding.copyWith(
+                        right: toggle == null
+                            ? FormMetrics.rowEndPadding
+                            : RowMetrics.gap,
                       ),
-                    ),
-                  ),
-                  SizedBox(width: RowMetrics.gap),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          semanticsLabel: from == null ? null : '$from, $title',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: RowMetrics.titleFontSize,
-                            fontWeight: FontWeight.w500,
-                            color: ink,
-                          ),
-                        ),
-                        const SizedBox(height: RowMetrics.lineGap),
-                        Row(
-                          children: [
-                            if (kind != null) ...[
-                              _KindMark(
-                                kind: kind,
-                                l10n: l10n,
-                                color: isOn && kind == AlertMode.ring
-                                    ? colorScheme.primary
-                                    : quietInk,
-                              ),
-                              const SizedBox(width: RowMetrics.alertKindGap),
-                            ],
-                            Flexible(
+                      child: Row(
+                        children: [
+                          if (time != null) ...[
+                            SizedBox(
+                              width: timeWidth,
                               child: Text(
-                                secondLine,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: RowMetrics.secondLineFontSize,
-                                  fontWeight: FontWeight.w400,
-                                  color: quietInk,
-                                ),
+                                time,
+                                softWrap: false,
+                                style: timeStyle.copyWith(color: ink),
                               ),
                             ),
+                            SizedBox(width: RowMetrics.gap),
                           ],
-                        ),
-                      ],
+                          SizedBox.square(
+                            dimension: RowMetrics.alertGlyphSlot,
+                            child: Center(
+                              child: Opacity(
+                                opacity: isOn
+                                    ? 1
+                                    : FormMetrics.switchedOffOpacity,
+                                child: leading,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: RowMetrics.gap),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  semanticsLabel: from == null
+                                      ? null
+                                      : '$from, $title',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: RowMetrics.titleFontSize,
+                                    fontWeight: FontWeight.w500,
+                                    color: ink,
+                                  ),
+                                ),
+                                const SizedBox(height: RowMetrics.lineGap),
+                                Row(
+                                  children: [
+                                    if (kind != null) ...[
+                                      _KindMark(
+                                        kind: kind,
+                                        l10n: l10n,
+                                        color: isOn && kind == AlertMode.ring
+                                            ? colorScheme.primary
+                                            : quietInk,
+                                      ),
+                                      const SizedBox(
+                                        width: RowMetrics.alertKindGap,
+                                      ),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        secondLine,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize:
+                                              RowMetrics.secondLineFontSize,
+                                          fontWeight: FontWeight.w400,
+                                          color: quietInk,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  if (toggle != null) ...[
-                    SizedBox(width: RowMetrics.gap),
-                    toggle,
-                  ],
-                ],
+                ),
               ),
             ),
-          ),
+            if (toggle != null)
+              Padding(
+                padding: const EdgeInsets.only(
+                  right: FormMetrics.rowEndPadding,
+                ),
+                child: toggle,
+              ),
+          ],
         ),
       ),
     );
   }
+}
+
+/// The pointer's fill under a whole row, which its button, ending before the
+/// switch, would draw under a part of it.
+class _RowHover extends StatefulWidget {
+  const _RowHover({required this.fills, required this.child});
+
+  /// False for a row with nothing behind it.
+  final bool fills;
+  final Widget child;
+
+  @override
+  State<_RowHover> createState() => _RowHoverState();
+}
+
+class _RowHoverState extends State<_RowHover> {
+  bool _isPointedAt = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _isPointedAt = true),
+    onExit: (_) => setState(() => _isPointedAt = false),
+    child: ColoredBox(
+      color: _isPointedAt && widget.fills
+          ? Theme.of(context).hoverColor
+          : Colors.transparent,
+      child: widget.child,
+    ),
+  );
 }
 
 /// Alarm or reminder, before the second line.
@@ -830,11 +883,12 @@ class _RowSwitch extends StatelessWidget {
       label: label,
       hint: hint,
       identifier: identifier,
-      // A read-only switch takes its own click: one aimed at it must not fall
-      // through to the row and open what is behind it.
-      child: GestureDetector(
-        onTap: onChanged == null ? () {} : null,
-        excludeFromSemantics: true,
+      // Between the switch and the row's [FocusRing], which draws for what has
+      // the keys directly under it.
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
         child: FormSwitch(value: value, onChanged: onChanged),
       ),
     ),
