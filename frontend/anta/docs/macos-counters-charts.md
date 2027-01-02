@@ -1,6 +1,6 @@
 # ANTA for macOS — W8, Counters, Charts and Categories (2026-12-28)
 
-**Status: BUILD, slices 1 and 2 landed and reviewed (`d32eea62`), slice 2's answers and slices 3 and 4 next — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); the stream goes into `main` after the editor's (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
+**Status: BUILD, slices 1 and 2 landed, reviewed and answered (`8e740ea0`), slice 4 building, slices 3 and 6 next — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); the stream goes into `main` after the editor's (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -52,6 +52,7 @@ K1 to K19 are the `designer`'s recommended options (2026-12-26), taken by the le
 | K34 (differs from the spec's §3) | Where the goal's block and the widest value do not both fit, the value stays whole and the block is the narrower one | The spec made the block as wide as its widest number and cut the value: the number is what the card is for |
 | K35 | A value's digits are counted exactly: 1,000 has four, on the phone as well (a named fix, with a case on the phone's layout) | The count came from a logarithm that gives 1,000 three digits, and now sizes the trend's place and the goal's distance too |
 | K36 | Slice 2's other defaults stand: at zoom 2.0 the goal's words begin their own line; the focus ring comes with the first key, not with a click; a held day is announced on a click, a drag's end or a key, once per run of repeats, and never when the reader itself moves the slider; whether the trend fits is decided for the period, alike on every day; the ring surrounds the whole plot of 260 with its labels | Each follows the spec's table or leaves the phone's way untouched; per day the trend would jump as the pointer moves |
+| K37 | The choices of the plot's answers stand. Travel is measured along the plot, as the farthest point from the press: out by 60 and back is a drag, a slip up or down is a click. Nothing is held during the first 4. A drag that ends off the plot reads no day once it is let go of. The spoken sentence has the trend also where a narrow card drops it from the caption: what is said does not depend on the card's width. Digits are counted on the number as it is written, so 999.996 is a 1,000 | Each keeps K33's rule whole at its edge |
 
 ## 4. The spec
 
