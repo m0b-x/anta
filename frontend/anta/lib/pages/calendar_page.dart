@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -32,6 +33,7 @@ import '../constants/public_holidays.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/shell_metrics.dart';
 import '../core/mac_layout.dart';
+import '../database/database_lifecycle.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/dev_options.dart';
@@ -63,6 +65,7 @@ import '../services/settings_service.dart';
 import '../services/share_service.dart';
 import '../services/shell_controller.dart';
 import '../services/sidebar_hidden.dart';
+import '../services/unsaved_work_registry.dart';
 import '../utils/calendar_days_of_week.dart';
 import '../utils/calendar_week_start.dart';
 import '../utils/custom_snackbar.dart';
@@ -93,6 +96,7 @@ import '../widgets/click_areas.dart';
 import '../widgets/filter_preset_sheet.dart';
 import '../widgets/event_template_picker_sheet.dart';
 import '../widgets/form_menu_item.dart';
+import '../widgets/form_sheet_presenter.dart';
 import '../widgets/quick_alarm_sheet.dart';
 import '../widgets/keyboard_coupled_size.dart';
 import '../widgets/legacy_material_scope.dart';
@@ -259,6 +263,8 @@ class _CalendarViewState extends _CalendarViewBase
 
   @override
   void dispose() {
+    // One that is still under way lets go of them itself.
+    if (_filterWrite == null) _letGoOfFilters();
     AppNavigator.unlisten(this);
     DayColumnHidden.instance.removeListener(_handleDayColumn);
     FocusManager.instance.removeHighlightModeListener(_handleGridFocus);

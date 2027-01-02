@@ -159,7 +159,7 @@ mixin _CalendarArrangement on _CalendarKeys {
           CalendarMonthHeader(
             month: state.focusedDay,
             net: _monthNetOf(context.read<CalendarBloc>(), state.focusedDay),
-            onPickDate: () => _openMonthYearPicker(context),
+            onPickDate: (title) => _openMonthYearPicker(context, anchor: title),
             onPrevious: () => _turnPage(-1),
             onToday: _goToToday,
             onNext: () => _turnPage(1),

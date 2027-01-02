@@ -1,0 +1,52 @@
+# What a popover keeps of the sheets in it, through AppKit: a click outside is
+# Done in the step that is in front and in the one before it, Escape leaves the
+# step alone, and then the first.
+# - Every event of the seed has the priority 3, so a filter on the priority 1
+#   takes their titles from the grid: that is how it shows.
+# - The clicks outside are on a row of the sidebar and on the form's title,
+#   which must do nothing but close: the Calendar stays, and so does the form.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar_titles.json
+window show
+window size 1280x800
+wait id:sidebar-calendar
+tap id:sidebar-calendar --wait id:calendar-month-title
+wait id:calendar-title-qa-titles-walk-{{day}}
+
+window click id:calendar-filter-open --wait id:mac-popover --settle 500
+tap id:filter-priority --wait id:filter-list-priority-1 --settle 500
+expect id:mac-popover --absent id:filter-apply --absent id:mac-panel
+tap id:filter-list-priority-1
+shot 66_step
+window key escape --wait id:filter-apply
+expect id:mac-popover --absent id:filter-list-done
+window click id:sidebar-alerts --wait-gone id:mac-popover --settle 1000
+expect id:calendar-title-qa-titles-walk-{{day}} --absent id:settings-bar-alerts
+
+window click id:calendar-filter-open --wait id:mac-popover --settle 500
+tap id:filter-priority --wait id:filter-list-priority-1 --settle 500
+tap id:filter-list-priority-1
+window click id:sidebar-alerts --wait-gone id:mac-popover --settle 1000
+expect id:calendar-month-title --absent id:calendar-title-qa-titles-walk-{{day}} --absent id:settings-bar-alerts
+shot 66_kept
+tap id:calendar-filter-open --wait id:filter-reset
+tap id:filter-reset
+tap id:filter-apply --wait-gone id:mac-popover
+wait id:calendar-title-qa-titles-walk-{{day}}
+
+tap id:calendar-add-event --wait id:event-date
+tap id:event-repeat --wait id:mac-popover --settle 500
+tap id:repeat-kind-daily
+window click id:event-title --wait-gone id:mac-popover --settle 1000
+expect id:mac-panel "Daily"
+shot 66_form
+tap id:event-look --wait id:mac-popover --settle 500
+tap id:look-icon --wait id:icon-pick-search --settle 500
+expect id:mac-panel --absent id:look-done
+window key escape --wait id:look-done
+window key escape --wait-gone id:mac-popover
+expect id:mac-panel id:event-date
+tap id:event-title --settle 500
+window key escape --wait id:unsaved-dialog
+tap id:unsaved-discard --wait-gone id:mac-panel
+errors --strict

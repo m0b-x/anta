@@ -72,9 +72,11 @@ class SharedCategorySheet extends StatefulWidget {
       AlertScheduler.reconcileAllQuietly;
 
   /// A sub-sheet: content-tall under the editor's height, the route's own
-  /// drag, nothing to guard — every control writes at once.
+  /// drag, nothing to guard — every control writes at once. [anchor] is
+  /// [showFormSheet]'s: the category's row.
   static Future<void> show(
     BuildContext context, {
+    BuildContext? anchor,
     required ShareBloc bloc,
     required String categoryId,
     required PartnerLook partner,
@@ -82,6 +84,7 @@ class SharedCategorySheet extends StatefulWidget {
     return showFormSheet<void>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       // An alert added or removed through the alert sheet resizes it.
       builder: (_) => FormSheetSemanticsRefresh(
         child: SharedCategorySheet(

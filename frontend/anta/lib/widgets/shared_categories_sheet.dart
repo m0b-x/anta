@@ -221,8 +221,9 @@ class SharedCategoriesSheet extends StatelessWidget {
       caption: count,
       captionMaxLines: FormMetrics.receivedCaptionMaxLines,
       value: entry.shown,
-      onTap: () => SharedCategorySheet.show(
+      onOpen: (anchor) => SharedCategorySheet.show(
         context,
+        anchor: anchor,
         bloc: bloc,
         categoryId: id,
         partner: partner,

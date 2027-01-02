@@ -67,6 +67,16 @@ abstract class _CalendarViewBase extends State<_CalendarView> with RouteAware {
   bool _filtersPicked = false;
   CalendarGridFilters _pickedFilters = CalendarGridFilters.none;
 
+  /// The filters the store has yet to take and the database they were picked
+  /// in, null once it has them ([_writeFilters]).
+  ({CalendarGridFilters filters, int database})? _unwrittenFilters;
+
+  /// Their write while it is under way.
+  Future<void>? _filterWrite;
+
+  /// Takes them back out of the [UnsavedWorkRegistry].
+  VoidCallback? _releaseUnwritten;
+
   /// Whether the add button shows its day label. Driven by the panel's scroll
   /// through a notifier rather than `setState`, because the only widget that
   /// cares is the button: a page-level rebuild on every scroll tick would

@@ -51,8 +51,10 @@ class IconPickerSheet extends StatefulWidget {
     this.sandbox = false,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose icon it is.
   static Future<String?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required Color tint,
     String? initialKey,
     bool sandbox = false,
@@ -63,6 +65,7 @@ class IconPickerSheet extends StatefulWidget {
       // grid of hundreds of icons under a live search would change height
       // on every keystroke (D10).
       kind: FormSheetKind.filler,
+      anchor: anchor,
       builder: (_) =>
           IconPickerSheet(initialKey: initialKey, tint: tint, sandbox: sandbox),
     );
@@ -212,7 +215,12 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.pickIcon,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // `useSafeArea: true` on the modal route avoids the status bar but has
     // proven unreliable against the bottom gesture/nav bar on real devices

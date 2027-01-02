@@ -174,45 +174,100 @@ mixin _CalendarFilters on _CalendarPrewarm {
     );
   }
 
-  Future<void> _persistFilters(CalendarGridFilters filters) async {
+  /// Hands [filters] to the store. On the Mac they are then unsaved work until
+  /// it has them: a quit writes what a small window keeps in the turn in which
+  /// it leaves, and would end the app over the write
+  /// (`docs/macos-calendar-forms.md`, F21).
+  Future<void> _persistFilters(CalendarGridFilters filters) {
+    _unwrittenFilters = (
+      filters: filters,
+      database: DatabaseLifecycle.identity.value,
+    );
+    if (MacLayout.active && GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
+      _releaseUnwritten ??= GetIt.I<UnsavedWorkRegistry>().registerHolder(
+        () => _filterWrite ?? _writeFilters(),
+        isWritten: () => !_holdsUnwrittenFilters,
+      );
+    }
+    return _writeFilters();
+  }
+
+  /// Whether a filter change has yet to reach the database it was made in; one
+  /// of another is no longer this app's to write.
+  bool get _holdsUnwrittenFilters =>
+      _unwrittenFilters?.database == DatabaseLifecycle.identity.value;
+
+  /// Writes the newest change, and again at a quit where the first try failed.
+  Future<void> _writeFilters() {
+    late final Future<void> write;
+    write = _storeFilters().whenComplete(() {
+      if (identical(_filterWrite, write)) _filterWrite = null;
+    });
+    return _filterWrite = write;
+  }
+
+  /// May outlive the page, which can go while it is under way.
+  Future<void> _storeFilters() async {
+    final unwritten = _unwrittenFilters;
+    if (unwritten == null) return;
     try {
       final settings = await SettingsService.getInstance();
-      await settings.setCalendarGridFilters(filters);
+      if (unwritten.database == DatabaseLifecycle.identity.value) {
+        await settings.setCalendarGridFilters(unwritten.filters);
+      }
     } catch (e) {
       // A preference that failed to save is not worth interrupting the user
       // over: the filter is already applied, it just will not survive a
-      // restart.
+      // restart. Only a quit that would lose it asks.
       debugPrint('[CalendarPage] Filter persist failed: $e');
+      if (mounted) return;
     }
+    // A change made meanwhile has a write of its own, behind this one.
+    if (identical(unwritten, _unwrittenFilters)) _letGoOfFilters();
+  }
+
+  /// Ends the claim on a quit: the store has the filters, or the page goes and
+  /// takes with it what the store refused. The next page shows what is stored,
+  /// and a late retry of this one's would write over what is chosen there.
+  void _letGoOfFilters() {
+    _unwrittenFilters = null;
+    _releaseUnwritten?.call();
+    _releaseUnwritten = null;
   }
 
   /// The Filters sheet on the filters as they are at the press. Whoever draws
   /// a control for it tracks less than the set, a count or whether the page
-  /// has loaded, and a captured state would reach the sheet stale.
-  void _openCurrentFilters(BuildContext context) {
+  /// has loaded, and a captured state would reach the sheet stale. [anchor] is
+  /// the Mac's toolbar button, which the sheet hangs below; what has none there
+  /// gets a panel.
+  void _openCurrentFilters(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openFilterSheet(context, current));
+    unawaited(_openFilterSheet(context, current, anchor));
   }
 
   /// The saved filters, on the same terms.
-  void _openCurrentPresets(BuildContext context) {
+  void _openCurrentPresets(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openPresetSheet(context, current));
+    unawaited(_openPresetSheet(context, current, anchor));
   }
 
   Future<void> _openFilterSheet(
     BuildContext context,
     CalendarPageLoaded state,
-  ) => _sheetGuard.run<void>(() => _filterSheetBody(context, state));
+    BuildContext? anchor,
+  ) => _sheetGuard.run<void>(() => _filterSheetBody(context, state, anchor));
 
   Future<void> _filterSheetBody(
     BuildContext context,
     CalendarPageLoaded state,
+    BuildContext? anchor,
   ) async {
     final filters = await CalendarFilterSheet.show(
       context,
+      anchor: anchor,
+      side: FormPopoverSide.below,
       filters: state.filters,
       partnerLook: _partnerLook,
       chipRows: _appearance.savedFilterChipRows,
@@ -228,14 +283,18 @@ mixin _CalendarFilters on _CalendarPrewarm {
   Future<void> _openPresetSheet(
     BuildContext context,
     CalendarPageLoaded state,
-  ) => _sheetGuard.run<void>(() => _presetSheetBody(context, state));
+    BuildContext? anchor,
+  ) => _sheetGuard.run<void>(() => _presetSheetBody(context, state, anchor));
 
   Future<void> _presetSheetBody(
     BuildContext context,
     CalendarPageLoaded state,
+    BuildContext? anchor,
   ) async {
     final picked = await FilterPresetSheet.show(
       context,
+      anchor: anchor,
+      side: FormPopoverSide.below,
       current: state.filters,
     );
     if (picked == null || !context.mounted) return;

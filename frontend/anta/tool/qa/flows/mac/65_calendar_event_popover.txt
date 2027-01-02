@@ -1,6 +1,7 @@
 # An event's details in the popover beside what was clicked, through AppKit:
 # Escape and a click beside it close it, the form is a panel and comes back to
-# it, and an event asked for on another page opens as a panel on its day.
+# it, and an event asked for on another page opens as a panel on its day. A row
+# of the form has its own beside the panel.
 # - The clicks beside it are points, for what lies under it has no names. The
 #   first is on a row of the sidebar, Overview's where a dp is two pixels and
 #   Alerts' where it is one, and would leave the Calendar. The second is on a
@@ -32,6 +33,11 @@ expect id:calendar-month-title id:calendar-title-qa-titles-walk-{{day}} --absent
 window click id:calendar-title-qa-titles-walk-{{day}} --wait id:event-detail-edit
 tap id:event-detail-edit --wait id:event-date
 expect id:mac-panel --absent id:mac-popover
+tap id:event-repeat --wait id:mac-popover --settle 500
+expect id:mac-panel id:repeat-done
+shot 65_form_row
+window key escape --wait-gone id:mac-popover
+expect id:mac-panel id:event-date
 tap id:event-title --settle 500
 window key escape --wait-gone id:mac-panel
 wait id:mac-popover

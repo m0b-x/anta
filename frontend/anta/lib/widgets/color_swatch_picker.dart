@@ -6,7 +6,6 @@ import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
 import '../constants/app_theme.dart';
 import '../constants/calendar_palette.dart';
-import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../services/calendar_palette_service.dart';
@@ -15,6 +14,7 @@ import 'automation_id.dart';
 import 'color_palette_sheet.dart';
 import 'color_picker_sheet.dart';
 import 'form_menu_item.dart';
+import 'form_rows.dart';
 import 'overlay_snackbar.dart';
 
 /// The leading dot standing for "no colour of my own" — the theme's accent,
@@ -170,13 +170,15 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
     duration: AppConstants.snackbarErrorDuration,
   );
 
-  Future<void> _addFromPicker() async {
+  /// [anchor] is the dot's own element, which the Mac's small window stands at.
+  Future<void> _addFromPicker(BuildContext anchor) async {
     if (_sheetOpen) return;
     _sheetOpen = true;
     try {
-      _blur();
+      settleFormFocus(anchor);
       final picked = await ColorPickerSheet.show(
         context,
+        anchor: anchor,
         initialColor: widget.value,
       );
       if (picked == null || !mounted) return;
@@ -353,12 +355,14 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
         ];
         final trailing = <Widget>[
           if (!widget.sandbox) ...[
-            ColorSwatchDot(
-              icon: Icons.colorize_rounded,
-              tooltip: l10n.addColor,
-              selected: false,
-              identifier: SemanticsIds.swatchAdd,
-              onTap: _addFromPicker,
+            Builder(
+              builder: (dotContext) => ColorSwatchDot(
+                icon: Icons.colorize_rounded,
+                tooltip: l10n.addColor,
+                selected: false,
+                identifier: SemanticsIds.swatchAdd,
+                onTap: () => _addFromPicker(dotContext),
+              ),
             ),
             ColorSwatchDot(
               icon: Icons.palette_outlined,

@@ -295,6 +295,7 @@ class EventSheetsFlow {
         final updated = await _editExplicitDates(
           context,
           current,
+          anchor: null,
           view: _datesViewOf(isWholeSet: offer == EventOffer.showDates),
         );
         if (updated != null) _saveDates(bloc, current, updated);
@@ -747,6 +748,7 @@ class EventSheetsFlow {
           final updated = await _editExplicitDates(
             context,
             current,
+            anchor: anchor,
             view: _datesViewOf(
               isWholeSet: action == EventDetailAction.showDates,
             ),
@@ -1000,10 +1002,12 @@ class EventSheetsFlow {
   /// The detail sheet's Add date and All dates: the pinned set in the multi
   /// picker, saved back through [CalendarEvent.withExplicitDates] so this
   /// path and the editor's agree on the anchor and the one-time flags. Null
-  /// when nothing changed.
+  /// when nothing changed. [anchor] is the details': the picker stands in
+  /// their place, and they come back to it; an event's menu has none.
   Future<CalendarEvent?> _editExplicitDates(
     BuildContext context,
     CalendarEvent event, {
+    required BuildContext? anchor,
     required CalendarDatePickerView view,
   }) async {
     final dates = event.explicitDates;
@@ -1011,6 +1015,7 @@ class EventSheetsFlow {
     final eventsForDay = context.read<CalendarBloc>().allEventsForDay;
     final picked = await CalendarDatePickerSheet.pickMulti(
       context,
+      anchor: anchor,
       initialSelection: dates,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,

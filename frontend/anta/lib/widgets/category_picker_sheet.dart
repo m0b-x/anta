@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_constants.dart';
@@ -7,6 +8,7 @@ import '../constants/calendar_categories.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/partner_look.dart';
@@ -104,14 +106,17 @@ class CategoryPickerSheet extends StatefulWidget {
   });
 
   /// Picks one category. Returns its id, or `null` when dismissed.
+  /// [anchor] is [showFormSheet]'s: the row whose category it is.
   static Future<String?> pickSingle(
     BuildContext context, {
+    BuildContext? anchor,
     required String selectedId,
     bool sandbox = false,
     Set<String> exclude = const {},
   }) async {
     final picked = await _show(
       context,
+      anchor: anchor,
       mode: CategoryPickerMode.single,
       initialSelection: {selectedId},
       sandbox: sandbox,
@@ -137,9 +142,10 @@ class CategoryPickerSheet extends StatefulWidget {
   /// [identifier] names the sheet's root for a flow. [partner] and
   /// [partnerLook] are the filter sheets' (§6.10): the returned set then
   /// holds both kinds of ids, and the caller's "every listed row" check
-  /// must count the partner's too.
+  /// must count the partner's too. [anchor] is as for [pickSingle].
   static Future<Set<String>?> pickMulti(
     BuildContext context, {
+    BuildContext? anchor,
     required Set<String> selected,
     bool sandbox = false,
     String? title,
@@ -152,6 +158,7 @@ class CategoryPickerSheet extends StatefulWidget {
   }) {
     return _show(
       context,
+      anchor: anchor,
       mode: CategoryPickerMode.multi,
       initialSelection: selected,
       sandbox: sandbox,
@@ -167,6 +174,7 @@ class CategoryPickerSheet extends StatefulWidget {
 
   static Future<Set<String>?> _show(
     BuildContext context, {
+    required BuildContext? anchor,
     required CategoryPickerMode mode,
     required Set<String> initialSelection,
     required bool sandbox,
@@ -182,6 +190,7 @@ class CategoryPickerSheet extends StatefulWidget {
     return showFormSheet<Set<String>>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) {
         final sheet = CategoryPickerSheet(
           mode: mode,
@@ -242,8 +251,20 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
     if (_headerScrolled.value != scrolled) _headerScrolled.value = scrolled;
   }
 
+  /// The height the sheet had before the query, held on the Mac while there is
+  /// one: a small window would else move its end with every key.
+  double? _heightHeld;
+
   void _onQueryChanged(String raw) {
-    setState(() => _query = SettingsQuery.parse(raw));
+    final query = SettingsQuery.parse(raw);
+    setState(() {
+      if (query.isEmpty) {
+        _heightHeld = null;
+      } else if (MacLayout.active) {
+        _heightHeld ??= context.size?.height;
+      }
+      _query = query;
+    });
   }
 
   /// Selects or clears every row **currently listed**, which is the filtered
@@ -295,8 +316,12 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
     setState(() {
       if (widget.tickCreated) _selected.add(created.id);
       _query = SettingsQuery.empty;
+      _heightHeld = null;
     });
   }
+
+  /// The set as it stands, empty included: see [CategoryPickerSheet.pickMulti].
+  void _done() => Navigator.of(context).pop({..._selected});
 
   /// The row's second line: its event count when the sheet was given counts
   /// — what a tick hands over — then "Hidden", joined as the Categories
@@ -343,8 +368,29 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
     );
   }
 
+  String _title(AppLocalizations l10n) =>
+      widget.title ?? (_isMulti ? l10n.calendarCategories : l10n.eventCategory);
+
   @override
   Widget build(BuildContext context) {
+    final sheet = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: _heightHeld ?? 0),
+      child: _buildSheet(context),
+    );
+    return FormPopoverName(
+      title: _title(AppLocalizations.of(context)!),
+      // Single mode answers at a click and has nothing to keep.
+      child: _isMulti
+          ? FormPopoverDraft(
+              primaryAction: () => _done,
+              isClean: () => setEquals(_selected, widget.initialSelection),
+              child: sheet,
+            )
+          : sheet,
+    );
+  }
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // Read on every build so a database switch (which clears the facade)
     // cannot leave a stale list here, and so a category created from this
@@ -416,9 +462,7 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
           leadingTooltip: l10n.cancel,
           leadingIdentifier: SemanticsIds.categoryPickClose,
           onLeading: () => Navigator.of(context).pop(),
-          title:
-              widget.title ??
-              (_isMulti ? l10n.calendarCategories : l10n.eventCategory),
+          title: _title(l10n),
           scrolled: _headerScrolled,
           trailingInset: FormMetrics.headerActionInset,
           stackTitleAtLargeText: widget.title != null,
@@ -427,8 +471,7 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
               ? FormHeaderTextButton(
                   label: l10n.eventDescriptionDone,
                   identifier: SemanticsIds.categoryPickDone,
-                  // Pops the set as-is, empty included — see [pickMulti].
-                  onPressed: () => Navigator.of(context).pop({..._selected}),
+                  onPressed: _done,
                 )
               : const SizedBox.shrink(),
         ),
