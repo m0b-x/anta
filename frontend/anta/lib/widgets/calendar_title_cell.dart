@@ -103,7 +103,9 @@ class CalendarTitleLook extends Equatable {
 
   /// [cellWidth] is that of every cell of the page, [cap] the most titles a
   /// day has whatever its row holds, and [weekendNumber] what the appearance
-  /// colours a weekend's number, if it does.
+  /// colours a weekend's number, if it does. [ground] is the page's own where
+  /// the grid does not stand on the scheme's surface: the contrast rules of the
+  /// cells measure against it.
   factory CalendarTitleLook.of(
     BuildContext context, {
     required CalendarAppearance appearance,
@@ -112,6 +114,7 @@ class CalendarTitleLook extends Equatable {
     required Color? weekendNumber,
     required double cellWidth,
     required int? cap,
+    Color? ground,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -144,7 +147,7 @@ class CalendarTitleLook extends Equatable {
       maxRailMarks: appearance.maxDayRailMarks,
       todayStyle: appearance.todayStyle,
       cellStyle: cellStyle,
-      surface: scheme.surface,
+      surface: ground ?? scheme.surface,
       onSurface: scheme.onSurface,
       hairline: BorderSide(
         color: scheme.rowDivider,

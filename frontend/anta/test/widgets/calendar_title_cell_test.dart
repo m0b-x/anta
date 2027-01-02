@@ -123,6 +123,7 @@ void main() {
     List<DayRailMark> railMarks = const [],
     String? railLabel,
     Color? weekendNumber,
+    Color? ground,
     bool opens = false,
   }) => tester.pumpWidget(
     MaterialApp(
@@ -134,6 +135,7 @@ void main() {
         minScaleFactor: zoom,
         maxScaleFactor: zoom,
         child: Scaffold(
+          backgroundColor: ground,
           body: Align(
             alignment: Alignment.topLeft,
             child: SizedBox.fromSize(
@@ -149,6 +151,7 @@ void main() {
                     weekendNumber: weekendNumber,
                     cellWidth: size.width,
                     cap: cap,
+                    ground: ground,
                   ),
                   content: content,
                   rowHeight: size.height,
@@ -637,6 +640,44 @@ void main() {
         expect(day.color, isNull);
         expect(day.border, stripe(tester, 'Day').border);
         expect(decorationOf(tester, chip('Timed')).border, isNull);
+      });
+
+      testWidgets("$theme: on a page's own ground an outline reaches 3 : 1 on "
+          'that one, and without one the ground is the surface', (
+        tester,
+      ) async {
+        // Halfway to the outline, where the colour that the surface asks for
+        // is not enough.
+        const ground = Color(0xFF808080);
+        Future<Color> outlineOn(Color? ground) async {
+          await pump(
+            tester,
+            DayTitles(titles: [title('Day', color: yellow, hollow: true)]),
+            isDark: isDark,
+            ground: ground,
+          );
+          await tester.pumpAndSettle();
+          return (decorationOf(tester, chip('Day')).border! as Border)
+              .top
+              .color;
+        }
+
+        final plain = await outlineOn(null);
+        expect(
+          tester.widget<CalendarTitleCell>(cell).look.surface,
+          schemeOf(tester).surface,
+        );
+        expect(await outlineOn(schemeOf(tester).surface), plain);
+        final own = await outlineOn(ground);
+        expect(own, MarkerContrast.atLeast(yellow, ground));
+        expect(own, isNot(plain));
+        expect(
+          MarkerContrast.contrastRatio(
+            own.computeLuminance(),
+            ground.computeLuminance(),
+          ),
+          greaterThanOrEqualTo(MarkerContrast.hollowMinContrastRatio),
+        );
       });
 
       testWidgets('$theme: a stripe near the ground has its hairline', (
@@ -1366,6 +1407,7 @@ void main() {
       ('cap', () => pump(tester, DayTitles.empty, cap: null)),
       ('width', () => pump(tester, DayTitles.empty, size: const Size(60, 136))),
       ('accent', () => pump(tester, DayTitles.empty, accent: Colors.red)),
+      ('ground', () => pump(tester, DayTitles.empty, ground: Colors.grey)),
       (
         'weekend',
         () => pump(tester, DayTitles.empty, weekendNumber: Colors.red),
