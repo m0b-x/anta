@@ -3638,7 +3638,7 @@ void main() {
             expect(find.byType(OverlaySnackbarBody), findsNothing);
             expect(find.byType(SnackBar), findsNothing);
             await outlastAutoSave(tester);
-            expect(app.shelf.bodyOf('a'), 'alpha');
+            expect(app.shelf.writes, isEmpty);
             expect(app.shelf.created, isEmpty);
           }
 
@@ -3739,7 +3739,7 @@ void main() {
             expect(over.text, 'beta typed');
             expect(detail().single.destination?.noteId, 'b');
             await outlastAutoSave(tester);
-            expect(app.shelf.bodyOf('a'), 'alpha typed');
+            expect(app.shelf.writes, ['alpha typed', 'beta typed']);
             expect(app.shelf.created, isEmpty);
           });
 
@@ -3824,7 +3824,6 @@ void main() {
               app.shelf.updateGate!.complete();
               await outlastAutoSave(tester);
               expect(detail().single.destination?.noteId, 'b');
-              expect(app.shelf.bodyOf('a'), 'alpha');
               expect(app.shelf.writes, isEmpty);
               expect(app.shelf.created, isEmpty);
             });

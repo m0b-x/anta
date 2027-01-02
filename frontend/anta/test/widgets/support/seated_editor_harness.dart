@@ -323,7 +323,8 @@ class NoteShelf extends Fake implements NoteStorageService {
 
   /// A sync pull merged the delete of [id] from another device.
   void mergeDelete(String id) {
-    _deleted.add(id);
+    _bury(id);
+    _dropFromCache(id);
     _changes.add(
       NoteChange(
         type: NoteChangeType.deleted,
@@ -569,7 +570,20 @@ class NoteShelf extends Fake implements NoteStorageService {
   /// the write it refuses. [isCached] as in [commitMerge].
   void buryUnannounced(String id, {bool isCached = false}) {
     if (isCached) _keepInCache(id);
+    _bury(id);
+  }
+
+  /// As the database has it, for a delete made here and for a merged one alike:
+  /// the row stays, and its text is gone for good.
+  void _bury(String id) {
     _deleted.add(id);
+    final row = _rows[id];
+    if (row == null) return;
+    _rows[id] = LazyNote(
+      metadata: row.metadata,
+      content: '',
+      isContentLoaded: true,
+    );
   }
 
   @override
