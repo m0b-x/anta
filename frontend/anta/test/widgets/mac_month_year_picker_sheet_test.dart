@@ -16,6 +16,7 @@ import 'package:anta/widgets/second_click_area.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/window_guidelines.dart';
 
 /// Month and year as the Mac has it: a typed date over the twelve months of a
 /// year. The wheels, and how a typed date is read, are
@@ -62,9 +63,10 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool hasClickArea = true,
+    bool dark = false,
   }) async {
     final answer = _Answer();
-    final theme = AppTheme.light();
+    final theme = dark ? AppTheme.dark() : AppTheme.light();
     await tester.pumpWidget(
       MaterialApp(
         theme: theme.copyWith(
@@ -506,6 +508,38 @@ void main() {
       expect((answer.times, answer.value), (1, d(2026, 10, 30)));
     });
 
+    testWidgets('⇞ and ⇟ turn the year and keep the month, or the nearest '
+        'there is', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(
+        tester,
+        initial: d(2026, 6, 30),
+        first: d(2025, 9, 10),
+        last: d(2027, 2, 12),
+      );
+      await tabToMonths(tester);
+      for (final (key, month, year) in const [
+        (LogicalKeyboardKey.pageDown, 2, '2027'),
+        (LogicalKeyboardKey.pageDown, 2, '2027'),
+        (LogicalKeyboardKey.pageUp, 2, '2026'),
+        (LogicalKeyboardKey.pageUp, 9, '2025'),
+        (LogicalKeyboardKey.pageUp, 9, '2025'),
+        (LogicalKeyboardKey.pageDown, 9, '2026'),
+      ]) {
+        await press(tester, key);
+        expect((lineOn(tester), yearOf(tester)), (month, year));
+      }
+      await press(
+        tester,
+        LogicalKeyboardKey.pageUp,
+        with_: LogicalKeyboardKey.altLeft,
+      );
+      expect((lineOn(tester), yearOf(tester)), (9, '2026'));
+      expect(answer.times, 0);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((answer.times, answer.value), (1, d(2026, 9, 30)));
+    });
+
     testWidgets('↩ answers the month that has them', (tester) async {
       useMacLayout(tester);
       final answer = await open(tester);
@@ -554,6 +588,25 @@ void main() {
         await tester.pumpAndSettle();
         await click(tester, month(12));
         expect(answer.value, d(2026, 12, 31));
+      });
+    }
+  }
+
+  for (final dark in [false, true]) {
+    for (final zoom in const [1.0, 2.0]) {
+      testWidgets('meets the guidelines at $zoom, ${dark ? 'dark' : 'light'}', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        // The year shown is this one, with its month marked as today's.
+        final now = DateTime.now();
+        await open(
+          tester,
+          initial: d(now.year, now.month == 1 ? 2 : 1, 31),
+          dark: dark,
+          zoom: zoom,
+        );
+        await expectMeetsGuidelines(tester);
       });
     }
   }

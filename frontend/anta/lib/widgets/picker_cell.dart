@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_bar_metrics.dart';
+import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/picker_metrics.dart';
 import '../constants/shell_metrics.dart';
 import '../models/calendar_appearance.dart';
+import '../utils/marker_contrast.dart';
 import 'automation_id.dart';
 import 'calendar_day_cell.dart';
 import 'focus_ring.dart';
@@ -29,6 +31,10 @@ class PickerCell extends StatefulWidget {
   /// Of the resting text in place of `onSurface`, for a weekend.
   final Color? textColor;
 
+  /// What its grid draws behind it, over the sheet's own ground, for a day of a
+  /// range.
+  final Color? band;
+
   /// The focus line. The grid is the one that has the keys, one stop for Tab,
   /// and a cell takes none of its own.
   final bool hasLine;
@@ -51,6 +57,7 @@ class PickerCell extends StatefulWidget {
     required this.todayStyle,
     required this.isOutside,
     required this.textColor,
+    required this.band,
     required this.hasLine,
     required this.onTap,
   }) : semanticsLabel = null,
@@ -69,6 +76,7 @@ class PickerCell extends StatefulWidget {
   }) : todayStyle = CalendarTodayStyle.tonal,
        isOutside = false,
        textColor = null,
+       band = null,
        _isDay = false;
 
   @override
@@ -90,19 +98,37 @@ class _PickerCellState extends State<PickerCell> {
   bool get _isFilled =>
       widget.onTap != null && (widget.isSelected || _isFilledToday);
 
+  bool get _isRingToday =>
+      widget.isToday && widget.todayStyle == CalendarTodayStyle.ring;
+
+  /// Only the resting `onSurface` has contrast to spare for a neighbouring
+  /// month's fade. A colour of its own, the accent or a weekend's, is drawn as
+  /// it can be read on what the cell stands on, there as in the month.
   Color _textColor(ColorScheme scheme) {
     if (widget.onTap == null) {
       return scheme.onSurface.withValues(alpha: FormMetrics.disabledOpacity);
     }
     if (_isFilled) return CalendarDayCell.onAccent(widget.accent);
-    return _faded(
-      widget.isToday ? widget.accent : widget.textColor ?? scheme.onSurface,
+    final own = widget.isToday ? widget.accent : widget.textColor;
+    if (own == null) {
+      return widget.isOutside
+          ? scheme.onSurface.withValues(alpha: PickerMetrics.outsideTextAlpha)
+          : scheme.onSurface;
+    }
+    var ground = scheme.pageGround;
+    if (widget.band case final band?) ground = Color.alphaBlend(band, ground);
+    if (widget.isToday && !_isRingToday) {
+      ground = Color.alphaBlend(_todayWash, ground);
+    }
+    return MarkerContrast.atLeast(
+      Color.alphaBlend(own, ground),
+      ground,
+      ratio: MarkerContrast.textMinContrastRatio,
     );
   }
 
-  Color _faded(Color color) => widget.isOutside
-      ? color.withValues(alpha: color.a * PickerMetrics.outsideTextAlpha)
-      : color;
+  Color get _todayWash =>
+      widget.accent.withValues(alpha: PickerMetrics.todayWash);
 
   Decoration? _ground(BorderRadius radius) {
     if (widget.onTap == null) return null;
@@ -114,21 +140,18 @@ class _PickerCellState extends State<PickerCell> {
     return switch (widget.todayStyle) {
       CalendarTodayStyle.ring => BoxDecoration(
         borderRadius: radius,
-        border: Border.all(
-          color: _faded(accent),
-          width: PickerMetrics.todayRingWidth,
-        ),
+        border: Border.all(color: accent, width: PickerMetrics.todayRingWidth),
       ),
-      _ => BoxDecoration(
-        borderRadius: radius,
-        color: _faded(accent.withValues(alpha: PickerMetrics.todayWash)),
-      ),
+      _ => BoxDecoration(borderRadius: radius, color: _todayWash),
     };
   }
 
-  /// The pointer's tint and the focus line, over the cell.
+  /// The pointer's tint and the focus line, over the cell. The line stands clear
+  /// of a fill and of today's ring, which one inside the edge would be taken
+  /// for.
   Decoration? _mark(ColorScheme scheme, BorderRadius radius) {
     if (widget.onTap == null) return null;
+    final isLineOutside = _isFilled || _isRingToday;
     final wash = _isPressed
         ? PickerMetrics.pressedWash
         : _isHovered
@@ -144,9 +167,9 @@ class _PickerCellState extends State<PickerCell> {
       border: !widget.hasLine
           ? null
           : Border.all(
-              color: _isFilled ? scheme.onSurface : scheme.primary,
+              color: isLineOutside ? scheme.onSurface : scheme.primary,
               width: PickerMetrics.focusLineWidth,
-              strokeAlign: _isFilled
+              strokeAlign: isLineOutside
                   ? PickerMetrics.selectedFocusAlign
                   : BorderSide.strokeAlignInside,
             ),
@@ -185,7 +208,7 @@ class _PickerCellState extends State<PickerCell> {
       ),
     );
     final ground = _ground(radius);
-    Widget shape = switch (widget) {
+    final shape = switch (widget) {
       // The fill within a ring: selected, and it is today.
       PickerCell(isSelected: true, isToday: true, onTap: _?) => DecoratedBox(
         decoration: BoxDecoration(
@@ -205,10 +228,6 @@ class _PickerCellState extends State<PickerCell> {
         child: text,
       ),
     };
-    // A text on a fill of its own fades with it, or it would sink into it.
-    if (_isFilled && widget.isOutside) {
-      shape = Opacity(opacity: PickerMetrics.outsideTextAlpha, child: shape);
-    }
     return InkWell(
       onTap: widget.onTap,
       canRequestFocus: false,

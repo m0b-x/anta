@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/picker_metrics.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/utils/calendar_days_of_week.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/picker_cell.dart';
 
@@ -25,11 +28,12 @@ void main() {
     WidgetTester tester,
     PickerCell child, {
     double zoom = 1,
+    bool dark = false,
   }) async {
     useMacLayout(tester);
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
+        theme: dark ? AppTheme.dark() : AppTheme.light(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -50,21 +54,24 @@ void main() {
   }
 
   PickerCell day({
+    Color ownColor = accent,
     bool isSelected = false,
     bool isToday = false,
     CalendarTodayStyle todayStyle = CalendarTodayStyle.tonal,
     bool isOutside = false,
     Color? textColor,
+    Color? band,
     bool hasLine = false,
     VoidCallback? onTap = _nothing,
   }) => PickerCell.day(
     label: '8',
-    accent: accent,
+    accent: ownColor,
     isSelected: isSelected,
     isToday: isToday,
     todayStyle: todayStyle,
     isOutside: isOutside,
     textColor: textColor,
+    band: band,
     hasLine: hasLine,
     onTap: onTap,
   );
@@ -226,23 +233,88 @@ void main() {
     );
   });
 
-  testWidgets('a neighbouring month\'s is fainter, and a filled one fades as a '
-      'whole', (tester) async {
+  testWidgets('a neighbouring month\'s is fainter, but for what has the '
+      'person\'s colour', (tester) async {
     await pump(tester, day(isOutside: true));
     expect(
       text(tester).color,
       scheme.onSurface.withValues(alpha: PickerMetrics.outsideTextAlpha),
     );
-    final fade = find.descendant(of: cell, matching: find.byType(Opacity));
-    expect(fade, findsNothing);
 
     await pump(tester, day(isOutside: true, isSelected: true));
     expect(text(tester).color, CalendarDayCell.onAccent(accent));
+    expect(ground(tester).single.color, accent);
+    for (final todayStyle in CalendarTodayStyle.values) {
+      await pump(
+        tester,
+        day(isToday: true, isOutside: true, todayStyle: todayStyle),
+      );
+      final outside = (ground(tester).single, text(tester).color);
+      await pump(tester, day(isToday: true, todayStyle: todayStyle));
+      expect(outside, (ground(tester).single, text(tester).color));
+    }
     expect(
-      tester.widget<Opacity>(fade).opacity,
-      PickerMetrics.outsideTextAlpha,
+      find.descendant(of: cell, matching: find.byType(Opacity)),
+      findsNothing,
     );
   });
+
+  for (final dark in [false, true]) {
+    testWidgets('a weekend\'s text and today\'s are read at 4.5 : 1 wherever '
+        'they stand, ${dark ? 'dark' : 'light'}', (tester) async {
+      final scheme = dark ? AppTheme.darkScheme : AppTheme.lightScheme;
+      double contrastOn(Color ground) {
+        final ink = text(tester).color!;
+        expect(ink.a, 1, reason: 'the ink is what is painted');
+        return MarkerContrast.contrastRatio(
+          ink.computeLuminance(),
+          Color(ground.toARGB32()).computeLuminance(),
+        );
+      }
+
+      final weekend = CalendarDaysOfWeek.weekendColor(scheme);
+      for (final accent in [scheme.primary, scheme.error]) {
+        for (final isOutside in [false, true]) {
+          for (final band in [
+            null,
+            accent.withValues(alpha: PickerMetrics.rangeWash),
+          ]) {
+            final on = band == null
+                ? scheme.pageGround
+                : Color.alphaBlend(band, scheme.pageGround);
+            final reason = '$accent, outside: $isOutside, band: $band';
+            await pump(
+              tester,
+              day(textColor: weekend, isOutside: isOutside, band: band),
+              dark: dark,
+            );
+            expect(contrastOn(on), greaterThanOrEqualTo(4.5), reason: reason);
+
+            await pump(
+              tester,
+              day(
+                ownColor: accent,
+                isToday: true,
+                isOutside: isOutside,
+                band: band,
+              ),
+              dark: dark,
+            );
+            expect(
+              contrastOn(
+                Color.alphaBlend(
+                  accent.withValues(alpha: PickerMetrics.todayWash),
+                  on,
+                ),
+              ),
+              greaterThanOrEqualTo(4.5),
+              reason: 'today, $reason',
+            );
+          }
+        }
+      }
+    });
+  }
 
   testWidgets('a weekend\'s text has its colour, but neither today\'s nor a '
       'selected one\'s', (tester) async {
@@ -255,20 +327,27 @@ void main() {
     expect(text(tester).color, CalendarDayCell.onAccent(accent));
   });
 
-  testWidgets('the focus line is inside its edge, and clear of a fill', (
-    tester,
-  ) async {
+  testWidgets('the focus line is inside its edge, and clear of a fill or a '
+      'ring', (tester) async {
     await pump(tester, day(hasLine: true));
     var line = sideOf(mark(tester))!;
     expect(line.color, scheme.primary);
     expect(line.width, 2);
     expect(line.strokeAlign, BorderSide.strokeAlignInside);
 
-    await pump(tester, day(hasLine: true, isSelected: true));
-    line = sideOf(mark(tester))!;
-    expect(line.color, scheme.onSurface);
-    expect(line.width, 2);
-    expect(line.strokeAlign, greaterThan(BorderSide.strokeAlignOutside));
+    for (final marked in [
+      day(hasLine: true, isSelected: true),
+      // A ring of its own: inside it the two would be one.
+      day(hasLine: true, isToday: true, todayStyle: CalendarTodayStyle.ring),
+    ]) {
+      await pump(tester, marked);
+      line = sideOf(mark(tester))!;
+      expect(line.color, scheme.onSurface);
+      expect(line.width, 2);
+      expect(line.strokeAlign, greaterThan(BorderSide.strokeAlignOutside));
+    }
+    await pump(tester, day(hasLine: true, isToday: true));
+    expect(sideOf(mark(tester))!.color, scheme.primary);
   });
 
   testWidgets('it leaves the keys to its grid, which says where its line is', (

@@ -377,6 +377,10 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     LogicalKeyboardKey.arrowUp: -PickerMetrics.monthColumns,
     LogicalKeyboardKey.arrowDown: PickerMetrics.monthColumns,
   };
+  static final Map<LogicalKeyboardKey, int> _yearsByKey = {
+    LogicalKeyboardKey.pageUp: -1,
+    LogicalKeyboardKey.pageDown: 1,
+  };
   static final _pressKeys = {
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
@@ -384,7 +388,8 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
   };
 
   /// The keys of the months, as the date window's days have them: the arrows go
-  /// on over the end of a year, and ↩ or Space is a click.
+  /// on over the end of a year, ⇞ and ⇟ turn the page, which here is a year, and
+  /// ↩ or Space is a click.
   KeyEventResult _onMonthKey(FocusNode _, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     if (event is KeyUpEvent ||
@@ -401,6 +406,12 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
           !DateTime.utc(to.year, to.month + 1, 0).isBefore(widget.firstDate)) {
         _walkTo(to.year, to.month);
       }
+      return KeyEventResult.handled;
+    }
+    final years = _yearsByKey[event.logicalKey];
+    if (years != null) {
+      final to = _year + years;
+      if (to >= _firstYear && to <= _lastYear) _turnYear(years);
       return KeyEventResult.handled;
     }
     if (!_pressKeys.contains(event.logicalKey)) return KeyEventResult.ignored;

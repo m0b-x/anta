@@ -459,7 +459,9 @@ class _TimePadSheetState extends State<TimePadSheet> {
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: scheme.onSurface.withValues(
-                              alpha: entry.periodIsSuggestion ? 0.45 : 1,
+                              alpha: entry.periodIsSuggestion
+                                  ? PickerMetrics.timeSuggestedAlpha
+                                  : 1,
                             ),
                           ),
                         ),
@@ -476,6 +478,9 @@ class _TimePadSheetState extends State<TimePadSheet> {
             tooltip: material.deleteButtonTooltip,
             iconSize: FormMetrics.headerGlyphSize,
             icon: const Icon(Icons.backspace_outlined),
+            style: MacLayout.active
+                ? ButtonStyle(side: _outline(scheme, resting: BorderSide.none))
+                : null,
             onPressed: entry.canBackspace
                 ? () => _apply((entry) => entry.backspace())
                 : null,
@@ -570,13 +575,13 @@ class _TimePadSheetState extends State<TimePadSheet> {
   }
 }
 
-/// [resting], the outline of a part or a key, and on the Mac its focus line: in
-/// its place, or clear of the edge in `onSurface` where [isMarked] says that an
-/// accent line or fill is there already.
+/// [resting], the outline of a part or a key, and on the Mac its focus line in
+/// its place: always clear of the edge and in `onSurface`, for a line in
+/// `primary` is how the pad says where the digits go and which half it would
+/// take.
 WidgetStateProperty<BorderSide> _outline(
   ColorScheme scheme, {
   required BorderSide resting,
-  required bool isMarked,
 }) => WidgetStateProperty.resolveWith(
   (states) =>
       !MacLayout.active ||
@@ -584,11 +589,9 @@ WidgetStateProperty<BorderSide> _outline(
           FocusManager.instance.highlightMode != FocusHighlightMode.traditional
       ? resting
       : BorderSide(
-          color: isMarked ? scheme.onSurface : scheme.primary,
+          color: scheme.onSurface,
           width: PickerMetrics.focusLineWidth,
-          strokeAlign: isMarked
-              ? PickerMetrics.selectedFocusAlign
-              : BorderSide.strokeAlignInside,
+          strokeAlign: PickerMetrics.selectedFocusAlign,
         ),
 );
 
@@ -644,7 +647,6 @@ class _TimePart extends StatelessWidget {
                     color: active ? scheme.primary : Colors.transparent,
                     width: PickerMetrics.timePartLineWidth,
                   ),
-                  isMarked: active,
                 ),
               ),
           child: Semantics(
@@ -713,7 +715,14 @@ class _PadKey extends StatelessWidget {
         scheme.onSecondaryContainer,
       ),
       _KeyTone.periodChosen => (scheme.primary, scheme.onPrimary),
-      _ => (scheme.surfaceContainerHigh, scheme.onSurface),
+      _ => (
+        // The sheet's ground is one tone under the phone's key in light, and a
+        // pad this small reads as loose digits on it.
+        MacLayout.active
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainerHigh,
+        scheme.onSurface,
+      ),
     };
     final textStyle = switch (tone) {
       _ when MacLayout.active => theme.textTheme.titleLarge?.copyWith(
@@ -766,9 +775,6 @@ class _PadKey extends StatelessWidget {
                         width: PickerMetrics.timePartLineWidth,
                       )
                     : BorderSide.none,
-                isMarked:
-                    tone == _KeyTone.periodSuggested ||
-                    tone == _KeyTone.periodChosen,
               ),
             ),
         child: semanticsLabel == null

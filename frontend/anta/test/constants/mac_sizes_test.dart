@@ -627,6 +627,18 @@ final List<_Size> _sizes = [
     1.4,
     1.34,
   ),
+  (
+    'PickerMetrics.timeStaleAlpha',
+    () => PickerMetrics.timeStaleAlpha,
+    0.4,
+    0.55,
+  ),
+  (
+    'PickerMetrics.timeSuggestedAlpha',
+    () => PickerMetrics.timeSuggestedAlpha,
+    0.45,
+    0.55,
+  ),
 ];
 
 /// The pickers' numbers that only the Mac draws
@@ -679,7 +691,6 @@ const Map<String, (Object, Object)> _pickers = {
     EdgeInsets.fromLTRB(16, 4, 16, 4),
   ),
   'timePartLineWidth': (PickerMetrics.timePartLineWidth, 2),
-  'timeStaleAlpha': (PickerMetrics.timeStaleAlpha, 0.4),
   'timeKeyHeight': (PickerMetrics.timeKeyHeight, 36),
   'timeKeyTextSize': (PickerMetrics.timeKeyTextSize, 17),
   'timeKeyTextWeight': (PickerMetrics.timeKeyTextWeight, FontWeight.w500),

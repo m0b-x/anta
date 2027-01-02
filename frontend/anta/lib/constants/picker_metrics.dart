@@ -42,9 +42,9 @@ abstract final class PickerMetrics {
   static const double hoverWash = CalendarCellMetrics.targetHover;
   static const double pressedWash = CalendarCellMetrics.targetPressed;
 
-  /// The focus line, in `primary` inside a cell's edge. Round a selected cell
-  /// it is in `onSurface` and stands clear of the fill, as a
-  /// [BorderSide.strokeAlign].
+  /// The focus line, in `primary` inside a cell's edge. Round a selected cell,
+  /// today's ring and every control of the time pad it is in `onSurface` and
+  /// stands clear of the edge, as a [BorderSide.strokeAlign].
   static const double focusLineWidth = ShellMetrics.focusRingWidth;
   static const double selectedFocusAlign = ShellMetrics.toolbarFilledFocusAlign;
 
@@ -111,8 +111,9 @@ abstract final class PickerMetrics {
   static double get timeDigitSize => MacLayout.active ? 30 : 45;
   static const double timePartLineWidth = 2;
 
-  /// The old value of the part that is typed into, until its first digit.
-  static const double timeStaleAlpha = 0.4;
+  /// The old value of the part that is typed into, until its first digit. The
+  /// phone's is 2.5 : 1, under the 3 a large digit needs.
+  static double get timeStaleAlpha => MacLayout.active ? 0.55 : 0.4;
   static Size get timeCaretSize =>
       MacLayout.active ? const Size(2, 28) : const Size(3, 44);
 
@@ -125,4 +126,7 @@ abstract final class PickerMetrics {
   static double get timeKeyRadius => MacLayout.active ? 10 : 16;
   static double get timeKeyMaxTextScale =>
       MacLayout.active ? maxTextScale : 1.4;
+
+  /// The half of the day beside the time while the pad only suggests it.
+  static double get timeSuggestedAlpha => MacLayout.active ? 0.55 : 0.45;
 }

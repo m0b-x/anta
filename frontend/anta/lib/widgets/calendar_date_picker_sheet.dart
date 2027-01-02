@@ -356,21 +356,57 @@ class CalendarDatePickerSheet extends StatefulWidget {
   /// How tall the Mac's window is on the Several dates side of the switch. It
   /// is placed for that from the start, so that the switch stays where it was
   /// clicked.
-  static double _severalHeight(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final summary =
-        PickerMetrics.summaryLines *
-        scaler.scale(FormMetrics.captionSize) *
-        (FormMetrics.captionLineHeight / FormMetrics.captionSize);
-    return FormMetrics.headerHeight +
-        2 * (PickerMetrics.controlHeight + PickerMetrics.switchGap) +
-        math.max(summary, PickerMetrics.controlHeight) +
-        PickerMetrics.summaryGap +
-        PickerMetrics.dateViewHeight +
-        RowMetrics.groupGap +
-        FormMetrics.entryRowHeight(scaler) +
-        FormMetrics.bodyBottom;
+  static double _severalHeight(BuildContext context) =>
+      FormMetrics.headerHeight +
+      2 * (PickerMetrics.controlHeight + PickerMetrics.switchGap) +
+      PickerMetrics.summaryLines * _summaryLine(context) +
+      PickerMetrics.summaryGap +
+      PickerMetrics.dateViewHeight +
+      RowMetrics.groupGap +
+      _repeatRowHeight(context) +
+      FormMetrics.bodyBottom;
+
+  /// The row under the days is not one line in every language: German takes two
+  /// from a zoom of 1.3 on, and the window would open too low by the second.
+  static double _repeatRowHeight(BuildContext context) {
+    final label = measureFormText(
+      context,
+      AppLocalizations.of(context)!.datePickerRepeatPicked,
+      // As the window's own ground has it, not what the opener stands on.
+      Theme.of(context).textTheme.bodyMedium!.merge(
+        FormLabelValue.labelStyle(Colors.transparent, weight: FontWeight.w500),
+      ),
+      maxWidth:
+          ShellMetrics.popoverWidth -
+          2 * RowMetrics.groupInset -
+          FormMetrics.subRowInset -
+          FormMetrics.rowEndPadding,
+    );
+    final height = label.height + 2 * FormMetrics.pairVerticalPadding;
+    label.dispose();
+    return math.max(FormMetrics.rowMinHeight, height);
   }
+
+  /// One line of the Mac's summary, measured for it is drawn on whole pixels.
+  static double _summaryLine(BuildContext context) {
+    final line = measureFormText(
+      context,
+      ' ',
+      TextStyle(
+        fontSize: FormMetrics.captionSize,
+        height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
+      ),
+    );
+    final height = line.height;
+    line.dispose();
+    return height;
+  }
+
+  /// How far over the summary's first line *Clear* begins, which is in line with
+  /// it and taller; below 0 where the zoom makes the line the taller one.
+  static double _clearLift(BuildContext context) =>
+      ((PickerMetrics.controlHeight - _summaryLine(context)) / 2)
+          .floorToDouble();
 
   static DateTime _dateOnly(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
@@ -745,11 +781,11 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     }
   });
 
-  /// The keys of the grid, without a modifier. ↩ and Space do something only
-  /// while the line shows: after a click the first of them shows it, on the day
-  /// that has the keys, for that can be in a month nobody has pointed at. Then
-  /// Space is a click on the day, and so is ↩ where one day is the answer; of a
-  /// set or a span ↩ is Done.
+  /// The keys of the grid, without a modifier. Space is a click on the day that
+  /// has the keys, and so is ↩ where one day is the answer, but only while the
+  /// line shows: after a click the first of them shows it, for that day can be
+  /// in a month nobody has pointed at. Of a set or a span ↩ is Done, which is no
+  /// day and waits for no line.
   KeyEventResult _onGridKey(FocusNode _, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     if (event is KeyUpEvent ||
@@ -769,6 +805,10 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
         key != LogicalKeyboardKey.space) {
       return KeyEventResult.ignored;
     }
+    if (isEnter && _mode != CalendarDatePickerMode.single) {
+      if (event is KeyDownEvent) _done?.call();
+      return KeyEventResult.handled;
+    }
     final showedLine = _showsLine;
     if (_keysByClick) setState(() => _keysByClick = false);
     if (days != null) {
@@ -776,11 +816,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     } else if (months != null) {
       _turnMonth(months);
     } else if (event is KeyDownEvent && showedLine) {
-      if (isEnter && _mode != CalendarDatePickerMode.single) {
-        _done?.call();
-      } else {
-        _onDaySelected(_focusedDay, _focusedDay);
-      }
+      _onDaySelected(_focusedDay, _focusedDay);
     }
     return KeyEventResult.handled;
   }
@@ -1010,6 +1046,12 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
             identifierOf: (count) => SemanticsIds.datePickerCount(count.name),
             labelOf: (count) => _countLabel(l10n, count),
             onSelected: _selectCount,
+            // The summary keeps its place; Clear begins in the gap over it.
+            gap:
+                PickerMetrics.switchGap -
+                (_isMulti
+                    ? math.max(0, CalendarDatePickerSheet._clearLift(context))
+                    : 0),
           ),
         if (_isMulti || _isRange) ...[
           _macSummary(l10n, theme, sorted),
@@ -1088,8 +1130,9 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     String Function(V value)? identifierOf,
     required String Function(V value) labelOf,
     required ValueChanged<V> onSelected,
+    double gap = PickerMetrics.switchGap,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: PickerMetrics.switchGap),
+    padding: EdgeInsets.only(bottom: gap),
     child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: PickerMetrics.maxTextScale,
       child: SegmentedButton<V>(
@@ -1128,45 +1171,55 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
       );
 
   /// What is picked, in a slot of two lines whatever it says, and Clear beside
-  /// a set.
+  /// the first line of a set's.
   Widget _macSummary(
     AppLocalizations l10n,
     ThemeData theme,
     List<DateTime> sorted,
-  ) => Row(
-    children: [
-      Expanded(
-        child: FormCaptionSlot(
-          candidates: const [
-            FormCaption(text: '\n', maxLines: PickerMetrics.summaryLines),
-          ],
-          child: FormCaption(
-            text: _isMulti
-                ? CalendarDatePickerSheet.summaryLabel(l10n, sorted)
-                : _rangeLabel(l10n),
-            maxLines: PickerMetrics.summaryLines,
-          ),
-        ),
-      ),
-      if (_isMulti)
-        MediaQuery.withClampedTextScaling(
-          maxScaleFactor: PickerMetrics.maxTextScale,
-          child: TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, PickerMetrics.controlHeight),
-              padding: PickerMetrics.clearPadding,
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: _macControlStyle(theme),
+  ) {
+    final lift = _isMulti ? CalendarDatePickerSheet._clearLift(context) : 0.0;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(top: math.max(0, lift)),
+            child: FormCaptionSlot(
+              candidates: const [
+                FormCaption(text: '\n', maxLines: PickerMetrics.summaryLines),
+              ],
+              child: FormCaption(
+                text: _isMulti
+                    ? CalendarDatePickerSheet.summaryLabel(l10n, sorted)
+                    : _rangeLabel(l10n),
+                maxLines: PickerMetrics.summaryLines,
+              ),
             ),
-            onPressed: _selection.isEmpty
-                ? null
-                : () => setState(_selection.clear),
-            child: Text(l10n.datePickerClear),
           ),
         ),
-    ],
-  );
+        if (_isMulti)
+          Padding(
+            padding: EdgeInsets.only(top: math.max(0, -lift)),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: PickerMetrics.maxTextScale,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, PickerMetrics.controlHeight),
+                  padding: PickerMetrics.clearPadding,
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: _macControlStyle(theme),
+                ),
+                onPressed: _selection.isEmpty
+                    ? null
+                    : () => setState(_selection.clear),
+                child: Text(l10n.datePickerClear),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _macMonth(
     AppLocalizations l10n,
@@ -2132,6 +2185,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
     final isToday = isSameDay(day, now);
     final isSelected = _isSelected(day);
     final isWeekend = CalendarWeekend.isWeekend(day);
+    final band = _isRange ? _bandOn(day, accent, isOutside: isOutside) : null;
     final Widget cell = MacLayout.active
         ? PickerCell.day(
             label: '${day.day}',
@@ -2143,6 +2197,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
             textColor: _appearance.highlightWeekends && isWeekend
                 ? CalendarDaysOfWeek.weekendColor(Theme.of(context).colorScheme)
                 : null,
+            band: band,
             hasLine: _showsLine && !isOutside && isSameDay(day, _focusedDay),
             onTap: day == _clamp(day) ? () => _clickDay(day) : null,
           )
@@ -2157,7 +2212,7 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
             accent: accent,
           );
     if (_isRange) {
-      return _rangeBand(day, accent, isOutside: isOutside, cell: cell);
+      return band == null ? cell : _rangeBand(day, band: band, cell: cell);
     }
     if (!isOutside && _flashDay == CalendarDatePickerSheet._dateOnly(day)) {
       return _DayFlash(
@@ -2177,31 +2232,32 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
       MacLayout.active ? PickerMetrics.cellHeight : CalendarDayCell.chipSize;
   static double get _discTop => MacLayout.active ? 0 : CalendarDayCell.chipTop;
 
-  /// How far the band fades on a neighbouring month's days: as their discs do.
+  /// How far the band fades on a neighbouring month's days: as the phone's discs
+  /// do, and the Mac's resting text.
   static double get _outsideAlpha => MacLayout.active
       ? PickerMetrics.outsideTextAlpha
       : CalendarDayCell.outsideAlpha;
 
-  /// The span's band under [cell]: the accent at the avatar's alpha, in two
-  /// halves so it runs from an end's centre outwards and is continuous from
-  /// cell to cell along a row. Square inside a row; capped only on the row's
-  /// outer edges, where the span leaves it — an end's own outer side is the
-  /// chip's circle.
-  Widget _rangeBand(
-    DateTime day,
-    Color accent, {
-    required bool isOutside,
-    required Widget cell,
-  }) {
+  /// The span's band on [day], the accent at the avatar's alpha; null off the
+  /// span, and for one of a single day.
+  Color? _bandOn(DateTime day, Color accent, {required bool isOutside}) {
     final start = _rangeStart;
     final end = _rangeEnd;
-    if (start == null || end == null || end == start) return cell;
+    if (start == null || end == null || end == start) return null;
     final date = CalendarDatePickerSheet._dateOnly(day);
-    if (date.isBefore(start) || date.isAfter(end)) return cell;
-    final column = weekdayColumnOf(date, _appearance.weekStart);
-    final band = accent.withValues(
+    if (date.isBefore(start) || date.isAfter(end)) return null;
+    return accent.withValues(
       alpha: EventAvatar.backgroundAlpha * (isOutside ? _outsideAlpha : 1),
     );
+  }
+
+  /// The span's [band] under [cell], in two halves so it runs from an end's
+  /// centre outwards and is continuous from cell to cell along a row. Square
+  /// inside a row; capped only on the row's outer edges, where the span leaves
+  /// it — an end's own outer side is the chip's circle.
+  Widget _rangeBand(DateTime day, {required Color band, required Widget cell}) {
+    final date = CalendarDatePickerSheet._dateOnly(day);
+    final column = weekdayColumnOf(date, _appearance.weekStart);
     final cap = Radius.circular(_discSize / 2);
     Widget half({required bool painted, required BorderRadius radius}) {
       return Expanded(
@@ -2224,13 +2280,13 @@ class _CalendarDatePickerSheetState extends State<CalendarDatePickerSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               half(
-                painted: date != start,
+                painted: date != _rangeStart,
                 radius: column == 0
                     ? BorderRadius.horizontal(left: cap)
                     : BorderRadius.zero,
               ),
               half(
-                painted: date != end,
+                painted: date != _rangeEnd,
                 radius: column == DateTime.daysPerWeek - 1
                     ? BorderRadius.horizontal(right: cap)
                     : BorderRadius.zero,

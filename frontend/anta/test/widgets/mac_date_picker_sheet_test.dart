@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_calendar/table_calendar.dart' show TableCalendar;
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/picker_metrics.dart';
@@ -15,6 +16,7 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/calendar_appearance.dart';
 import 'package:anta/models/date_range.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
@@ -27,6 +29,7 @@ import 'package:anta/widgets/year_month_tile.dart';
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/window_guidelines.dart';
 
 /// The date window as the Mac has it: a small window beside its row, six weeks
 /// of it for the pointer and the keys. What each way of picking answers is the
@@ -94,9 +97,10 @@ void main() {
     bool byKey = false,
     Alignment at = Alignment.topLeft,
     bool hasClickArea = true,
+    bool dark = false,
   }) async {
     final answer = _Answer<T>();
-    final theme = AppTheme.light();
+    final theme = dark ? AppTheme.dark() : AppTheme.light();
     await tester.pumpWidget(
       MaterialApp(
         theme: theme.copyWith(
@@ -175,19 +179,23 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     Alignment at = Alignment.topLeft,
+    DateTime? day,
+    CalendarAppearance appearance = const CalendarAppearance(),
+    bool dark = false,
   }) => open(
     tester,
     (anchor) => CalendarDatePickerSheet.pickOneOrSeveral(
       anchor,
       anchor: anchor,
-      initialDate: d(2026, 9, 25),
+      initialDate: day ?? d(2026, 9, 25),
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
-      appearance: const CalendarAppearance(),
+      appearance: appearance,
     ),
     locale: locale,
     zoom: zoom,
     at: at,
+    dark: dark,
   );
 
   Future<_Answer<Set<DateTime>>> openMulti(
@@ -214,6 +222,7 @@ void main() {
     WidgetTester tester, {
     DateRange? range,
     bool byKey = false,
+    CalendarAppearance appearance = const CalendarAppearance(),
   }) => open(
     tester,
     (anchor) => CalendarDatePickerSheet.pickRange(
@@ -222,7 +231,7 @@ void main() {
       initialRange: range,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
-      appearance: const CalendarAppearance(),
+      appearance: appearance,
     ),
     byKey: byKey,
   );
@@ -271,7 +280,8 @@ void main() {
       expect(tester.getSize(popover), const Size(320, 414));
       await clickOutside(tester);
       await openMulti(tester);
-      expect(tester.getSize(popover), const Size(320, 468));
+      // With no switch over it, Clear has the 6 it stands over its line.
+      expect(tester.getSize(popover), const Size(320, 474));
     });
 
     testWidgets('are 37 wide beside the week numbers', (tester) async {
@@ -749,6 +759,47 @@ void main() {
       expect(answer.value, {d(2026, 9, 26)});
     });
 
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) {
+      testWidgets('after clicked dates the first ${key.keyLabel} is Done', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        final answer = await openMulti(tester);
+        for (final day in [10, 11, 12]) {
+          await click(tester, gridDay(day));
+        }
+        expect(lineOn(tester), isNull);
+        await press(tester, key);
+        expect(answer.times, 1);
+        expect(answer.value, {
+          for (final day in [10, 11, 12, 25]) d(2026, 9, day),
+        });
+
+        final span = await openRange(
+          tester,
+          range: (start: d(2026, 9, 1), end: d(2026, 9, 2)),
+        );
+        await click(tester, gridDay(10));
+        await click(tester, gridDay(18));
+        await press(tester, key);
+        expect(span.times, 1);
+        expect(span.value, (start: d(2026, 9, 10), end: d(2026, 9, 18)));
+      });
+
+      testWidgets('after a click ${key.keyLabel} does nothing while Done is '
+          'off', (tester) async {
+        useMacLayout(tester);
+        final answer = await openMulti(tester);
+        await click(tester, gridDay(25));
+        await press(tester, key);
+        expect((answer.times, lineOn(tester)), (0, null));
+        expect(cellOf(tester, 25).isSelected, isFalse);
+      });
+    }
+
     testWidgets('leave ↩ and Space to the switch that has them', (
       tester,
     ) async {
@@ -933,11 +984,12 @@ void main() {
   });
 
   testWidgets('a span\'s band on a neighbouring month\'s days fades as their '
-      'discs do', (tester) async {
+      'text does, and its end there does not', (tester) async {
     useMacLayout(tester);
     await openRange(
       tester,
-      range: (start: d(2026, 9, 28), end: d(2026, 10, 2)),
+      range: (start: d(2026, 9, 24), end: d(2026, 10, 4)),
+      appearance: const CalendarAppearance(highlightWeekends: true),
     );
     double bandOn(Finder day) => tester
         .widgetList<DecoratedBox>(
@@ -962,6 +1014,40 @@ void main() {
         PickerMetrics.rangeWash * PickerMetrics.outsideTextAlpha,
         epsilon: 0.001,
       ),
+    );
+
+    Color inkOf(Finder day) => tester
+        .widget<Text>(find.descendant(of: day, matching: find.byType(Text)))
+        .style!
+        .color!;
+    final ground = AppTheme.lightScheme.pageGround;
+    final accent = cellOf(tester, 29).accent;
+    for (final (day, band) in [
+      // Saturdays: in the band, in it beyond the month, and beyond both.
+      (gridDay(26), PickerMetrics.rangeWash),
+      (gridDay(3, isOutside: true), bandOn(gridDay(3, isOutside: true))),
+      (gridDay(10, isOutside: true), 0.0),
+    ]) {
+      final ink = inkOf(day);
+      expect(ink.a, 1, reason: 'the ink is what is painted');
+      expect(
+        MarkerContrast.contrastRatio(
+          ink.computeLuminance(),
+          Color.alphaBlend(
+            accent.withValues(alpha: band),
+            ground,
+          ).computeLuminance(),
+        ),
+        greaterThanOrEqualTo(4.49),
+        reason: '$day',
+      );
+    }
+
+    final end = gridDay(4, isOutside: true);
+    expect(inkOf(end), CalendarDayCell.onAccent(accent));
+    expect(
+      find.descendant(of: end, matching: find.byType(Opacity)),
+      findsNothing,
     );
   });
 
@@ -1067,6 +1153,62 @@ void main() {
       expect(tester.getRect(several), at);
     });
 
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final zoom in const [1.0, 1.3, 2.0]) {
+        testWidgets('the window stays where it opened, in '
+            '${locale.languageCode} at $zoom', (tester) async {
+          useMacLayout(tester);
+          // At the window's end, where it has to be placed for its tallest.
+          await openCounted(
+            tester,
+            locale: locale,
+            zoom: zoom,
+            at: Alignment.bottomLeft,
+          );
+          final top = tester.getRect(popover).top;
+          final at = tester.getRect(several);
+          await click(tester, several);
+          expect(tester.getRect(popover).top, moreOrLessEquals(top));
+          expect(tester.getRect(popover).bottom, moreOrLessEquals(792));
+          expect(tester.getRect(several), rectMoreOrLessEquals(at));
+        });
+      }
+    }
+
+    for (final zoom in const [0.85, 1.0, 2.0]) {
+      testWidgets('Clear stands on the summary\'s first line at $zoom', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        await openCounted(tester, zoom: zoom);
+        await click(tester, several);
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        void expectOnFirstLine() {
+          final summary = tester.getRect(
+            find.descendant(
+              of: find.byType(FormCaptionSlot),
+              matching: find.byWidgetPredicate(
+                (w) => w is RichText && w.text.toPlainText().trim().isNotEmpty,
+              ),
+            ),
+          );
+          expect(
+            tester.getRect(find.text(l10n.datePickerClear)).center.dy,
+            moreOrLessEquals(
+              summary.top + FormMetrics.captionLineHeight * zoom / 2,
+              epsilon: 1,
+            ),
+          );
+        }
+
+        expectOnFirstLine();
+        for (final day in [10, 11, 12, 13, 14, 15]) {
+          await click(tester, gridDay(day));
+        }
+        expectOnFirstLine();
+      });
+    }
+
     testWidgets('several answer by Save alone', (tester) async {
       useMacLayout(tester);
       final answer = await openCounted(tester);
@@ -1095,6 +1237,30 @@ void main() {
       });
     });
   });
+
+  for (final dark in [false, true]) {
+    for (final zoom in const [1.0, 2.0]) {
+      testWidgets('meets the guidelines at $zoom, ${dark ? 'dark' : 'light'}, '
+          'with one date and with several', (tester) async {
+        useMacLayout(tester);
+        // The month of today, in which another day is picked.
+        final now = DateTime.now();
+        await openCounted(
+          tester,
+          day: d(now.year, now.month, now.day == 10 ? 11 : 10),
+          appearance: const CalendarAppearance(
+            highlightWeekends: true,
+            showWeekNumbers: true,
+          ),
+          zoom: zoom,
+          dark: dark,
+        );
+        await expectMeetsGuidelines(tester);
+        await click(tester, several);
+        await expectMeetsGuidelines(tester);
+      });
+    }
+  }
 
   group('left by a click outside', () {
     testWidgets('it keeps the dates as Save would', (tester) async {

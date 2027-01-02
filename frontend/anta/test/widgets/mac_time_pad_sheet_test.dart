@@ -5,17 +5,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/services/settings_service.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/time_pad_sheet.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/window_guidelines.dart';
 
 /// The time pad as the Mac has it: a small window beside its row, with keys for
 /// the pointer and the keyboard for the time. What the pad answers is
@@ -51,10 +54,11 @@ void main() {
     Locale locale = const Locale('en'),
     double zoom = 1,
     bool byKey = false,
+    bool dark = false,
     Alignment at = Alignment.topLeft,
   }) async {
     final answer = _Answer();
-    final theme = AppTheme.light();
+    final theme = dark ? AppTheme.dark() : AppTheme.light();
     await tester.pumpWidget(
       MaterialApp(
         theme: theme.copyWith(
@@ -595,35 +599,63 @@ void main() {
       expect((answer.times, answer.value), (1, 7 * 60 + 40));
     });
 
-    testWidgets('has a line of 2 inside a key, and clear of one that has the '
-        'accent already', (tester) async {
+    testWidgets('has a line of 2 in the text\'s colour, clear of what has it, '
+        'and nothing else has one', (tester) async {
       useMacLayout(tester);
       await open(tester, use24h: false);
       final scheme = AppTheme.lightScheme;
-      final inside = BorderSide(color: scheme.primary, width: 2);
+      final accent = BorderSide(color: scheme.primary, width: 2);
       final clear = BorderSide(
         color: scheme.onSurface,
         width: 2,
         strokeAlign: 3,
       );
 
+      /// The controls of the pad with the line of the keys: never but one.
+      List<String> withKeys() => [
+        for (final id in [
+          SemanticsIds.timePadHour,
+          SemanticsIds.timePadMinute,
+          SemanticsIds.timePadBackspace,
+          for (var digit = 0; digit < 10; digit++)
+            SemanticsIds.timePadDigit(digit),
+          SemanticsIds.timePadOnTheHour,
+          SemanticsIds.timePadHalfPast,
+          SemanticsIds.timePadAm,
+          SemanticsIds.timePadPm,
+        ])
+          if (lineOf(tester, id) == clear) id,
+      ];
+
+      expect(withKeys(), isEmpty);
       expect(lineOf(tester, SemanticsIds.timePadDigit(5)), BorderSide.none);
       await tabTo(tester, SemanticsIds.timePadDigit(5));
-      expect(lineOf(tester, SemanticsIds.timePadDigit(5)), inside);
+      expect(withKeys(), [SemanticsIds.timePadDigit(5)]);
 
       // The hour is what is typed into; the minutes are not.
-      expect(lineOf(tester, SemanticsIds.timePadHour), inside);
+      expect(lineOf(tester, SemanticsIds.timePadHour), accent);
       await tabTo(tester, SemanticsIds.timePadHour);
-      expect(lineOf(tester, SemanticsIds.timePadHour), clear);
+      expect(withKeys(), [SemanticsIds.timePadHour]);
       expect(
         lineOf(tester, SemanticsIds.timePadMinute).color,
         Colors.transparent,
       );
       await tabTo(tester, SemanticsIds.timePadMinute);
-      expect(lineOf(tester, SemanticsIds.timePadMinute), inside);
+      expect(withKeys(), [SemanticsIds.timePadMinute]);
+
+      // The keys on the hour, the digits to the minutes.
+      await tester.sendKeyEvent(LogicalKeyboardKey.semicolon, character: ':');
+      await tester.pumpAndSettle();
+      await tabTo(tester, SemanticsIds.timePadHour);
+      expect(withKeys(), [SemanticsIds.timePadHour]);
+      expect(lineOf(tester, SemanticsIds.timePadMinute), accent);
+      await type(tester, '3');
+      await tabTo(tester, SemanticsIds.timePadBackspace);
+      expect(withKeys(), [SemanticsIds.timePadBackspace]);
+      await press(tester, LogicalKeyboardKey.backspace);
 
       await tabTo(tester, SemanticsIds.timePadPm);
-      expect(lineOf(tester, SemanticsIds.timePadPm), inside);
+      expect(withKeys(), [SemanticsIds.timePadPm]);
       await press(tester, LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       expect(material(tester, SemanticsIds.timePadPm).color, scheme.primary);
@@ -639,11 +671,64 @@ void main() {
       await tester.pumpAndSettle();
       await type(tester, '7');
       await tester.pumpAndSettle();
-      expect(lineOf(tester, SemanticsIds.timePadAm), inside);
+      expect(lineOf(tester, SemanticsIds.timePadAm), accent);
       await tabTo(tester, SemanticsIds.timePadAm);
-      expect(lineOf(tester, SemanticsIds.timePadAm), clear);
+      expect(withKeys(), [SemanticsIds.timePadAm]);
     });
   });
+
+  for (final dark in [false, true]) {
+    testWidgets('the old value and the half it would take are read at 3 : 1, '
+        'on the ground of a key, ${dark ? 'dark' : 'light'}', (tester) async {
+      useMacLayout(tester);
+      await open(tester, use24h: false, dark: dark);
+      final scheme = dark ? AppTheme.darkScheme : AppTheme.lightScheme;
+      double contrast(Color ink, Color ground) => MarkerContrast.contrastRatio(
+        Color.alphaBlend(ink, ground).computeLuminance(),
+        ground.computeLuminance(),
+      );
+      final old = drawn(tester, SemanticsIds.timePadHour, '9').text.style!;
+      expect(old.color!.a, closeTo(0.55, 0.01));
+      expect(
+        contrast(old.color!, scheme.primaryContainer),
+        greaterThanOrEqualTo(3),
+      );
+
+      await type(tester, '7');
+      await tester.pumpAndSettle();
+      final half = tester
+          .widgetList<Text>(find.text('AM'))
+          .map((text) => text.style?.color)
+          .nonNulls
+          .single;
+      expect(half.a, closeTo(0.55, 0.01));
+      expect(contrast(half, scheme.pageGround), greaterThanOrEqualTo(3));
+      for (final id in [SemanticsIds.timePadDigit(5), SemanticsIds.timePadPm]) {
+        expect(material(tester, id).color, scheme.surfaceContainerHighest);
+      }
+    });
+  }
+
+  for (final dark in [false, true]) {
+    for (final zoom in const [1.0, 2.0]) {
+      testWidgets('meets the guidelines at $zoom, ${dark ? 'dark' : 'light'}', (
+        tester,
+      ) async {
+        useMacLayout(tester);
+        await open(
+          tester,
+          use24h: false,
+          dark: dark,
+          zoom: zoom,
+          caption: TimePadCaptions.endsAfter(
+            lookupAppLocalizations(const Locale('en')),
+            90,
+          ),
+        );
+        await expectMeetsGuidelines(tester);
+      });
+    }
+  }
 
   testWidgets('a key under the pointer has the tint and no shadow', (
     tester,
