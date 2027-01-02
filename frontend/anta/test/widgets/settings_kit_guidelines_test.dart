@@ -75,6 +75,7 @@ import '../goldens/support/golden_matrix.dart';
 import '../services/pairing_support.dart';
 import '../services/permission_support.dart';
 import '../support/fake_share_service.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The settings kit against Android's tap-target, labelled-tap and text
 /// contrast guidelines (`docs/settings-rework-roadmap.md` §4.4), on the
@@ -1014,6 +1015,7 @@ void main() {
       WidgetTester tester, {
       double textScale = 1.0,
       String? identifier,
+      Widget Function(Widget field)? around,
     }) async {
       final changes = <String>[];
       final controller = TextEditingController();
@@ -1034,18 +1036,20 @@ void main() {
           ),
           home: Scaffold(
             body: Center(
-              child: identifier == null
-                  ? SettingsSearchField(
-                      controller: controller,
-                      hint: 'Search settings',
-                      onChanged: changes.add,
-                    )
-                  : SettingsSearchField(
-                      controller: controller,
-                      hint: 'Search settings',
-                      onChanged: changes.add,
-                      identifier: identifier,
-                    ),
+              child: (around ?? (field) => field)(
+                identifier == null
+                    ? SettingsSearchField(
+                        controller: controller,
+                        hint: 'Search settings',
+                        onChanged: changes.add,
+                      )
+                    : SettingsSearchField(
+                        controller: controller,
+                        hint: 'Search settings',
+                        onChanged: changes.add,
+                        identifier: identifier,
+                      ),
+              ),
             ),
           ),
         ),
@@ -1075,6 +1079,27 @@ void main() {
         moreOrLessEquals(field.height),
       );
     });
+
+    for (final textScale in const [1.0, 2.0]) {
+      testWidgets('in a pane on the Mac a host reserves what it lays out at, '
+          'at $textScale', (tester) async {
+        final query = ValueNotifier(SettingsQuery.empty);
+        final rows = PaneRows();
+        addTearDown(query.dispose);
+        addTearDown(rows.dispose);
+        await pumpField(
+          tester,
+          textScale: textScale,
+          around: (field) => PaneSearch(query: query, rows: rows, child: field),
+        );
+        final field = find.byType(SettingsSearchField);
+        expect(find.byType(PaneSearchField), findsOneWidget);
+        expect(
+          SettingsSearchField.heightFor(tester.element(field)),
+          tester.getSize(field).height,
+        );
+      }, variant: const MacLayoutVariant());
+    }
 
     testWidgets('the hint and the glyph are onSurfaceVariant', (tester) async {
       await pumpField(tester);

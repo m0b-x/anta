@@ -1,18 +1,91 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
+import '../services/shell_controller.dart';
+import '../utils/settings_search.dart';
 import 'automation_id.dart';
 import 'form_rows.dart';
+import 'settings_section_list.dart';
+
+/// The words in the search field beside a pane of the Mac's panel. That field
+/// is the only one there (G4 of `docs/macos-settings.md`): a page asks
+/// [isAround] before it draws its own, and shows its rows by [queryFor].
+class PaneSearch extends InheritedNotifier<ValueListenable<SettingsQuery>> {
+  const PaneSearch({
+    super.key,
+    required ValueListenable<SettingsQuery> query,
+    required this.rows,
+    required super.child,
+  }) : super(notifier: query);
+
+  /// Where [queryFor] leaves what the page lists.
+  final PaneRows rows;
+
+  /// Whether the field beside the pane searches [context]'s page too. Never on
+  /// the phone.
+  static bool isAround(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PaneSearch>() != null;
+
+  /// What a page lists [sections] by: [own], the words in a field of its own,
+  /// and where there are none those beside its pane. Words that no row of it
+  /// has list all of them, for the column may have found the page by a word
+  /// its rows have not (G19).
+  static SettingsQuery queryFor(
+    BuildContext context,
+    List<SettingsSectionData> sections, {
+    SettingsQuery own = SettingsQuery.empty,
+  }) {
+    final search = context.dependOnInheritedWidgetOfExactType<PaneSearch>();
+    if (search == null) return own;
+    final beside = search.notifier!.value;
+    search.rows._keep(context, sections, beside);
+    if (beside.isEmpty || own.isNotEmpty) return own;
+    return SettingsSectionList.hasMatch(sections, beside)
+        ? beside
+        : SettingsQuery.empty;
+  }
+}
+
+/// What the pages of the pane list, each by [PaneSearch.queryFor]: the column
+/// keeps the row of a page that shows a match (G47), and no one but the page
+/// knows its rows. Tells once they answer the words in the field differently.
+class PaneRows extends ChangeNotifier {
+  final Expando<List<SettingsSectionData>> _rows = Expando();
+
+  bool hasMatch(ColumnEntry page, SettingsQuery query) =>
+      SettingsSectionList.hasMatch(_rows[page] ?? const [], query);
+
+  void _keep(
+    BuildContext context,
+    List<SettingsSectionData> sections,
+    SettingsQuery query,
+  ) {
+    final page = ShellSeat.of(context)?.seat.entry;
+    if (page == null) return;
+    final had = hasMatch(page, query);
+    _rows[page] = sections;
+    if (query.isEmpty || had == hasMatch(page, query)) return;
+    // The column is built before the page is.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) notifyListeners();
+    });
+  }
+}
 
 /// The search field used to filter long lists on settings pages: a 48 dp
 /// target that grows with the text, its clear button a labelled 48 dp
 /// button with an id of its own. Callers own the [controller] and decide
 /// when the field is worth showing at all — see
 /// `AppConstants.listSearchThreshold`.
+///
+/// In a pane of the Mac's panel it is a [PaneSearchField].
 class SettingsSearchField extends StatefulWidget {
   final TextEditingController controller;
   final String hint;
@@ -32,8 +105,10 @@ class SettingsSearchField extends StatefulWidget {
 
   /// The height the field lays out at under [context]'s text scale, for a
   /// host that pins it in a fixed-extent header (Markdown shortcuts): its
-  /// text line plus the air that makes 48 dp at 1.0, never under 48.
+  /// text line plus the air that makes 48 dp at 1.0, never under 48; in a
+  /// pane the one height of a [PaneSearchField].
   static double heightFor(BuildContext context) {
+    if (PaneSearch.isAround(context)) return ShellMetrics.searchFieldHeight;
     final line =
         MediaQuery.textScalerOf(context).scale(FormMetrics.labelSize) *
         FormMetrics.labelLineHeight /
@@ -65,6 +140,15 @@ class _SettingsSearchFieldState extends State<SettingsSearchField> {
 
   @override
   Widget build(BuildContext context) {
+    if (PaneSearch.isAround(context)) {
+      return PaneSearchField(
+        controller: widget.controller,
+        focusNode: _focusNode,
+        hint: widget.hint,
+        identifier: widget.identifier,
+        onChanged: widget.onChanged,
+      );
+    }
     final colors = Theme.of(context).colorScheme;
     final hasText = widget.controller.text.isNotEmpty;
     final textStyle = TextStyle(
@@ -165,4 +249,220 @@ class _SettingsSearchFieldState extends State<SettingsSearchField> {
       ),
     );
   }
+}
+
+/// The search field of the Mac's panel, over its column and over a list of a
+/// page in its pane: the look of the window's own (`ShellSearchField`), whose
+/// text stops growing with the zoom where the bars' does.
+class PaneSearchField extends StatelessWidget {
+  const PaneSearchField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.hint,
+    required this.identifier,
+    required this.onChanged,
+    this.onEnter,
+    this.onLeave,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hint;
+  final String identifier;
+  final ValueChanged<String> onChanged;
+
+  /// Goes to what was found, by Return or ↓; null where the keys stay.
+  final VoidCallback? onEnter;
+
+  /// Takes the keys from the empty field, by Escape; null where the page
+  /// around it does.
+  final VoidCallback? onLeave;
+
+  /// Escape clears the words first and then leaves the field: it is the
+  /// panel's from outside one alone (G46). It is the press that counts: no
+  /// repeat of a key held down comes here. And whatever is pressed while an
+  /// input method composes is that method's, and neither a shortcut's nor the
+  /// panel's.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final TextEditingValue(:text, :composing) = controller.value;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    // With one of these, ↓ and Return are the caret's.
+    final isAlone =
+        !keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape when text.isNotEmpty:
+        _clear();
+      case LogicalKeyboardKey.escape:
+        (onLeave ?? focusNode.unfocus)();
+      case LogicalKeyboardKey.arrowDown ||
+              LogicalKeyboardKey.enter ||
+              LogicalKeyboardKey.numpadEnter
+          when isAlone && onEnter != null:
+        onEnter!();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _clear() {
+    controller.clear();
+    onChanged('');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    const corners = BorderRadius.all(
+      Radius.circular(ShellMetrics.searchFieldRadius),
+    );
+    final style = theme.textTheme.bodyLarge!.copyWith(
+      fontSize: ShellMetrics.searchFieldTextSize,
+      letterSpacing: 0,
+      color: colors.onSurface,
+    );
+    final caret = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: ShellMetrics.toolbarMaxTextScale)
+        .scale(ShellMetrics.searchFieldCaretHeight);
+    final field = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: _onKey,
+      // What an input method makes of its Escape comes back as the text
+      // system's own "cancel", which is no key and would close the panel.
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => null),
+        },
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textInputAction: TextInputAction.search,
+          style: style,
+          cursorHeight: caret,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
+          decoration: InputDecoration.collapsed(
+            hintText: null,
+            hint: ExcludeSemantics(
+              child: Text(
+                hint,
+                style: style.copyWith(color: colors.onSurfaceVariant),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          onChanged: onChanged,
+          onEditingComplete: () {},
+          onTapOutside: (_) {},
+        ),
+      ),
+    );
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: ShellMetrics.toolbarMaxTextScale,
+      child: TextFieldTapRegion(
+        child: MouseRegion(
+          cursor: SystemMouseCursors.text,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: focusNode.requestFocus,
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([controller, focusNode]),
+                builder: (context, field) => Container(
+                  height: ShellMetrics.searchFieldHeight,
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: corners,
+                  ),
+                  foregroundDecoration: focusNode.hasFocus
+                      ? BoxDecoration(
+                          borderRadius: corners,
+                          border: Border.all(
+                            color: colors.primary,
+                            width: ShellMetrics.focusRingWidth,
+                          ),
+                        )
+                      : const BoxDecoration(),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: ShellMetrics.searchFieldInset),
+                      Icon(
+                        Icons.search_rounded,
+                        size: ShellMetrics.searchFieldGlyph,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: ShellMetrics.searchFieldGlyphGap),
+                      Expanded(
+                        child: MergeSemantics(
+                          // As high as what takes the click.
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Semantics(
+                              identifier: identifier,
+                              label: hint,
+                              child: field,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (controller.text.isEmpty)
+                        const SizedBox(width: ShellMetrics.searchFieldInset)
+                      else
+                        _PaneClearButton(onPressed: _clear),
+                    ],
+                  ),
+                ),
+                child: field,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// No stop of Tab, which goes from the field to what it found; the keyboard
+/// clears by Escape.
+class _PaneClearButton extends StatelessWidget {
+  const _PaneClearButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+    child: AutomationId(
+      identifier: SemanticsIds.settingsSearchClear,
+      child: IconButton(
+        icon: const Icon(Icons.cancel_rounded),
+        iconSize: ShellMetrics.searchFieldGlyph,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(
+          width: ShellMetrics.searchFieldHeight,
+          height: ShellMetrics.searchFieldHeight,
+        ),
+        // Round like the field's end, which its hover would stick out of.
+        style: IconButton.styleFrom(shape: const CircleBorder()),
+        tooltip: AppLocalizations.of(context)!.clearSearch,
+        onPressed: onPressed,
+      ),
+    ),
+  );
 }

@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anta/constants/app_constants.dart';
@@ -11,6 +12,7 @@ import 'package:anta/constants/calendar_palette.dart';
 import 'package:anta/constants/form_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/settings_keys.dart';
+import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/services/calendar_palette_service.dart';
@@ -19,6 +21,7 @@ import 'package:anta/widgets/color_swatch_picker.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/color_picker_robot.dart';
 import 'support/swatch_robot.dart';
 
@@ -447,6 +450,52 @@ void main() {
     // field had already let go of it before the route was pushed.
     expect(node.hasFocus, isFalse);
     expect(FocusManager.instance.primaryFocus, isNot(same(node)));
+  });
+
+  group('with the keys on a dot', () {
+    /// The box that the dot's focus line is drawn in, and nothing where there
+    /// is no such box.
+    Iterable<DecoratedBox> lineBoxes(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(ColorSwatchDot).first,
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .where((box) => box.position == DecorationPosition.foreground);
+
+    testWidgets('the phone draws it as ever: no line and no box for one', (
+      tester,
+    ) async {
+      await pumpPicker(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(lineBoxes(tester), isEmpty);
+      expect(
+        FocusManager.instance.primaryFocus!.parent!.debugLabel,
+        isNot('FocusRing'),
+      );
+    });
+
+    testWidgets('the Mac draws the round line within its footprint', (
+      tester,
+    ) async {
+      await pumpPicker(tester);
+      final before = tester.getRect(find.byType(ColorSwatchDot).first);
+      expect(
+        (lineBoxes(tester).single.decoration as BoxDecoration).border,
+        isNull,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final line = lineBoxes(tester).single.decoration as BoxDecoration;
+      expect(line.border!.top.width, ShellMetrics.focusRingWidth);
+      expect(
+        line.borderRadius,
+        BorderRadius.circular(ColorSwatchDot.tapTarget / 2),
+      );
+      expect(tester.getRect(find.byType(ColorSwatchDot).first), before);
+    }, variant: const MacLayoutVariant());
   });
 
   testWidgets('a refusal is drawn over the sheet the strip is in', (

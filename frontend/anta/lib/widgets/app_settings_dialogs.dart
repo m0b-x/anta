@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/app_settings/app_settings_bloc.dart';
 import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
+import '../models/settings_catalogue.dart';
 import 'app_dialogs.dart';
 
 /// The name the language picker gives [localeCode] (`null` for the
@@ -16,6 +17,13 @@ String languageName(AppLocalizations l10n, String? localeCode) =>
       'ro' => l10n.romanian,
       _ => l10n.systemDefault,
     };
+
+/// The name the theme picker gives [mode].
+String themeName(AppLocalizations l10n, ThemeMode mode) => switch (mode) {
+  ThemeMode.system => l10n.systemTheme,
+  ThemeMode.light => l10n.lightTheme,
+  ThemeMode.dark => l10n.darkTheme,
+};
 
 /// The app language picker the settings hub opens. Completes once the
 /// dialog is answered or dismissed; the change itself lands through
@@ -30,10 +38,12 @@ Future<void> showLanguageDialog(BuildContext context) async {
     context,
     title: l10n.selectLanguage,
     options: [
-      (value: systemDefault, label: languageName(l10n, null), subtitle: null),
-      (value: 'en', label: languageName(l10n, 'en'), subtitle: 'English'),
-      (value: 'de', label: languageName(l10n, 'de'), subtitle: 'Deutsch'),
-      (value: 'ro', label: languageName(l10n, 'ro'), subtitle: 'Română'),
+      for (final (:code, :ownName) in appLanguages)
+        (
+          value: code ?? systemDefault,
+          label: languageName(l10n, code),
+          subtitle: ownName,
+        ),
     ],
     currentValue: currentLocale ?? systemDefault,
     cancelText: l10n.close,
@@ -56,17 +66,17 @@ Future<void> showThemeDialog(BuildContext context) async {
     options: [
       (
         value: ThemeMode.system,
-        label: l10n.systemTheme,
+        label: themeName(l10n, ThemeMode.system),
         icon: Icons.settings_brightness_rounded,
       ),
       (
         value: ThemeMode.light,
-        label: l10n.lightTheme,
+        label: themeName(l10n, ThemeMode.light),
         icon: Icons.light_mode_rounded,
       ),
       (
         value: ThemeMode.dark,
-        label: l10n.darkTheme,
+        label: themeName(l10n, ThemeMode.dark),
         icon: Icons.dark_mode_rounded,
       ),
     ],

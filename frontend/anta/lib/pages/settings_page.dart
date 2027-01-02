@@ -4,6 +4,7 @@ import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/label_style.dart';
 import '../models/restore_location_mode.dart';
@@ -24,6 +25,10 @@ import '../widgets/unified_app_bars.dart';
 /// on. The cross-cutting ones — startup, auto-save, feedback — keep their own
 /// sections, and everything the live editor superseded sits last, under the
 /// deprecated section's master switch.
+///
+/// The Mac leaves out the rows of what it has not: a motor, a drawer to swipe
+/// open and a keyboard on the screen. *Reset* writes their keys all the same,
+/// for the database may go to a phone.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -176,6 +181,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final sections = _isLoading
+        ? const <SettingsSectionData>[]
+        : _buildSections(l10n);
 
     return Scaffold(
       backgroundColor: colorScheme.pageGround,
@@ -191,19 +199,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
-                  Padding(
-                    padding: FormMetrics.settingsSearchPadding,
-                    child: SettingsSearchField(
-                      controller: _searchController,
-                      hint: l10n.searchSettings,
-                      onChanged: (value) =>
-                          setState(() => _query = SettingsQuery.parse(value)),
+                  if (!PaneSearch.isAround(context))
+                    Padding(
+                      padding: FormMetrics.settingsSearchPadding,
+                      child: SettingsSearchField(
+                        controller: _searchController,
+                        hint: l10n.searchSettings,
+                        onChanged: (value) =>
+                            setState(() => _query = SettingsQuery.parse(value)),
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: SettingsSectionList(
-                      query: _query,
-                      sections: _buildSections(l10n),
+                      query: PaneSearch.queryFor(
+                        context,
+                        sections,
+                        own: _query,
+                      ),
+                      sections: sections,
                       collapsedSections: _collapsedSections,
                       onToggleSection: _toggleSection,
                       listIdentifier: SemanticsIds.appSettingsList,
@@ -339,22 +352,23 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
         ),
-        SettingsEntry(
-          title: l10n.folderSwipeGesture,
-          description: l10n.folderSwipeGestureDesc,
-          keywords: _keywords(l10n.swipeKeywords),
-          identifier: SemanticsIds.appSettingsFolderSwipe,
-          builder: (context, title, description) => _switchRow(
-            title: title,
-            description: description,
-            value: _folderSwipeEnabled,
-            onChanged: (value) async {
-              _onHapticFeedback();
-              setState(() => _folderSwipeEnabled = value);
-              await _settings?.setFolderSwipeEnabled(value);
-            },
+        if (!MacLayout.active)
+          SettingsEntry(
+            title: l10n.folderSwipeGesture,
+            description: l10n.folderSwipeGestureDesc,
+            keywords: _keywords(l10n.swipeKeywords),
+            identifier: SemanticsIds.appSettingsFolderSwipe,
+            builder: (context, title, description) => _switchRow(
+              title: title,
+              description: description,
+              value: _folderSwipeEnabled,
+              onChanged: (value) async {
+                _onHapticFeedback();
+                setState(() => _folderSwipeEnabled = value);
+                await _settings?.setFolderSwipeEnabled(value);
+              },
+            ),
           ),
-        ),
       ],
     );
   }
@@ -445,41 +459,43 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
         ),
-        SettingsEntry(
-          title: l10n.scrollCursorOnKeyboard,
-          description: l10n.scrollCursorOnKeyboardDesc,
-          keywords: [
-            ..._keywords(l10n.keyboardKeywords),
-            ..._keywords(l10n.cursorKeywords),
-          ],
-          identifier: SemanticsIds.appSettingsScrollCursor,
-          builder: (context, title, description) => _switchRow(
-            title: title,
-            description: description,
-            value: _scrollCursorOnKeyboard,
-            onChanged: (value) async {
-              _onHapticFeedback();
-              setState(() => _scrollCursorOnKeyboard = value);
-              await _settings?.setScrollCursorOnKeyboard(value);
-            },
+        if (!MacLayout.active)
+          SettingsEntry(
+            title: l10n.scrollCursorOnKeyboard,
+            description: l10n.scrollCursorOnKeyboardDesc,
+            keywords: [
+              ..._keywords(l10n.keyboardKeywords),
+              ..._keywords(l10n.cursorKeywords),
+            ],
+            identifier: SemanticsIds.appSettingsScrollCursor,
+            builder: (context, title, description) => _switchRow(
+              title: title,
+              description: description,
+              value: _scrollCursorOnKeyboard,
+              onChanged: (value) async {
+                _onHapticFeedback();
+                setState(() => _scrollCursorOnKeyboard = value);
+                await _settings?.setScrollCursorOnKeyboard(value);
+              },
+            ),
           ),
-        ),
-        SettingsEntry(
-          title: l10n.noteSwipeGesture,
-          description: l10n.noteSwipeGestureDesc,
-          keywords: _keywords(l10n.swipeKeywords),
-          identifier: SemanticsIds.appSettingsNoteSwipe,
-          builder: (context, title, description) => _switchRow(
-            title: title,
-            description: description,
-            value: _noteSwipeEnabled,
-            onChanged: (value) async {
-              _onHapticFeedback();
-              setState(() => _noteSwipeEnabled = value);
-              await _settings?.setNoteSwipeEnabled(value);
-            },
+        if (!MacLayout.active)
+          SettingsEntry(
+            title: l10n.noteSwipeGesture,
+            description: l10n.noteSwipeGestureDesc,
+            keywords: _keywords(l10n.swipeKeywords),
+            identifier: SemanticsIds.appSettingsNoteSwipe,
+            builder: (context, title, description) => _switchRow(
+              title: title,
+              description: description,
+              value: _noteSwipeEnabled,
+              onChanged: (value) async {
+                _onHapticFeedback();
+                setState(() => _noteSwipeEnabled = value);
+                await _settings?.setNoteSwipeEnabled(value);
+              },
+            ),
           ),
-        ),
       ],
     );
   }
@@ -557,22 +573,23 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: Icons.vibration_rounded,
       title: l10n.feedbackSection,
       entries: [
-        SettingsEntry(
-          title: l10n.hapticFeedback,
-          description: l10n.hapticFeedbackDesc,
-          keywords: _keywords(l10n.hapticFeedbackKeywords),
-          identifier: SemanticsIds.appSettingsHaptics,
-          builder: (context, title, description) => _switchRow(
-            title: title,
-            description: description,
-            value: _hapticFeedback,
-            onChanged: (value) async {
-              if (value) HapticFeedback.lightImpact();
-              setState(() => _hapticFeedback = value);
-              await _settings?.setHapticFeedback(value);
-            },
+        if (!MacLayout.active)
+          SettingsEntry(
+            title: l10n.hapticFeedback,
+            description: l10n.hapticFeedbackDesc,
+            keywords: _keywords(l10n.hapticFeedbackKeywords),
+            identifier: SemanticsIds.appSettingsHaptics,
+            builder: (context, title, description) => _switchRow(
+              title: title,
+              description: description,
+              value: _hapticFeedback,
+              onChanged: (value) async {
+                if (value) HapticFeedback.lightImpact();
+                setState(() => _hapticFeedback = value);
+                await _settings?.setHapticFeedback(value);
+              },
+            ),
           ),
-        ),
         SettingsEntry(
           title: l10n.confirmDelete,
           description: l10n.confirmDeleteDesc,
@@ -630,25 +647,26 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
         ),
-        SettingsEntry(
-          title: l10n.previewWhenKeyboardHidden,
-          description: l10n.previewWhenKeyboardHiddenDesc,
-          keywords: _keywords(l10n.keyboardKeywords),
-          identifier: SemanticsIds.appSettingsPreviewWhenHidden,
-          titleStyle: disabledStyle,
-          descriptionStyle: disabledStyle,
-          builder: (context, title, description) => _switchRow(
-            title: title,
-            description: description,
-            value: _previewWhenKeyboardHidden,
-            enabled: enabled,
-            onChanged: (value) async {
-              _onHapticFeedback();
-              setState(() => _previewWhenKeyboardHidden = value);
-              await _settings?.setPreviewWhenKeyboardHidden(value);
-            },
+        if (!MacLayout.active)
+          SettingsEntry(
+            title: l10n.previewWhenKeyboardHidden,
+            description: l10n.previewWhenKeyboardHiddenDesc,
+            keywords: _keywords(l10n.keyboardKeywords),
+            identifier: SemanticsIds.appSettingsPreviewWhenHidden,
+            titleStyle: disabledStyle,
+            descriptionStyle: disabledStyle,
+            builder: (context, title, description) => _switchRow(
+              title: title,
+              description: description,
+              value: _previewWhenKeyboardHidden,
+              enabled: enabled,
+              onChanged: (value) async {
+                _onHapticFeedback();
+                setState(() => _previewWhenKeyboardHidden = value);
+                await _settings?.setPreviewWhenKeyboardHidden(value);
+              },
+            ),
           ),
-        ),
         SettingsEntry(
           title: l10n.showPreviewScrollbar,
           description: l10n.showPreviewScrollbarDesc,

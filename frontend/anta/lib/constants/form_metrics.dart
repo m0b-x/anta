@@ -225,29 +225,61 @@ abstract final class FormMetrics {
 
   /// A settings choice's label: on the Mac the toolbar's segmented switch's,
   /// on the phone Material's.
+  ///
+  /// Nothing on the phone reads this: its choice takes the theme's label.
   static double get settingsChoiceLabelSize => MacLayout.active ? 12 : 14;
 
   /// Either side of a choice's label. The phone's narrows as the text grows,
   /// as Material has it; the Mac's stays.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, and the
+  /// kit measures by a copy of that.
   static double get settingsChoicePadding => MacLayout.active ? 10 : 12;
 
-  /// A glyph beside a choice's label, and the gap after it.
+  /// The least air above and below a choice's label. One line at 1.0 has as
+  /// much in the 28 by itself; a label of two, or a larger one, would stand
+  /// from outline to outline.
+  ///
+  /// Nothing on the phone reads this: Material's choice has none.
+  static double get settingsChoiceVerticalPadding => MacLayout.active ? 5 : 0;
+
+  /// A glyph beside a choice's label.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, and the
+  /// kit measures by a copy of that.
   static double get settingsChoiceGlyphSize => MacLayout.active ? 14 : 18;
+
+  /// The gap after a choice's glyph.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, which
+  /// narrows as the text grows.
   static double get settingsChoiceGlyphGap => MacLayout.active ? 6 : 8;
 
   /// What makes a choice 28 high on the Mac: the widget ignores a minimum size
   /// and takes its height from the stock 40 by its density.
+  ///
+  /// Nothing on the phone reads this: its choice takes the theme's density.
   static VisualDensity get settingsChoiceDensity => MacLayout.active
       ? const VisualDensity(vertical: -3)
       : VisualDensity.standard;
 
   /// A settings slider: as wide as its row on the phone, and on the Mac a
-  /// control at the row's end, as high as the overlay round its thumb.
+  /// control at the row's end.
+  ///
+  /// Nothing on the phone reads this: its slider fills the row by itself.
   static double get settingsSliderWidth =>
       MacLayout.active ? 200 : double.infinity;
   static const double settingsSliderTrackHeight = 4;
+
+  /// Nothing on the phone reads this: its slider takes Material's thumb.
   static double get settingsSliderThumbRadius => MacLayout.active ? 8 : 10;
+
+  /// Nothing on the phone reads this: its slider takes Material's overlay.
   static double get settingsSliderOverlayRadius => MacLayout.active ? 14 : 24;
+
+  /// As high as the overlay round the thumb.
+  ///
+  /// Nothing on the phone reads this: its slider is as high by itself.
   static double get settingsSliderHeight => 2 * settingsSliderOverlayRadius;
 
   /// A settings row's full-width button (the Test alarm): air above and
@@ -341,6 +373,8 @@ abstract final class FormMetrics {
 
   /// Material's own air at either side of a switch's track, as the row draws
   /// it: a row that puts the track at an inset takes this off it.
+  ///
+  /// Nothing on the phone reads this: its rows align the switch's box.
   static double get switchTrackMargin => 4 * switchScale;
 
   /// The drag handle's target at a reorderable row's start — the trailing

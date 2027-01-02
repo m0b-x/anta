@@ -1,21 +1,36 @@
-# A page pushed from a section covers the sidebar, and back returns to the
-# section: by the page's own arrow, by `key back`, and by a real click on the
-# arrow, which the window's own three buttons must not lie over.
+# A settings page opens in the panel over the section, by whichever road, and
+# leaving the panel leaves the section as it was. A page that the Mac has no
+# column for covers the sidebar, and back returns to the section: by the page's
+# own arrow, by `key back`, and by a real click on the arrow, which the window's
+# own three buttons must not lie over.
+# - Under the panel the section is in sight and not in the dump: the barrier
+#   keeps it out of the semantics, so it is looked for once the panel is gone.
 # - The agent's tap starts past the window and cannot tell; `window click`
 #   goes through AppKit. A close button hit in the arrow's place hides the
 #   window, and the next `window click` refuses a hidden one. The settle lets
 #   the page slide to where the arrow rests.
 tap id:sidebar-alerts --wait id:settings-bar-alerts
-tap id:alerts-settings-open --wait id:settings-bar-alert-settings
-wait id:sidebar-list --gone
-tap id:nav-back --wait-gone id:settings-bar-alert-settings
+tap id:alerts-settings-open --wait id:settings-panel
+expect id:settings-bar-alert-settings id:settings-hub-row-alertSettings --absent id:nav-back --absent id:settings-pane-back
+key back --wait-gone id:settings-panel
 expect id:settings-bar-alerts id:sidebar-list id:shell-content
 tap id:sidebar-all-notes --wait id:all-notes-more
-tap id:sidebar-sync --wait id:nav-back
-wait id:sidebar-list --gone
-key back --wait-gone id:nav-back
+tap id:sidebar-sync --wait id:settings-panel
+expect id:settings-bar-sharing --absent id:nav-back
+shot 03_settings_panel
+window key escape --wait-gone id:settings-panel
 expect id:all-notes-more id:sidebar-list id:shell-list
-tap id:sidebar-sync --wait id:nav-back --settle 1000
+
+menu Help --choose "How to use ANTA"
+wait id:nav-back
+wait id:sidebar-list --gone
+tap id:nav-back --wait-gone id:nav-back
+expect id:all-notes-more id:sidebar-list id:shell-list
+menu Help --choose "How to use ANTA"
+wait id:nav-back
+key back --wait-gone id:nav-back
+menu Help --choose "How to use ANTA"
+wait id:nav-back --settle 1000
 shot 03_over_window
 window click id:nav-back --wait id:sidebar-list
 window click id:sidebar-alerts --wait id:settings-bar-alerts

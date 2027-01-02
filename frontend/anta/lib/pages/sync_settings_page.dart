@@ -12,6 +12,7 @@ import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/sync_limits.dart';
 import '../core/di/injection.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../services/app_exit_flush.dart';
@@ -1016,6 +1017,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
     final canDelete =
         _signedIn(state) && status.canDeleteCloudCopy && !stepping;
     final automatic = status.cadence == SyncCadence.automatic;
+    final automaticOff = MacLayout.words(
+      phone: l10n.syncAutomaticOffDesc,
+      mac: l10n.syncAutomaticOffDescMac,
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return SettingsSectionData(
@@ -1039,9 +1044,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
         // neighbours', which `SwitchListTile` has no parameter for.
         SettingsEntry(
           title: l10n.syncAutomatic,
-          description: automatic
-              ? l10n.syncAutomaticOnDesc
-              : l10n.syncAutomaticOffDesc,
+          description: automatic ? l10n.syncAutomaticOnDesc : automaticOff,
           keywords: keywords,
           identifier: SemanticsIds.sharingSyncAutomatic,
           builder: (context, title, description) {
@@ -1059,10 +1062,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
                 ),
                 title: title,
                 subtitle: SyncFixedLinesSlot(
-                  templates: [
-                    l10n.syncAutomaticOnDesc,
-                    l10n.syncAutomaticOffDesc,
-                  ],
+                  templates: [l10n.syncAutomaticOnDesc, automaticOff],
                   child: description!,
                 ),
                 value: automatic,
@@ -1590,7 +1590,12 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
         if (share != null && share.overview.sharesAnything)
           ShareCopy.sentence(l10n.syncStopSharingLine(name)),
         if (share != null && share.overview.holdsPartnerRows)
-          ShareCopy.sentence(l10n.syncStopReceivedLine(name)),
+          ShareCopy.sentence(
+            MacLayout.words(
+              phone: l10n.syncStopReceivedLine(name),
+              mac: l10n.syncStopReceivedLineMac(name),
+            ),
+          ),
         if (armed) ShareCopy.sentence(l10n.shareAlertsTurnOffLine(name)),
       ].join(' ');
       final confirmed = await AppDialogs.confirm(
