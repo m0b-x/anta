@@ -20,11 +20,12 @@ void settleFormFocus(BuildContext control) => MacLayout.active
 VoidCallback? _tapOf(
   BuildContext context,
   VoidCallback? onTap,
-  FormRowOpener? onOpen,
-) => onOpen == null
+  FormRowOpener? onOpen, {
+  required bool dropsFocus,
+}) => onOpen == null
     ? onTap
     : () {
-        settleFormFocus(context);
+        if (dropsFocus || MacLayout.active) settleFormFocus(context);
         onOpen(context);
       };
 

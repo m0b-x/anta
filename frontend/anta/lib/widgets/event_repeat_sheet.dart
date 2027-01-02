@@ -441,6 +441,7 @@ class _DependentGroup extends StatelessWidget {
             label: l10n.recurrenceEnds,
             value: endDate == null ? l10n.never : dateFormat.format(endDate),
             onOpen: onPickEndDate,
+            dropsFocus: false,
             dividerIndent: FormMetrics.dividerIndentPlain,
             trailingButton: endDate == null
                 ? null

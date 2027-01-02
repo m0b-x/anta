@@ -256,6 +256,24 @@ void main() {
     });
   });
 
+  for (final (name, button, window) in [
+    ('filter', SemanticsIds.calendarFilterOpen, CalendarFilterSheet),
+    ('saved filters', SemanticsIds.calendarSavedFiltersOpen, FilterPresetSheet),
+  ]) {
+    testWidgets("on the phone the $name opened from the bar has the bar's "
+        'colour on its ✕', (tester) async {
+      await calendar.pumpPhone(tester);
+      await calendar.click(tester, byId(button));
+      final close = tester.element(
+        find.descendant(
+          of: find.byType(window),
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+      );
+      expect(IconTheme.of(close).color, Theme.of(close).colorScheme.onSurface);
+    });
+  }
+
   testWidgets("the form's rows have their windows beside its panel, and both "
       'steps of a look go into it', (tester) async {
     await calendar.pump(tester);

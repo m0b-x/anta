@@ -994,6 +994,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                           valueTemplates: [l10n.calendarFilterSavedNone],
                           identifier: SemanticsIds.filterSavedFilter,
                           onOpen: _openPresets,
+                          dropsFocus: false,
                         ),
                         FormActionRow(
                           glyph: Icons.sync_rounded,
@@ -1031,6 +1032,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         value: _categoriesValue(l10n, categories),
                         identifier: SemanticsIds.filterCategories,
                         onOpen: _pickCategories,
+                        dropsFocus: false,
                       ),
                       FormPickerRow(
                         glyph: Icons.flag_outlined,
@@ -1038,6 +1040,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         value: _priorityValue(l10n),
                         identifier: SemanticsIds.filterPriority,
                         onOpen: (anchor) => _pickPriorities(anchor, l10n),
+                        dropsFocus: false,
                       ),
                       FormMenuRow<AgendaEventType>(
                         glyph: Icons.repeat_rounded,
@@ -1105,6 +1108,7 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         value: _traitsValue(l10n),
                         identifier: SemanticsIds.filterOnlyShow,
                         onOpen: (anchor) => _pickTraits(anchor, l10n),
+                        dropsFocus: false,
                       ),
                     ],
                   ),

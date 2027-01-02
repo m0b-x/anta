@@ -28,6 +28,11 @@ class FormPickerRow extends FormDividedRow {
   /// In place of [onTap] for a row that opens something: it is given the row
   /// to stand beside, and the focus is settled first ([settleFormFocus]).
   final FormRowOpener? onOpen;
+
+  /// Whether the phone drops the focus before [onOpen]. False in a sheet
+  /// without a field, where no keyboard would come back: whoever has one of
+  /// their own stays at the row.
+  final bool dropsFocus;
   final FormTrailingButton? trailingButton;
   final bool showChevron;
   final String? semanticsLabel;
@@ -139,6 +144,7 @@ class FormPickerRow extends FormDividedRow {
     this.valueColor,
     this.onTap,
     this.onOpen,
+    this.dropsFocus = true,
     this.trailingButton,
     this.showChevron = true,
     this.semanticsLabel,
@@ -190,7 +196,9 @@ class FormPickerRow extends FormDividedRow {
     final avatar = leading;
     final styledCaption = captionSpan;
     final captionText = caption ?? styledCaption?.toPlainText();
-    final tap = enabled ? _tapOf(context, onTap, onOpen) : null;
+    final tap = enabled
+        ? _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus)
+        : null;
     // A disabled row dims what it offers — the glyph, the label, the value,
     // the chevron — and keeps its caption whole: the caption is what says
     // why the row is off, and at 38 % it read at under 2:1.
@@ -403,6 +411,9 @@ class FormPickerSwitchRow extends FormDividedRow {
 
   /// [FormPickerRow.onOpen], given the whole row, the switch included.
   final FormRowOpener? onOpen;
+
+  /// [FormPickerRow.dropsFocus].
+  final bool dropsFocus;
   final ValueChanged<bool>? onChanged;
   final bool dimOff;
 
@@ -431,6 +442,7 @@ class FormPickerSwitchRow extends FormDividedRow {
     required this.value,
     this.onTap,
     this.onOpen,
+    this.dropsFocus = true,
     required this.onChanged,
     this.dimOff = false,
     this.identifier,
@@ -451,7 +463,7 @@ class FormPickerSwitchRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final changed = enabled ? onChanged : null;
-    final open = _tapOf(context, onTap, onOpen);
+    final open = _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus);
     final oneNode = open == null;
     final VoidCallback? tap = !enabled
         ? null

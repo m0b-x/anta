@@ -800,8 +800,8 @@ void main() {
     }, variant: mac);
   });
 
-  testWidgets("a partner's category is a step of the list, and goes back to "
-      'it', (tester) async {
+  /// The list with one category of a partner's, whose row reads Family.
+  Future<void> openShared(WidgetTester tester) async {
     const audience = ShareAudience(
       id: 'pair-1',
       displayName: 'Maria',
@@ -843,7 +843,18 @@ void main() {
         partner: const PartnerLook(name: 'Maria'),
       ),
     );
+  }
+
+  testWidgets("a partner's category stands beside its row in the panel of the "
+      'list, which stays', (tester) async {
+    await openShared(tester);
+    expect(panel, findsOneWidget);
     await tap(tester, find.text('Family'));
+    expect(panel, findsOneWidget);
+    expect(
+      find.descendant(of: popover, matching: find.byIcon(Icons.close_rounded)),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: popover, matching: find.byType(SharedCategorySheet)),
       findsOneWidget,
@@ -854,6 +865,58 @@ void main() {
   }, variant: mac);
 
   group('on the phone', () {
+    void usePhone(WidgetTester tester) {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..physicalSize = const Size(412, 915)
+        ..devicePixelRatio = 1;
+    }
+
+    for (final (name, show, labels)
+        in <(String, Future<void> Function(WidgetTester), List<String>)>[
+          (
+            'the filter',
+            (tester) async {
+              await tester.runAsync(
+                () => presets.create(
+                  name: 'Tracked',
+                  filters: const CalendarGridFilters(trackedOnly: true),
+                ),
+              );
+              await openFilter(tester);
+            },
+            ['Saved filter', 'Categories', 'Priority', 'Only show'],
+          ),
+          ('the repeat', openRepeat, ['Ends']),
+          ("the partner's categories", openShared, ['Family']),
+        ]) {
+      testWidgets('the keys of $name come back to the row they opened', (
+        tester,
+      ) async {
+        usePhone(tester);
+        await show(tester);
+        for (final label in labels) {
+          final sheet = tester.widgetList(find.byType(BottomSheet)).length;
+          final row = find.descendant(
+            of: find.byType(FormPickerRow),
+            matching: find.text(label),
+          );
+          await tester.ensureVisible(row.hitTestable());
+          final node = Focus.of(tester.element(row.hitTestable()))
+            ..requestFocus();
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsNWidgets(sheet + 1));
+          expect(node.hasPrimaryFocus, isFalse);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsNWidgets(sheet));
+          expect(node.hasPrimaryFocus, isTrue, reason: label);
+        }
+      });
+    }
+
     for (final (name, show, touch, done)
         in <
           (
@@ -899,10 +962,7 @@ void main() {
         ]) {
       testWidgets('$name is a bottom sheet with an anchor too, and a tap '
           'above it drops what was chosen', (tester) async {
-        addTearDown(tester.view.reset);
-        tester.view
-          ..physicalSize = const Size(412, 915)
-          ..devicePixelRatio = 1;
+        usePhone(tester);
         final opened = await open(tester, show);
         expect(popover, findsNothing);
         expect(find.byType(BottomSheet), findsOneWidget);

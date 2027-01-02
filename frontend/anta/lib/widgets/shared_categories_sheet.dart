@@ -228,6 +228,7 @@ class SharedCategoriesSheet extends StatelessWidget {
         categoryId: id,
         partner: partner,
       ),
+      dropsFocus: false,
       onChanged: setShown,
       switchSemanticsLabel: l10n.shareShowCategoryOnCalendar(label),
       identifier: SemanticsIds.sharedCategoryRow(id),

@@ -187,15 +187,22 @@ mixin _CalendarFilters on _CalendarPrewarm {
   void _openCurrentFilters(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openFilterSheet(context, current, anchor));
+    unawaited(_openFilterSheet(_openerOf(context), current, anchor));
   }
 
   /// The saved filters, on the same terms.
   void _openCurrentPresets(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openPresetSheet(context, current, anchor));
+    unawaited(_openPresetSheet(_openerOf(context), current, anchor));
   }
+
+  /// What a sheet asked for at [control] is opened from. On the phone that is
+  /// the control: one in the bar hands its icon theme on, which gives the
+  /// sheet's ✕ its colour. On the Mac it is the page: a narrower window takes
+  /// the control away, and what the sheet answers is applied all the same.
+  BuildContext _openerOf(BuildContext control) =>
+      MacLayout.active ? context : control;
 
   Future<void> _openFilterSheet(
     BuildContext context,
