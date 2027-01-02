@@ -248,6 +248,23 @@ class NoteShelf extends Fake implements NoteStorageService {
     );
   }
 
+  /// The end of a pull moves [id] out of a folder that is gone, to [folderId],
+  /// and announces the row as of a merge, without the text it left alone.
+  void refile(String id, String folderId) {
+    final row = _rows[id]!;
+    final moved = put(id, row.content!, title: row.title, folderId: folderId);
+    _dropFromCache(id);
+    _changes.add(
+      NoteChange(
+        type: NoteChangeType.updated,
+        noteId: id,
+        folderId: folderId,
+        note: _rowOf(moved, deviceId: 'other'),
+        remote: true,
+      ),
+    );
+  }
+
   static Note _rowOf(NoteMetadata note, {String deviceId = 'this'}) => Note(
     id: note.id,
     folderId: note.folderId,

@@ -982,6 +982,31 @@ class _Arrival {
   /// Nobody announced it: a page that lay over this one stored the text, and
   /// the row held it on the way back. What is said of it names no other device.
   final bool isFromHere;
+
+  /// This one in the place of [earlier], whose text it takes on where it brings
+  /// none: a note that was moved after a merge is announced without one, and
+  /// what the merge brought is in it still.
+  _Arrival over(_Arrival? earlier) {
+    final text = earlier?.change.remoteContent;
+    if (change.remoteContent != null ||
+        text == null ||
+        earlier!.change.noteId != change.noteId) {
+      return this;
+    }
+    return _Arrival(
+      NoteChange(
+        type: change.type,
+        noteId: change.noteId,
+        folderId: change.folderId,
+        note: change.note,
+        remote: change.remote,
+        remoteContent: text,
+      ),
+      claimed: claimed,
+      since: since,
+      isFromHere: isFromHere,
+    );
+  }
 }
 
 /// A page as a merge into its note was stored.

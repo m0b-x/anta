@@ -1293,6 +1293,36 @@ void main() {
     }
   });
 
+  testWidgets('a merge told of before the note has loaded is what is written '
+      'on in, though the note is moved after it, which is told of without the '
+      'text, and a title is given meanwhile', (tester) async {
+    try {
+      await app.pumpPhone(tester);
+      final load = app.shelf.heldReads = Completer<void>();
+      final editor = await app.openNote(tester, id: 'a', loaded: false);
+      await settle(tester, rounds: 3);
+      app.shelf.heldReads = null;
+      await editor.rename(tester, 'Mine');
+      app.shelf
+        ..merge('a', 'alpha theirs')
+        ..refile('a', 'above');
+      await settle(tester);
+
+      load.complete();
+      await settle(tester);
+      expect(editor.text, 'alpha theirs');
+      await editor.type(tester, ' mine');
+      await SeatedEditorHarness.outlastAutoSave(tester);
+      expect(app.shelf.live, {'a': 'alpha theirs mine', 'b': 'beta'});
+      expect(app.shelf.titleOf('a'), 'Mine');
+      expect(app.shelf.storedMetadata('a')!.folderId, 'above');
+      // Where the page looks for the same title.
+      expect(app.shelf.titlesLookedUpIn.last, 'above');
+    } finally {
+      await SeatedEditorHarness.unmount(tester);
+    }
+  });
+
   group('a note deleted before it has loaded, with a title given by then,', () {
     final large = 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5);
 

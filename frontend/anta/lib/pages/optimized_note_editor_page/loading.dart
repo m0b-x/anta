@@ -28,7 +28,8 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   int _returns = 0;
 
   /// The last remote update of this note that arrived before the first
-  /// load landed, when its handler had nothing to compare against.
+  /// load landed, when its handler had nothing to compare against, with the last
+  /// text any of them brought ([_Arrival.over]).
   _Arrival? _updatedWhileLoading;
 
   /// The first load. Above [AppConstants.asyncLineBuildThreshold] the line

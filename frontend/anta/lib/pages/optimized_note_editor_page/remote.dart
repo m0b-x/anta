@@ -218,7 +218,9 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
         // replace, and the load may carry the body from before the merge:
         // kept, and replayed once the load is in ([_adoptFirstLoad]).
         _deletedElsewhere = null;
-        if (!_contentLoaded) _updatedWhileLoading = arrival;
+        if (!_contentLoaded) {
+          _updatedWhileLoading = arrival.over(_updatedWhileLoading);
+        }
         _queueArrival(arrival);
         _endClaim();
       case NoteChangeType.deleted:
