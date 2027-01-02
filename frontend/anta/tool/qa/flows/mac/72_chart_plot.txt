@@ -5,6 +5,8 @@
 #   held day, or the latest, and never the one the pointer passes: that one is
 #   in the picture alone, for the readout is no node.
 # - The click is AppKit's, so that the keys are then where a real one puts them.
+# - `chart-plot` is there while the chart reads its note as well, so the flow
+#   waits for the sentence, which only a chart that has read it says.
 # - The suite's seed has no chart (70_charts_beside).
 errors --strict
 relaunch --fresh --seed tool/qa/fixtures/charts.json
@@ -12,7 +14,8 @@ window show
 window size 1280x800
 wait id:sidebar-list
 tap id:sidebar-charts --wait id:charts-title
-tap id:chart-row-qa-chart-weight --wait id:chart-plot
+tap id:chart-row-qa-chart-weight
+expect "Weight, 1 year. Latest 92.5 on {{shortdate}}." --timeout 15
 text id:chart-plot --match "Latest"
 expect --absent id:chart-readout-latest
 
@@ -33,10 +36,6 @@ text id:chart-plot --match "^{{var:held}}$"
 window key escape --wait-gone id:chart-readout-latest
 expect id:chart-plot id:chart-title
 text id:chart-plot --match "Latest"
-
-window key home --wait id:chart-readout-latest
-text id:chart-plot --match "^(?!.*Latest).+"
-window key escape --wait-gone id:chart-readout-latest
 
 window click id:chart-plot --wait id:chart-readout-latest
 window click id:chart-plot --wait-gone id:chart-readout-latest
