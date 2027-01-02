@@ -28,7 +28,8 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   int _returns = 0;
 
   /// The last remote update of this note that arrived before the first
-  /// load landed, when its handler had nothing to compare against.
+  /// load landed, when its handler had nothing to compare against, with the last
+  /// text any of them brought ([_Arrival.over]).
   _Arrival? _updatedWhileLoading;
 
   /// The first load. Above [AppConstants.asyncLineBuildThreshold] the line
@@ -43,8 +44,12 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   ///
   /// A title typed before the load is an edit of the one the page opened with,
   /// and stays pending.
-  Future<void> _adoptFirstLoad(String content) async {
+  ///
+  /// Where the note was deleted before its text was here, the page takes the
+  /// one it is kept with ([_firstTextOver]).
+  Future<void> _adoptFirstLoad(String loaded) async {
     bool titlePending() => !_saves.isSavedTitle(_titleController.text);
+    final content = _firstTextOver(loaded);
     if (content.length <= AppConstants.asyncLineBuildThreshold) {
       _adoptLoadedContent(content, titlePending: titlePending());
     } else {
@@ -58,6 +63,9 @@ mixin _NoteEditorLoading on _NoteEditorMount {
         );
       }
       if (!mounted || _adoptions != before) return;
+      // Merged and deleted while these lines were split: they are of the older
+      // text.
+      if (_firstTextOver(loaded) != content) return _adoptFirstLoad(loaded);
       _adoptLoadedContent(
         content,
         codeLines: codeLines,
@@ -156,7 +164,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     } else {
       _saves.contentLoaded();
     }
-    _lastMerge.basedOn.add(_saves.savedContentNow);
+    _lastMerge.tookOver(_saves.savedContentNow);
     // As the editor holds it: a tap in the preview answers with offsets.
     _pushPreviewContent(_contentController.text);
     _markEditorReady();
@@ -177,9 +185,10 @@ mixin _NoteEditorLoading on _NoteEditorMount {
   ///
   /// Layering: Page -> Service, like every other read this page owns. A
   /// note that has been deleted meanwhile still reads — the row survives as
-  /// a tombstone — so its text may be adopted here; the delete itself
-  /// reaches the page as a change event ([_onRemoteDelete]), and a note
-  /// that is gone outright reads as null and changes nothing.
+  /// a tombstone — but the delete took its text: where another device's has
+  /// been announced ([_onRemoteDelete]) nothing is adopted, for the page may
+  /// have the only one there is. A note that is gone outright reads as null
+  /// and changes nothing.
   ///
   /// Answers true when the title or the text was adopted, false when the
   /// row held what the page shows, and null when nothing was read, or the
@@ -203,7 +212,7 @@ mixin _NoteEditorLoading on _NoteEditorMount {
     // the editor's text the newer one again, and one that is stored by now
     // even reads clean.
     if (_hasUnsavedText || _saves.bodyLandings != landings) return null;
-    if (returns != _returns) return null;
+    if (returns != _returns || _deletedElsewhere == noteId) return null;
 
     // The title is held in a plain controller seeded from `widget.metadata`,
     // not by a bloc, so a rename made in the editor above this one would

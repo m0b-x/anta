@@ -349,6 +349,7 @@ class OptimizedNoteBloc extends Bloc<OptimizedNoteEvent, OptimizedNoteState> {
         OptimizedNoteError(
           'Failed to load note content: $e',
           folderId: _currentFolderId,
+          noteId: event.noteId,
         ),
       );
     }

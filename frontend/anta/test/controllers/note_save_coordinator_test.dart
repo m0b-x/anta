@@ -331,6 +331,27 @@ void main() {
       });
     });
 
+    test('after a merge that is still to be told of the editor\'s text is '
+        'written again, stored or not, on the deadline it has', () {
+      for (final isTyped in const [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          const short = Duration(milliseconds: 1);
+          if (isTyped) {
+            h.type('v1');
+            async.elapse(_Harness.debounce - short);
+          }
+          h.coordinator.loseStoredContent();
+          expect(h.coordinator.hasChanges.value, isTrue);
+          expect(h.coordinator.saveStatus.value, SaveStatus.unsaved);
+          async.elapse(isTyped ? short : _Harness.debounce);
+          expect(h.updates.single.content, isTyped ? 'v1' : 'v0');
+          expect(h.coordinator.hasChanges.value, isFalse);
+          h.dispose();
+        });
+      }
+    });
+
     test('a retarget points later saves at the new id, baselined on what '
         'its create wrote', () {
       fakeAsync((async) {
@@ -1513,6 +1534,45 @@ void main() {
           title: false,
           body: true,
           landedLate: false,
+        ));
+      });
+    });
+
+    test('is a text that a merge went over, whether it had landed or was still '
+        'to say so, and that is based on what it was before', () {
+      for (final isOut in const [true, false]) {
+        fakeAsync((async) {
+          final h = _Harness.existing()..coordinator.start();
+          final gate = h.updateGate = isOut ? Completer<void>() : null;
+          h.type('v1');
+          async.elapse(_Harness.debounce);
+          h.coordinator.loseStoredContent();
+          final left = h.coordinator.takeUnwritten()!;
+          expect(left.isWriting, isOut);
+          late LateNoteTarget target;
+          unawaited(left.settled().then((it) => target = it));
+          h.dispose();
+          gate?.complete();
+          async.flushMicrotasks();
+          expect((target.body, target.landedLate), (true, false));
+          expect(target.isBaseline(isOut ? 'v0' : 'v1'), isTrue);
+        });
+      }
+    });
+
+    test('is no text where one that a merge went over is written once more by '
+        'a write still out, which lands behind the page', () {
+      fakeAsync((async) {
+        final h = _Harness.existing()
+          ..coordinator.start()
+          ..updateGate = Completer<void>();
+        h.coordinator.loseStoredContent();
+        async.elapse(_Harness.debounce);
+        expect(leftBy(async, h), (
+          isWriting: true,
+          title: false,
+          body: false,
+          landedLate: true,
         ));
       });
     });

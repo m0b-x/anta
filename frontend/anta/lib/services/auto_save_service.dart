@@ -49,11 +49,15 @@ class AutoSaveService {
   String _savedTitle = '';
   int _savedContentHash = 0;
   int _savedContentLength = 0;
+
+  /// The row holds that text no longer ([loseSavedContent]): the editor's is
+  /// written once more, changed or not.
+  bool _isSavedContentLost = false;
   bool _hasPendingChanges = false;
 
-  /// Bumped by [adoptSavedContent]. A write compares it against
-  /// [_writeBaseline] when it lands and leaves the baseline alone when it
-  /// moved meanwhile: the body a sync merge adopted while the row was being
+  /// Bumped by [adoptSavedContent] and [loseSavedContent]. A write compares it
+  /// against [_writeBaseline] when it lands and leaves the baseline alone when
+  /// it moved meanwhile: the body a sync merge adopted while the row was being
   /// written is what the row holds, and stamping the written text over it
   /// would read the page clean over text the row does not have (S4b-1
   /// review R1).
@@ -167,6 +171,7 @@ class AutoSaveService {
     _savedTitle = title;
     _savedContentHash = content.hashCode;
     _savedContentLength = content.length;
+    _isSavedContentLost = false;
     _contentProvider = contentProvider;
     _latestTitle = title;
     _hasPendingChanges = false;
@@ -225,9 +230,7 @@ class AutoSaveService {
     if (_isSaving || _disposed) return;
 
     final titleChanged = currentTitle != _savedTitle;
-    final contentChanged =
-        currentContent.length != _savedContentLength ||
-        currentContent.hashCode != _savedContentHash;
+    final contentChanged = mustWrite(currentContent);
 
     if (!titleChanged && !contentChanged) {
       _hasPendingChanges = false;
@@ -260,6 +263,7 @@ class AutoSaveService {
       if (contentChanged && !adopted) {
         _savedContentHash = currentContent.hashCode;
         _savedContentLength = currentContent.length;
+        _isSavedContentLost = false;
       }
       _retryCount = 0;
       _retryTimer?.cancel();
@@ -273,7 +277,7 @@ class AutoSaveService {
       final live = _contentProvider?.call();
       if ((contentChanged && adopted) ||
           _latestTitle != _savedTitle ||
-          (live != null && !isSavedContent(live))) {
+          (live != null && mustWrite(live))) {
         _hasPendingChanges = true;
         _updateStatus(SaveStatus.unsaved);
         onChangeDetected?.call(true);
@@ -393,6 +397,12 @@ class AutoSaveService {
       content.length == _savedContentLength &&
       content.hashCode == _savedContentHash;
 
+  /// Whether [content], the editor's, has yet to get into the row: another text
+  /// was last loaded or written, or that one is there no longer
+  /// ([loseSavedContent]).
+  bool mustWrite(String content) =>
+      _isSavedContentLost || !isSavedContent(content);
+
   /// [isSavedContent] as it answers now, whatever is saved later.
   bool Function(String content) get savedContentNow {
     final length = _savedContentLength;
@@ -417,6 +427,16 @@ class AutoSaveService {
   void adoptSavedContent(String content) {
     _savedContentHash = content.hashCode;
     _savedContentLength = content.length;
+    _isSavedContentLost = false;
+    _baselineGeneration++;
+  }
+
+  /// A sync merge went over the text the row held, and which one it brought is
+  /// not known yet. A write still out may have landed before it, so what that
+  /// one carried is not taken for saved either. The baseline stays: it is the
+  /// text the editor's is based on.
+  void loseSavedContent() {
+    _isSavedContentLost = true;
     _baselineGeneration++;
   }
 
@@ -440,7 +460,7 @@ class AutoSaveService {
     if (isStored) _titleGeneration++;
     if (!_hasPendingChanges || _isSaving) return;
     final content = _contentProvider?.call();
-    if (content == null || !isSavedContent(content)) return;
+    if (content == null || mustWrite(content)) return;
     _debounceTimer?.cancel();
     _retryTimer?.cancel();
     _retryCount = 0;
