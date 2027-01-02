@@ -3,17 +3,21 @@ import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/bloc/markdown_bar/markdown_bar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/dev_options.dart';
 import 'package:anta/models/fasting_appearance.dart';
 import 'package:anta/models/settings_catalogue.dart';
+import 'package:anta/pages/markdown_settings_page.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/developer_unlock.dart';
+import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/about_anta.dart';
 import 'package:anta/widgets/calendar_appearance_preview.dart';
@@ -389,5 +393,88 @@ void main() {
       expect(AppNavigator.isSettingsOpen, isFalse);
       await leave(tester);
     });
+  });
+
+  group('every row of the Editor is found from another page:', () {
+    late MarkdownBarBloc bars;
+
+    setUp(() async {
+      MarkdownBarService.reset();
+      bars = MarkdownBarBloc(barService: await MarkdownBarService.getInstance())
+        ..add(const LoadMarkdownBar());
+      await bars.stream.firstWhere((state) => state is MarkdownBarLoaded);
+    });
+    tearDown(() => bars.close());
+
+    for (final language in const ['en', 'de', 'ro']) {
+      testWidgets('by its title in $language', (tester) async {
+        final provide = settings.builder();
+        await settings.shell.pump(
+          tester,
+          locale: Locale(language),
+          builder: (context, child) =>
+              BlocProvider.value(value: bars, child: provide(context, child)),
+        );
+        await settings.openOver(tester, row: SettingsHubRow.markdownSettings);
+        // Off the kit: a section is a line that folds, and a row a tile that is
+        // none of the user's own cards.
+        final page = find.byType(MarkdownSettingsPage);
+        Iterable<Element> rowsOfPage() => [
+          ...find
+              .ancestor(
+                of: find.descendant(
+                  of: page,
+                  matching: find.byIcon(Icons.expand_more),
+                ),
+                matching: find.byType(InkWell),
+              )
+              .evaluate(),
+          for (final tile
+              in find
+                  .descendant(of: page, matching: find.byType(ListTile))
+                  .evaluate())
+            if (tile.findAncestorWidgetOfExactType<Card>() == null) tile,
+        ];
+        final found = <String>{};
+        final list = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: page, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        while (true) {
+          for (final row in rowsOfPage()) {
+            final title = find
+                .descendant(
+                  of: find.byElementPredicate((element) => element == row),
+                  matching: find.byType(Text),
+                )
+                .first;
+            final text = tester.widget<Text>(title);
+            found.add(text.data ?? text.textSpan!.toPlainText());
+          }
+          if (list.extentAfter == 0) break;
+          list.jumpTo((list.pixels + 200).clamp(0, list.maxScrollExtent));
+          await tester.pump();
+        }
+        // Eight sections, and the ten rows of five of them.
+        expect(found, hasLength(18), reason: '$found');
+
+        await settings.pick(tester, SettingsHubRow.language);
+        final lost = <String>[];
+        for (final title in found) {
+          await settings.search(tester, title);
+          if (settings
+              .rowOf(SettingsHubRow.markdownSettings)
+              .evaluate()
+              .isEmpty) {
+            lost.add(title);
+          }
+        }
+        expect(lost, isEmpty);
+        await leave(tester);
+      });
+    }
   });
 }
