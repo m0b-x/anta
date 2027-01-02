@@ -227,11 +227,8 @@ mixin _CategoriesMutations on _CategoriesLoading {
     final l10n = AppLocalizations.of(context)!;
     _dropKeyboard();
     final deleted = await _oneSheet(
-      () => CategoryDeleteSheet.show(
-        context,
-        category: category,
-        share: _share,
-      ),
+      () =>
+          CategoryDeleteSheet.show(context, category: category, share: _share),
     );
     if (deleted != true || !mounted) return;
     _refresh();

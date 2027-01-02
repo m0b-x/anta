@@ -42,14 +42,15 @@ mixin _CategoriesMac on _CategoriesList {
     }
   }
 
-  /// The one of [id] that a delete may be asked for: mine, and made by me.
-  CalendarCategory? _deletable(String? id) => switch (_entryOf(id)) {
+  /// The one of [id] that can be deleted or have another name: mine, and made
+  /// by me.
+  CalendarCategory? _madeByMe(String? id) => switch (_entryOf(id)) {
     _RowEntry(:final category) when !category.isBuiltIn => category,
     _ => null,
   };
 
   void _deleteRow(String? id) {
-    if (_deletable(id) case final category?) unawaited(_delete(category));
+    if (_madeByMe(id) case final category?) unawaited(_delete(category));
   }
 
   void _toSearch() {
@@ -60,16 +61,24 @@ mixin _CategoriesMac on _CategoriesList {
     );
   }
 
-  /// What the page answers the menu bar with. Delete is the row's that shows
-  /// the keys, and the key's own rule says so: with the keys in the field ⌘⌫
-  /// is the field's.
+  /// What the page answers the menu bar with. Rename and Delete are the row's
+  /// that shows the keys, and the key's own rule says so of ⌘⌫: with the keys
+  /// in the field it is the field's. A name is edited in the form.
   Map<AppCommandId, AppCommandBinding> _answers() {
     final keys = _keys!;
     return {
       AppCommandId.findInNote: AppCommandBinding(invoke: _toSearch),
+      AppCommandId.rename: AppCommandBinding(
+        isEnabled: () => _madeByMe(keys.marked) != null,
+        invoke: () {
+          if (_madeByMe(keys.marked) case final category?) {
+            unawaited(_edit(category));
+          }
+        },
+      ),
       AppCommandId.delete: AppCommandBinding(
         isEnabled: () =>
-            AppCommands.hasKeys(keys.node) && _deletable(keys.marked) != null,
+            AppCommands.hasKeys(keys.node) && _madeByMe(keys.marked) != null,
         // Of a hidden window nobody sees the row: the press only has it back.
         invoke: () {
           final state = WidgetsBinding.instance.lifecycleState;

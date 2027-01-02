@@ -159,9 +159,7 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
       backgroundColor: Theme.of(context).colorScheme.pageGround,
       appBar: SettingsAppBar(
         title: l10n.calendarCategories,
-        actions: [
-          _barMenuButton(),
-        ],
+        actions: [_barMenuButton()],
       ),
       floatingActionButton: keyboardUp
           ? null

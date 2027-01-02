@@ -26,6 +26,7 @@ import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/category_alert.dart';
 import 'package:anta/models/category_profile.dart';
 import 'package:anta/models/event_alert.dart';
@@ -54,9 +55,10 @@ import 'package:anta/widgets/category_kind_sheet.dart';
 import 'package:anta/widgets/category_picker_sheet.dart';
 import 'package:anta/widgets/column_empty_state.dart';
 import 'package:anta/widgets/content_rows.dart';
+import 'package:anta/widgets/cut_text_tooltip.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_menu_item.dart';
-import 'package:anta/widgets/form_sheet_presenter.dart';
+import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/icon_picker_sheet.dart';
 import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/settings_search_field.dart';
@@ -99,6 +101,10 @@ void main() {
   Finder handleOf(String id) => find.descendant(
     of: shellOf(id),
     matching: find.byIcon(Icons.drag_handle),
+  );
+  Finder partnerRowOf(String id) => find.ancestor(
+    of: byId(SemanticsIds.categoryPartnerRow(id)),
+    matching: find.byType(ContentRowShell),
   );
   Finder searchText() => find.descendant(
     of: byId(SemanticsIds.categorySearch),
@@ -291,6 +297,13 @@ void main() {
     }
   }
 
+  /// Whether none of the words under [parts] is cut.
+  bool isWhole(WidgetTester tester, Finder parts) => tester
+      .renderObjectList<RenderParagraph>(
+        find.descendant(of: parts, matching: find.byType(RichText)),
+      )
+      .every((words) => !words.didExceedMaxLines);
+
   /// My rows from the top down.
   List<String> shownOrder(WidgetTester tester) {
     final rows = find.byType(ContentRowShell);
@@ -311,9 +324,9 @@ void main() {
       row.id,
   ];
 
-  /// Moves the row [id] a step down by its menu, without the pointer: ⌃↩ on
-  /// it, then ↓ to the item, then Return.
-  Future<void> moveDownByKeys(WidgetTester tester, String id) async {
+  /// Chooses [item] of the menu of the row [id]: ⌃↩ on it, then ↓ to the item,
+  /// then Return.
+  Future<void> chooseByKeys(WidgetTester tester, String id, String item) async {
     for (var i = 0; ringed(tester) != id; i++) {
       expect(i, lessThan(20), reason: 'the arrows come to the row');
       await press(
@@ -327,20 +340,22 @@ void main() {
       held: LogicalKeyboardKey.controlLeft,
     );
     await tester.pump(const Duration(milliseconds: 400));
-    final item = tester.element(
+    final row = tester.element(
       find.byWidgetPredicate(
-        (row) =>
-            row is FormMenuItemRow &&
-            row.identifier == SemanticsIds.categoryMenuDown,
+        (row) => row is FormMenuItemRow && row.identifier == item,
       ),
     );
-    for (var i = 0; !Focus.of(item).hasFocus; i++) {
+    for (var i = 0; !Focus.of(row).hasFocus; i++) {
       expect(i, lessThan(10), reason: 'the arrows come to the item');
       await press(tester, LogicalKeyboardKey.arrowDown);
     }
     await press(tester, LogicalKeyboardKey.enter);
     await tester.pump(const Duration(milliseconds: 400));
   }
+
+  /// Moves the row [id] a step down by its menu, without the pointer.
+  Future<void> moveDownByKeys(WidgetTester tester, String id) =>
+      chooseByKeys(tester, id, SemanticsIds.categoryMenuDown);
 
   Future<void> dragDown(WidgetTester tester, String id) async {
     final gesture = await tester.startGesture(
@@ -464,21 +479,17 @@ void main() {
             tester.getRect(byId(SemanticsIds.categoryBarMenu)),
             tester.getRect(find.byType(PaneSearchField)),
           ];
-          for (var i = 1; i < bar.length; i++) {
-            expect(bar[i].left, greaterThanOrEqualTo(bar[i - 1].right));
+          final room = tester.getRect(find.byType(AppBar));
+          for (final (i, part) in bar.indexed) {
+            expect(room.expandToInclude(part), room);
+            if (i > 0) {
+              expect(part.left, greaterThanOrEqualTo(bar[i - 1].right));
+            }
           }
+          expect(isWhole(tester, find.byType(ToolbarTitle)), isTrue);
           expect(
-            tester
-                .renderObject<RenderParagraph>(
-                  find.descendant(
-                    of: find.byType(ToolbarTitle),
-                    matching: find.text(
-                      lookupAppLocalizations(locale).calendarCategories,
-                    ),
-                  ),
-                )
-                .didExceedMaxLines,
-            isFalse,
+            tester.widget<ToolbarTitle>(find.byType(ToolbarTitle)).subtitle,
+            isNotEmpty,
           );
           final first = service.categories.first.id;
           expect(tester.getSize(rowOf(first)).height, greaterThan(50));
@@ -499,13 +510,54 @@ void main() {
             colors.onSurfaceVariant,
           );
 
-          await tester.tapAt(
-            tester.getCenter(rowOf(first)),
-            buttons: kSecondaryButton,
-          );
-          await tester.pumpAndSettle();
-          expect(find.byType(FormMenuItemRow), findsNWidgets(7));
-          expect(tester.takeException(), isNull);
+          // A row's second line may be cut, and is for the app's own in German
+          // and Romanian; a name is none of those that end in an ellipsis.
+          for (final category in service.categories) {
+            await tester.scrollUntilVisible(
+              rowOf(category.id),
+              60,
+              scrollable: find
+                  .descendant(
+                    of: find.byType(CustomScrollView),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            );
+            final name = find.descendant(
+              of: rowOf(category.id),
+              matching: find.byType(CutTextTooltip),
+            );
+            expect(isWhole(tester, name.first), isTrue, reason: category.id);
+          }
+
+          for (final (id, items) in [
+            (reading.id, 7),
+            // Nothing takes a built-in away.
+            (kFallbackCategoryId, 6),
+          ]) {
+            await tester.ensureVisible(rowOf(id));
+            await tester.pumpAndSettle();
+            await tester.tapAt(
+              tester.getCenter(rowOf(id)),
+              buttons: kSecondaryButton,
+            );
+            await tester.pumpAndSettle();
+            final rows = find.byType(FormMenuItemRow);
+            expect(rows, findsNWidgets(items));
+            expect(isWhole(tester, rows), isTrue);
+            for (var i = 0; i < items; i++) {
+              await tester.ensureVisible(rows.at(i));
+              await tester.pumpAndSettle();
+              final window = Offset.zero & const Size(700, 480);
+              expect(
+                window.expandToInclude(tester.getRect(rows.at(i))),
+                window,
+              );
+            }
+            expect(tester.takeException(), isNull);
+            await press(tester, LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
         });
       }
     }
@@ -636,6 +688,101 @@ void main() {
       expect(delete, findsNothing);
     });
 
+    testWidgets('File ▸ Rename… opens the form of the row that shows the keys, '
+        "if it is the person's own and was made by them", (tester) async {
+      final theirs = await addTheirs(tester);
+      await pump(tester);
+      expect(isOn(AppCommandId.rename), isFalse, reason: 'no row shows them');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(ringed(tester), order().first);
+      expect(isOn(AppCommandId.rename), isFalse, reason: "the app's own");
+      await press(tester, LogicalKeyboardKey.end);
+      await tester.pump();
+      expect(ringed(tester), theirs);
+      expect(isOn(AppCommandId.rename), isFalse, reason: "the partner's");
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(ringed(tester), reading.id);
+      expect(isOn(AppCommandId.rename), isTrue);
+      AppCommands.instance.invoke(AppCommandId.findInNote);
+      await tester.pump();
+      expect(isOn(AppCommandId.rename), isFalse, reason: 'in the field');
+
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      AppCommands.instance.invoke(AppCommandId.rename);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CategoryEditorSheet>(form).initial!.id, reading.id);
+    });
+
+    testWidgets("⌃↩ and ⌘⌫ do nothing on a partner's row", (tester) async {
+      final theirs = await addTheirs(tester);
+      await pump(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      await tester.pump();
+      expect(ringed(tester), theirs);
+      expect(isOn(AppCommandId.delete), isFalse);
+      for (final (key, held) in const [
+        (LogicalKeyboardKey.enter, LogicalKeyboardKey.controlLeft),
+        (LogicalKeyboardKey.backspace, LogicalKeyboardKey.metaLeft),
+      ]) {
+        await press(tester, key, held: held);
+        await settle(tester);
+        expect(find.byType(FormMenuItemRow), findsNothing);
+        expect(find.byType(FormSheetHeader), findsNothing);
+        expect(ringed(tester), theirs);
+      }
+    });
+
+    for (final (sheet, open) in <(String, _Leave)>[
+      ('the form', (tester) => press(tester, LogicalKeyboardKey.enter)),
+      (
+        'the delete',
+        (tester) => press(
+          tester,
+          LogicalKeyboardKey.backspace,
+          held: LogicalKeyboardKey.metaLeft,
+        ),
+      ),
+      (
+        "a partner's window",
+        (tester) async {
+          await press(tester, LogicalKeyboardKey.arrowDown);
+          await press(tester, LogicalKeyboardKey.enter);
+        },
+      ),
+    ]) {
+      testWidgets('with $sheet open no command takes the keys from it', (
+        tester,
+      ) async {
+        await addTheirs(tester);
+        await pump(tester);
+        await press(tester, LogicalKeyboardKey.end);
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        expect(ringed(tester), reading.id);
+        await open(tester);
+        await settle(tester);
+        final sheets = find.byType(FormSheetHeader);
+        expect(sheets, findsOneWidget);
+        final keys = FocusManager.instance.primaryFocus;
+        for (final id in [
+          AppCommandId.findInNote,
+          AppCommandId.rename,
+          AppCommandId.delete,
+        ]) {
+          expect(isOn(id), isFalse, reason: '$id');
+          AppCommands.instance.invoke(id);
+          await settle(tester);
+          expect(FocusManager.instance.primaryFocus, same(keys));
+          expect(sheets, findsOneWidget);
+        }
+      });
+    }
+
     testWidgets('pressed twice, a key opens one sheet', (tester) async {
       await pump(tester);
       await press(tester, LogicalKeyboardKey.end);
@@ -696,6 +843,26 @@ void main() {
       expect(field.focusNode.hasFocus, isFalse);
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(ringed(tester), isNotNull);
+    });
+
+    testWidgets('gives the keys to the list by Tab, on a row that was found', (
+      tester,
+    ) async {
+      await pump(tester);
+      AppCommands.instance.invoke(AppCommandId.findInNote);
+      await tester.pump();
+      await tester.enterText(searchText(), 'gar');
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        tester.widget<EditableText>(searchText()).focusNode.hasFocus,
+        isFalse,
+      );
+      expect(ringed(tester), garden.id);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CategoryEditorSheet>(form).initial!.id, garden.id);
     });
 
     testWidgets('is called by what it searches', (tester) async {
@@ -868,6 +1035,32 @@ void main() {
       expect(shownOrder(tester), now);
     });
 
+    for (final isByKeys in [true, false]) {
+      testWidgets('keeps a row in view that goes to the top from far down, by '
+          '${isByKeys ? '⌃↩' : 'its ⋮'}', (tester) async {
+        await pump(tester, surface: const Size(700, 480));
+        final list = tester.getRect(find.byType(CustomScrollView));
+        final last = order().last;
+        await press(tester, LogicalKeyboardKey.end);
+        await tester.pump();
+        expect(shownOrder(tester), isNot(contains(order().first)));
+        if (isByKeys) {
+          await chooseByKeys(tester, last, SemanticsIds.categoryMenuMoveToTop);
+        } else {
+          await tester.tap(menuOf(last));
+          await tester.pumpAndSettle();
+          await tester.tap(byId(SemanticsIds.categoryMenuMoveToTop));
+        }
+        await settle(tester);
+        expect(order().first, last);
+        final row = tester.getRect(shellOf(last));
+        expect(list.expandToInclude(row), list);
+        expect(isOn(AppCommandId.delete), isByKeys);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(ringed(tester), order()[1], reason: 'the keys are on it');
+      });
+    }
+
     testWidgets('numbers what a pull added meanwhile as well, so that no two '
         'have one place', (tester) async {
       await pump(tester);
@@ -984,6 +1177,46 @@ void main() {
         {garden.id},
       ]);
     });
+
+    testWidgets("leaves Delete… out on the app's own, and keeps what a row has "
+        'but not now', (tester) async {
+      await pump(tester);
+      const moves = [
+        SemanticsIds.categoryMenuMoveToTop,
+        SemanticsIds.categoryMenuUp,
+        SemanticsIds.categoryMenuDown,
+      ];
+      Future<List<bool>> movesOf(String id) async {
+        await tester.ensureVisible(menuOf(id));
+        await tester.pumpAndSettle();
+        await tester.tap(menuOf(id));
+        await tester.pumpAndSettle();
+        final on = [for (final move in moves) isItemOn(tester, move)];
+        final isOwn = order().indexOf(id) >= order().indexOf(climbing.id);
+        expect(shown(tester), [
+          l10n.moveToTop,
+          l10n.categoryMoveUp,
+          l10n.categoryMoveDown,
+          l10n.edit,
+          l10n.categoryArchive,
+          if (isOwn) l10n.categoryDeleteEllipsis,
+        ]);
+        expect(
+          find.byType(PopupMenuDivider),
+          isOwn ? findsOneWidget : findsNothing,
+        );
+        await press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        return on;
+      }
+
+      expect(await movesOf(order().first), [false, false, true]);
+      expect(await movesOf(kFallbackCategoryId), [true, true, true]);
+      expect(await movesOf(reading.id), [true, true, false]);
+      await tester.enterText(searchText(), 'rea');
+      await tester.pump();
+      expect(await movesOf(reading.id), [false, false, false]);
+    });
   });
 
   testWidgets("a partner's category has no handle and no menu, and a click "
@@ -1094,6 +1327,71 @@ void main() {
       });
     }
 
+    testWidgets('drops what was only looked for in its icon and its kind, left '
+        'by a click outside', (tester) async {
+      await openForm(tester);
+      for (final (row, sheet) in [
+        (SemanticsIds.categoryEditorIcon, find.byType(IconPickerSheet)),
+        (SemanticsIds.categoryEditorKind, find.byType(CategoryKindSheet)),
+      ]) {
+        await openRow(tester, row);
+        expect(isPopover(tester, sheet), isTrue);
+        final field = find.descendant(
+          of: sheet,
+          matching: find.byType(EditableText),
+        );
+        if (field.evaluate().isNotEmpty) {
+          await tester.enterText(field, 'gym');
+          await tester.pump();
+        }
+        await _clickOutside(tester);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(form, findsOneWidget, reason: 'the small window alone goes');
+      }
+      // Nothing of it is a change: the form asks nothing.
+      await _clickOutside(tester);
+      await tester.pumpAndSettle();
+      expect(form, findsNothing);
+      expect(byId(SemanticsIds.unsavedDiscard), findsNothing);
+      expect(CalendarCategories.byId(garden.id)!.iconKey, 'event');
+      expect(CategoryProfiles.profileFor(garden.id), isNull);
+    });
+
+    testWidgets('keeps the kind that was picked when its window is opened '
+        'again and left by a click outside', (tester) async {
+      await openForm(tester);
+      await pickKind(tester);
+      await openRow(tester, SemanticsIds.categoryEditorKind);
+      await _clickOutside(tester);
+      await tester.pumpAndSettle();
+      await _primaryKey(tester);
+      await settle(tester);
+      expect(
+        CategoryProfiles.profileFor(garden.id)?.kind,
+        CategoryKind.workout,
+      );
+    });
+
+    testWidgets('has its ✕ do nothing while it saves', (tester) async {
+      await openForm(tester);
+      await name(tester, 'Orchard');
+      final gate = hold();
+      await _primaryKey(tester);
+      await settle(tester);
+      await tester.tap(
+        byId(SemanticsIds.categoryEditorClose),
+        warnIfMissed: false,
+      );
+      await settle(tester);
+      expect(form, findsOneWidget);
+      expect(byId(SemanticsIds.unsavedDiscard), findsNothing);
+      gate.complete();
+      await settle(tester);
+      expect(form, findsNothing);
+      expect(CalendarCategories.byId(garden.id)!.name, 'Orchard');
+    });
+
     testWidgets('keeps no goal that was only looked at', (tester) async {
       await openForm(tester);
       await openRow(tester, SemanticsIds.categoryEditorKind);
@@ -1196,6 +1494,37 @@ void main() {
       expect(await homeOfEvent(tester), reading.id);
     });
 
+    testWidgets('has its target picker left by a click outside, and the target '
+        'as it was', (tester) async {
+      await ask(tester);
+      final row = byId(SemanticsIds.categoryDeleteTarget);
+      for (final picked in [null, 'Reading']) {
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final picker = find.byType(CategoryPickerSheet);
+        if (picked != null) {
+          final target = find.descendant(
+            of: picker,
+            matching: find.text(picked),
+          );
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+        }
+        await _clickOutside(tester);
+        await tester.pumpAndSettle();
+        expect(picker, findsNothing);
+        expect(delete, findsOneWidget, reason: 'the small window alone goes');
+        expect(
+          find.descendant(of: row, matching: find.text(picked ?? 'Other')),
+          findsOneWidget,
+        );
+      }
+    });
+
     testWidgets('that writes shows it and is left by nothing: not by Escape, '
         'a click on the dim, ✕ or a second Delete; a quit waits for it', (
       tester,
@@ -1295,13 +1624,26 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      void fits(Finder sheet) {
+      void fits(Finder sheet, {bool isTitleWhole = true}) {
         expect(tester.takeException(), isNull);
         final box = tester.getRect(sheet);
         expect(
           (Offset.zero & const Size(700, 480)).expandToInclude(box),
           Offset.zero & const Size(700, 480),
         );
+        final header = find.descendant(
+          of: sheet,
+          matching: find.byType(FormSheetHeader),
+        );
+        if (isTitleWhole) expect(isWhole(tester, header), isTrue);
+        final buttons = find.descendant(
+          of: header,
+          matching: find.byWidgetPredicate((part) => part is ButtonStyleButton),
+        );
+        expect(buttons, findsWidgets);
+        for (var i = 0; i < buttons.evaluate().length; i++) {
+          expect(box.expandToInclude(tester.getRect(buttons.at(i))), box);
+        }
       }
 
       await press(tester, LogicalKeyboardKey.end);
@@ -1310,7 +1652,8 @@ void main() {
       expect(ringed(tester), garden.id);
       await press(tester, LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      fits(form);
+      // Its title ends in an ellipsis in German and Romanian.
+      fits(form, isTitleWhole: locale.languageCode == 'en');
       await open(byId(SemanticsIds.categoryEditorKind));
       fits(find.byType(CategoryKindSheet));
       await open(byId(SemanticsIds.categoryKind('workout')));
@@ -1678,12 +2021,7 @@ void main() {
             await press(tester, LogicalKeyboardKey.escape);
             await tester.pumpAndSettle();
           }
-          await tester.tap(
-            find.ancestor(
-              of: byId(SemanticsIds.categoryPartnerRow(theirs)),
-              matching: find.byType(ContentRowShell),
-            ),
-          );
+          await tester.tap(partnerRowOf(theirs));
           await settle(tester);
           expect(window, findsOneWidget);
         });
@@ -1704,12 +2042,7 @@ void main() {
           LogicalKeyboardKey.backspace,
           held: LogicalKeyboardKey.metaLeft,
         );
-        await tester.tap(
-          find.ancestor(
-            of: byId(SemanticsIds.categoryPartnerRow(theirs)),
-            matching: find.byType(ContentRowShell),
-          ),
-        );
+        await tester.tap(partnerRowOf(theirs));
         await settle(tester);
         expect(window, findsNothing);
         statements.onStatement = null;
@@ -1767,12 +2100,7 @@ void main() {
     );
 
     // The quit has settled the small window, and was not the app's end here.
-    await tester.tap(
-      find.ancestor(
-        of: byId(SemanticsIds.categoryPartnerRow(theirs)),
-        matching: find.byType(ContentRowShell),
-      ),
-    );
+    await tester.tap(partnerRowOf(theirs));
     await settle(tester);
     final shown = share.settingsHold = Completer<void>();
     await tester.tap(byId(SemanticsIds.sharedCategorySheetShow));
@@ -1784,6 +2112,26 @@ void main() {
     await settle(tester);
     expect(answers, [AppExitResponse.exit]);
     expect(share.shownSets, [(theirs, false)]);
+  });
+
+  testWidgets("a click outside a partner's window takes it away, and keeps "
+      'what was switched in it', (tester) async {
+    final theirs = await addTheirs(tester);
+    await pump(tester);
+    for (final isSwitched in [false, true]) {
+      await tester.tap(partnerRowOf(theirs));
+      await settle(tester);
+      final window = find.byType(SharedCategorySheet);
+      expect(isPopover(tester, window), isTrue);
+      if (isSwitched) {
+        await tester.tap(byId(SemanticsIds.sharedCategorySheetShow));
+        await tester.pump();
+      }
+      await _clickOutside(tester);
+      await settle(tester);
+      expect(window, findsNothing);
+      expect(share.shownSets, [if (isSwitched) (theirs, false)]);
+    }
   });
 
   testWidgets("a quit does not wait for the alert pass after a partner's "

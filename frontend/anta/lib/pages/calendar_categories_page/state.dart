@@ -90,7 +90,8 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
   ShareBloc? _shareBloc;
 
   /// What the keys do in the list of the Mac, and the rows of it with a ring;
-  /// both null on the phone, and with them everything below.
+  /// both null on the phone, as [_searchFocus] is. [_partnerRows] stays empty
+  /// there, and [_hasSheet] false.
   ListKeys? _keys;
   RingedRows? _rings;
 
@@ -134,7 +135,15 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
 }
 
 /// One entry of the per-row "category options" menu.
-enum _CategoryAction { moveToTop, moveUp, moveDown, edit, share, archive, delete }
+enum _CategoryAction {
+  moveToTop,
+  moveUp,
+  moveDown,
+  edit,
+  share,
+  archive,
+  delete,
+}
 
 /// The page's one list: a section's header or a category's row. The headers
 /// are entries of the same reorderable sliver as the rows, as the browser's

@@ -53,7 +53,9 @@ mixin _CategoriesMenus on _CategoriesOrder {
   /// would do nothing or must not happen, so the menu never changes shape
   /// under the finger. On the Mac, where no row has a long press and a screen
   /// reader no reorder to ask for, it has the two steps as well, and is the
-  /// row's right-click: [at] is the pointer then, and [anchor] the page's.
+  /// row's right-click: [at] is the pointer then, and [anchor] the page's. A
+  /// right-click lists nothing that its kind of row never has, so Delete… is
+  /// left out there on a built-in, and what the row has but not now is disabled.
   Future<void> _openRowMenu(
     BuildContext anchor,
     CalendarCategory category, {
@@ -134,15 +136,16 @@ mixin _CategoriesMenus on _CategoriesOrder {
           enabled: category.isHidden || inUse > 1,
         ),
         // Built-ins can be archived; they still cannot be deleted.
-        FormMenuItem(
-          value: _CategoryAction.delete,
-          label: l10n.categoryDeleteEllipsis,
-          icon: Icons.delete_rounded,
-          identifier: SemanticsIds.categoryMenuDelete,
-          enabled: !category.isBuiltIn,
-          color: colorScheme.error,
-          dividerBefore: isMac,
-        ),
+        if (!isMac || !category.isBuiltIn)
+          FormMenuItem(
+            value: _CategoryAction.delete,
+            label: l10n.categoryDeleteEllipsis,
+            icon: Icons.delete_rounded,
+            identifier: SemanticsIds.categoryMenuDelete,
+            enabled: !category.isBuiltIn,
+            color: colorScheme.error,
+            dividerBefore: isMac,
+          ),
       ],
       selected: partner != null && category.sharedByMe
           ? _CategoryAction.share
@@ -153,10 +156,13 @@ mixin _CategoriesMenus on _CategoriesOrder {
     switch (action) {
       case _CategoryAction.moveToTop:
         unawaited(_moveToTop(category));
+        _followMoved(category);
       case _CategoryAction.moveUp:
         unawaited(_moveBy(category, -1));
+        _followMoved(category);
       case _CategoryAction.moveDown:
         unawaited(_moveBy(category, 1));
+        _followMoved(category);
       case _CategoryAction.edit:
         unawaited(_edit(category));
       case _CategoryAction.share:
@@ -166,5 +172,18 @@ mixin _CategoriesMenus on _CategoriesOrder {
       case _CategoryAction.delete:
         unawaited(_delete(category));
     }
+  }
+
+  /// Has the Mac's keys go with a row that its menu moved, and the list with
+  /// them: the row that was worked on would stand out of view else, from where
+  /// no key acts on it. By where it is on screen, which is before the store has
+  /// answered.
+  void _followMoved(CalendarCategory category) {
+    final keys = _keys;
+    if (keys == null) return;
+    keys.cameTo(category.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) keys.reveal(() {});
+    });
   }
 }
