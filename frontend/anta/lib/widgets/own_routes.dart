@@ -14,7 +14,9 @@ class OwnRoutes {
   final Set<Route<dynamic>> _routes = {};
 
   /// Does [open] and holds the route it pushes until that one has gone. Only
-  /// one pushed before [open] returns is known for its own.
+  /// one pushed before [open] returns is known for its own, and only over the
+  /// one that was on top: where [open] takes that away, what is on top then may
+  /// be a page that lay under it.
   ///
   /// Answers [open]'s own future: an answer that came a turn later would be
   /// lost to a click outside two popovers (`showFormSheet`).
@@ -23,7 +25,9 @@ class OwnRoutes {
     final before = topRouteOf(navigator);
     final answer = open();
     final pushed = topRouteOf(navigator);
-    if (pushed != null && !identical(pushed, before)) {
+    if (pushed != null &&
+        !identical(pushed, before) &&
+        (before?.isActive ?? true)) {
       _routes.add(pushed);
       unawaited(pushed.popped.whenComplete(() => _routes.remove(pushed)));
     }

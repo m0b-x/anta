@@ -1,11 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/chart_metrics.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/models/saved_chart.dart';
 import 'package:anta/widgets/chart_toolbar.dart';
+import 'package:anta/widgets/charts/chart_words.dart';
+
+import '../goldens/support/golden_fonts.dart';
 
 /// What of a chart's toolbar gives way, and in which order
 /// (`docs/macos-counters-charts-spec.md` §2): by sums of widths alone.
@@ -14,13 +20,32 @@ void main() {
   const gap = ShellMetrics.toolbarPartGap;
   const full = ChartMetrics.rangeSegmentWidth * 5;
 
-  /// The widest range of each language with its padding, as Roboto draws it at
-  /// 1.0 and where the bar stops following the zoom.
-  const languages = {
-    'en': (plain: 38.0, zoomed: 44.0),
-    'de': (plain: 46.0, zoomed: 56.0),
-    'ro': (plain: 39.0, zoomed: 46.0),
-  };
+  setUpAll(loadGoldenFonts);
+
+  /// What the widest range of [language] needs at [zoom] with its padding, as
+  /// Roboto draws the words the app has now.
+  double leastIn(String language, double zoom) {
+    final l10n = lookupAppLocalizations(Locale(language));
+    final theme = AppTheme.light();
+    final texts = ThemeData.localize(theme, theme.typography.englishLike);
+    var widest = 0.0;
+    for (final range in ChartRange.presets) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: chartRangeShort(l10n, range),
+          style: texts.textTheme.labelLarge!.copyWith(
+            fontSize: ShellMetrics.toolbarSwitchLabelSize,
+            fontWeight: ShellMetrics.toolbarSwitchLabelWeight,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.linear(zoom),
+      )..layout();
+      widest = math.max(widest, painter.width.ceilToDouble());
+      painter.dispose();
+    }
+    return widest + ShellMetrics.toolbarSwitchPadding.horizontal;
+  }
 
   ChartToolbarFit fit({
     required double width,
@@ -36,17 +61,16 @@ void main() {
   double endOf(ChartToolbarFit fit) =>
       fit.switchStart + fit.segmentWidth * count;
 
-  for (final MapEntry(key: language, value: least) in languages.entries) {
+  for (final language in ['en', 'de', 'ro']) {
     group('in $language', () {
-      for (final (zoom, segmentLeast) in [
-        ('1.0', least.plain),
-        ('1.34', least.zoomed),
-      ]) {
-        final narrow = segmentLeast < ChartMetrics.rangeSegmentMinWidth
-            ? ChartMetrics.rangeSegmentMinWidth
-            : segmentLeast;
-
+      // Plain, and where the bar stops following the zoom.
+      for (final zoom in [1.0, ShellMetrics.toolbarMaxTextScale]) {
         test('the parts give way in their order at $zoom', () {
+          final segmentLeast = leastIn(language, zoom);
+          final narrow = math.max(
+            segmentLeast,
+            ChartMetrics.rangeSegmentMinWidth,
+          );
           // Everything has room: whole, and in the middle.
           final wide = fit(width: 640, segmentLeast: segmentLeast);
           expect(wide.titleWidth, 50);
@@ -98,6 +122,7 @@ void main() {
         });
 
         test('nothing leaves its room or lies over another at $zoom', () {
+          final segmentLeast = leastIn(language, zoom);
           for (var width = 120.0; width <= 1000; width += 1) {
             for (final title in [20.0, 50.0, 90.0, 400.0]) {
               for (final centre in [width / 2, width / 2 - 40, width * 0.7]) {

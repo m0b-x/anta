@@ -21,6 +21,7 @@ import 'package:anta/pages/chart_page.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/shell_back_button.dart';
+import 'package:anta/widgets/unified_app_bars.dart';
 
 import 'support/chart_page_robot.dart';
 import 'support/layout_errors.dart';
@@ -41,6 +42,9 @@ void main() {
   late FakeChartBloc chart;
   late SeatedListHarness seated;
 
+  /// How often the page has read the calendar's look.
+  late int looksRead;
+
   setUpAll(() async {
     for (final language in ['en', 'de', 'ro']) {
       await initializeDateFormatting(language);
@@ -58,6 +62,7 @@ void main() {
     bool isOverNote = false,
   }) async {
     final asked = shown ?? weight;
+    looksRead = 0;
     service = FakeChartService([asked, measurements]);
     charts = RecordingChartsBloc(service)..add(const ChartsOpened());
     chart = FakeChartBloc(readyOf(asked, chartDataOf([weightYear()])));
@@ -81,7 +86,7 @@ void main() {
     if (isOverNote) {
       unawaited(
         AppNavigator.rootPush<void>(
-          const StubPage('note'),
+          const Scaffold(appBar: SettingsAppBar(title: 'Morning weigh-ins')),
           destination: SeatedListHarness.notePlace('s1', folderId: 'training'),
           from: ShellColumn.list,
         ),
@@ -95,7 +100,10 @@ void main() {
           chartBloc: chart,
           chartsBloc: charts,
           flow: FakeChartSetupFlow(),
-          calendarAppearance: () async => const CalendarAppearance(),
+          calendarAppearance: () async {
+            looksRead++;
+            return const CalendarAppearance();
+          },
         ),
         destination: NavDestination.chart(chartId: asked.id),
         from: isOverNote ? ShellColumn.detail : ShellColumn.list,
@@ -205,15 +213,29 @@ void main() {
       expect(chart.events.last, const ChartRangeChanged(ChartRange.m6));
     });
 
-    testWidgets('over a note leaves the ranges whole, whatever the way back '
-        'says', (tester) async {
-      await pump(tester, isOverNote: true, surface: const Size(700, 480));
-      expect(find.byType(ShellBackButton), findsWidgets);
-      expect(
-        tester.getSize(ranges).width,
-        greaterThanOrEqualTo(ChartMetrics.rangeSegmentMinWidth * 5),
-      );
-    });
+    for (final (width, isNamed) in [
+      (700.0, false),
+      (900.0, false),
+      (1280.0, true),
+    ]) {
+      testWidgets('over a note ${isNamed ? 'names' : 'does not name'} it on '
+          'the way back in a window of ${width.round()}, and the ranges stay '
+          'whole', (tester) async {
+        await pump(tester, isOverNote: true, surface: Size(width, 480));
+        final back = tester.widget<ShellBackButton>(
+          find.descendant(
+            of: find.byType(ChartPage),
+            matching: find.byType(ShellBackButton),
+          ),
+        );
+        expect(back.title, 'Morning weigh-ins');
+        expect(back.labelWidth, isNamed ? greaterThan(0) : 0);
+        expect(
+          tester.getSize(ranges).width,
+          greaterThanOrEqualTo(ChartMetrics.rangeSegmentMinWidth * 5),
+        );
+      });
+    }
 
     for (final language in ['en', 'de', 'ro']) {
       for (final scale in [1.0, 1.3, 2.0]) {
@@ -368,22 +390,104 @@ void main() {
     });
   });
 
-  testWidgets(
-    'a chart is in front behind another app, and not in a window that '
-    'is away',
-    (tester) async {
+  group('the app behind another', () {
+    void become(WidgetTester tester, AppLifecycleState state) =>
+        tester.binding.handleAppLifecycleStateChanged(state);
+
+    Future<void> open(WidgetTester tester) async {
+      await pump(tester);
+      addTearDown(() => become(tester, AppLifecycleState.resumed));
+    }
+
+    const shown = ChartVisibilityChanged(true);
+    const away = ChartVisibilityChanged(false);
+
+    testWidgets('leaves a chart in front, and a window that is away does '
+        'not', (tester) async {
+      await open(tester);
+      become(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      expect(chart.events, isEmpty);
+      become(tester, AppLifecycleState.hidden);
+      await tester.pump();
+      expect(chart.events, [away]);
+    });
+
+    testWidgets('has the chart ask its day anew as the app comes back, in '
+        'view all the while', (tester) async {
+      await open(tester);
+      become(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      become(tester, AppLifecycleState.resumed);
+      await tester.pump();
+      expect(chart.events, [shown]);
+      expect(looksRead, 2, reason: 'and the calendar its look');
+    });
+
+    testWidgets('has a window that was away tell the chart once as it comes '
+        'back', (tester) async {
+      await open(tester);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        become(tester, state);
+        await tester.pump();
+      }
+      expect(chart.events, [away, shown]);
+    });
+  });
+
+  group('a chart in view as the day turns', () {
+    const longerThanADay = Duration(hours: 25);
+
+    testWidgets('asks the day, and again the day after', (tester) async {
+      await pump(tester);
+      await tester.pump(longerThanADay);
+      expect(chart.events.toSet(), {const ChartVisibilityChanged(true)});
+      final asked = chart.events.length;
+      await tester.pump(longerThanADay);
+      expect(chart.events.length, greaterThan(asked));
+    });
+
+    testWidgets('does not once its window is away', (tester) async {
       await pump(tester);
       addTearDown(
         () => tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         ),
       );
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await tester.pump();
-      expect(chart.events.whereType<ChartVisibilityChanged>(), isEmpty);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      await tester.pump();
+      chart.events.clear();
+      await tester.pump(longerThanADay);
+      expect(chart.events, isEmpty);
+    });
+
+    testWidgets('does not under another page, nor once it is gone', (
+      tester,
+    ) async {
+      await pump(tester);
+      unawaited(
+        AppNavigator.rootPush<void>(
+          const StubPage('note'),
+          destination: SeatedListHarness.notePlace('s1', folderId: 'training'),
+          from: ShellColumn.detail,
+        ),
+      );
+      await SeatedListHarness.settle(tester);
       expect(chart.events, [const ChartVisibilityChanged(false)]);
-    },
-  );
+      await tester.pump(longerThanADay);
+      expect(chart.events, hasLength(1));
+
+      await seated.openAllNotes(tester);
+      expect(find.byType(ChartPage, skipOffstage: false), findsNothing);
+      await tester.pump(longerThanADay);
+      expect(chart.events, hasLength(1));
+    });
+  });
 }

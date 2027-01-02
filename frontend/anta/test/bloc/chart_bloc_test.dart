@@ -1596,6 +1596,19 @@ void main() {
       expect(ready.window.lastDay, tomorrow);
     });
 
+    test('said to be in front again, a chart in view all the while takes the '
+        'new day', () async {
+      bloc.add(const ChartOpened());
+      await pumpEventQueue();
+      data.today = tomorrow;
+
+      bloc.add(const ChartVisibilityChanged(true));
+      await pumpEventQueue();
+
+      expect(data.reads, hasLength(2));
+      expect((bloc.state as ChartReady).today, tomorrow);
+    });
+
     test('back in front on the same day: no read and no state', () async {
       await openAndCover();
       final states = listen();

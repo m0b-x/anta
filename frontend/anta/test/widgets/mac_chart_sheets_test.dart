@@ -26,6 +26,7 @@ import 'package:anta/widgets/chart_setup_sheet.dart';
 import 'package:anta/widgets/chart_timeframe_sheet.dart';
 import 'package:anta/widgets/chart_value_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/form_sheet_presenter.dart';
 
 import 'support/chart_page_robot.dart';
 import 'support/layout_errors.dart';
@@ -65,6 +66,7 @@ void main() {
     Locale locale = const Locale('en'),
     double textScale = 1,
     Brightness brightness = Brightness.light,
+    Future<CalendarAppearance> Function() look = _plainLook,
   }) async {
     service = FakeChartService([weight, measurements]);
     charts = RecordingChartsBloc(service)..add(const ChartsOpened());
@@ -92,6 +94,7 @@ void main() {
           chart: weight,
           chartBloc: chart,
           chartsBloc: charts,
+          calendarAppearance: look,
           flow: ChartSetupFlow(
             resolveNotes: (ids) async => [
               for (final id in ids) ChartNoteEntry(id: id, title: 'Body log'),
@@ -218,6 +221,27 @@ void main() {
       await open(tester);
       await tap(tester, SemanticsIds.chartTimeframeFrom);
       expect(isPopover(tester, CalendarDatePickerSheet), isTrue);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CalendarDatePickerSheet),
+          matching: find.text('15'),
+        ),
+      );
+      await flush(tester);
+      expect(find.byType(CalendarDatePickerSheet), findsNothing);
+      await tap(tester, SemanticsIds.chartTimeframeDone);
+      final window = readyOf(weight, chartDataOf([weightYear()])).window;
+      final from = chartDateOfDay(window.firstDay);
+      expect(
+        chart.events.single,
+        ChartRangeChanged(
+          ChartRange.custom,
+          span: ChartSpan(
+            firstDay: chartDayOfDate(DateTime.utc(from.year, from.month, 15)),
+            lastDay: window.lastDay,
+          ),
+        ),
+      );
     });
   });
 
@@ -327,6 +351,71 @@ void main() {
     }
   });
 
+  testWidgets('Edit by the keys has them back as its panel is left', (
+    tester,
+  ) async {
+    await pump(tester);
+    final edit = find.descendant(
+      of: byId(SemanticsIds.chartEdit),
+      matching: find.byType(IconButton),
+    );
+    bool hasKeys() {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      return focused?.findAncestorWidgetOfExactType<IconButton>() ==
+          tester.widget(edit);
+    }
+
+    for (var steps = 0; !hasKeys() && steps < 40; steps++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(hasKeys(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await flush(tester);
+    expect(find.byType(ChartSetupSheet), findsOneWidget);
+    expect(hasKeys(), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await flush(tester);
+    expect(find.byType(ChartSetupSheet), findsNothing);
+    expect(hasKeys(), isTrue);
+  });
+
+  group('a page that leaves', () {
+    testWidgets('opens nothing for what it still waited for', (tester) async {
+      final look = Completer<CalendarAppearance>();
+      await pump(tester, look: () => look.future);
+      await tap(tester, SemanticsIds.chartRangeCustom);
+      expect(find.byType(ChartTimeframeSheet), findsNothing);
+      service.relist([measurements]);
+      await tester.runAsync(pumpEventQueue);
+      // Before the frame in which it goes.
+      expect(find.byType(ChartPage), findsOneWidget);
+      final navigator = Navigator.of(
+        tester.element(find.byType(ChartPage)),
+        rootNavigator: true,
+      );
+      final top = topRouteOf(navigator);
+      look.complete(const CalendarAppearance());
+      await tester.runAsync(pumpEventQueue);
+      expect(topRouteOf(navigator), same(top));
+      await flush(tester);
+      expect(find.byType(ChartPage), findsNothing);
+      expect(find.byType(ChartTimeframeSheet), findsNothing);
+      expect(seated.controller.isInFront, isTrue);
+    });
+
+    testWidgets('takes its setup with it by any road', (tester) async {
+      await pump(tester);
+      await tap(tester, SemanticsIds.chartEdit);
+      expect(find.byType(ChartSetupSheet), findsOneWidget);
+      ShellSeat.of(tester.element(find.byType(ChartPage)))!.seat.leave();
+      await flush(tester);
+      expect(find.byType(ChartPage), findsNothing);
+      expect(find.byType(ChartSetupSheet), findsNothing);
+      expect(seated.controller.isInFront, isTrue);
+    });
+  });
+
   group('a chart deleted elsewhere takes with it', () {
     Future<void> delete(WidgetTester tester) async {
       service.relist([measurements]);
@@ -418,3 +507,5 @@ void main() {
     });
   });
 }
+
+Future<CalendarAppearance> _plainLook() async => const CalendarAppearance();

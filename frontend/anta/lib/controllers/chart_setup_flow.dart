@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/charts/charts_bloc.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/chart_note_entry.dart';
@@ -136,7 +137,9 @@ class ChartSetupFlow {
   }) async {
     _open = true;
     try {
-      FocusManager.instance.primaryFocus?.unfocus();
+      // The phone's keyboard would come up again behind the sheet. The Mac
+      // leaves the keys where they are, to come back there as the panel closes.
+      if (!MacLayout.active) FocusManager.instance.primaryFocus?.unfocus();
       return await ChartSetupSheet.show(
         context,
         initial: initial,

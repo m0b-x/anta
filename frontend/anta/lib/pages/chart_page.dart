@@ -162,6 +162,13 @@ class _ChartPageState extends State<ChartPage>
   bool _covered = false;
   late bool _toldInFront;
 
+  /// On the Mac: the app went behind another with the chart in view, which the
+  /// bloc is told nothing of.
+  bool _isBehind = false;
+
+  /// Fires when the day turns, while the chart can be seen ([_awaitDayTurn]).
+  Timer? _dayTurn;
+
   /// Set once the chart was asked to open, on the first route the page
   /// learns: only then is it known whether a page already covers it.
   bool _opened = false;
@@ -169,6 +176,11 @@ class _ChartPageState extends State<ChartPage>
   /// Set once the page has asked to leave: a delete taken here and the store
   /// relisting without the chart both lead out, and only one may pop.
   bool _left = false;
+
+  /// Asked with `mounted` after each await: in a column of the Mac the page is
+  /// mounted for a frame after it has left, and what it opened then would stay
+  /// over the window without it.
+  bool get _isLeaving => _left && MacLayout.active;
 
   /// What the shown state draws, computed once per state and language.
   _ChartView? _view;
@@ -221,6 +233,8 @@ class _ChartPageState extends State<ChartPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cursor.dispose();
+    _dayTurn?.cancel();
+    if (MacLayout.active) _own.closeAfterFrame();
     if (_ownsChart) unawaited(_chart.close());
     if (_ownsCharts) unawaited(ChartActions.letGo(_charts));
     super.dispose();
@@ -228,8 +242,10 @@ class _ChartPageState extends State<ChartPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final comesBack = _isBehind && state == AppLifecycleState.resumed;
+    _isBehind = _toldInFront && state == AppLifecycleState.inactive;
     _resumed = _isInFront(state);
-    _tellInFront();
+    _tellInFront(again: comesBack);
   }
 
   /// A phone shows one app. A window of the Mac stands beside another app's
@@ -257,12 +273,31 @@ class _ChartPageState extends State<ChartPage>
     if (_seat != null && !_covered) ChartViewMemory.showed(widget.chart.id);
   }
 
-  void _tellInFront() {
+  /// Tells the bloc where that has changed, and [again] where the chart is in
+  /// front still: it then asks the day and the week's start anew.
+  void _tellInFront({bool again = false}) {
     final inFront = _resumed && !_covered;
-    if (inFront == _toldInFront || _chart.isClosed) return;
+    _awaitDayTurn(inFront);
+    if (inFront == _toldInFront && !(inFront && again)) return;
+    if (_chart.isClosed) return;
     _toldInFront = inFront;
     _chart.add(ChartVisibilityChanged(inFront));
     if (inFront) _appearance = _readAppearance(kept: _appearance);
+  }
+
+  /// A chart of the Mac can stand in view over midnight with nothing to bring
+  /// it back to the front (K9), so it takes its new day by the clock, as the
+  /// sidebar does. The phone's moves when it is next in front, never by a timer.
+  void _awaitDayTurn(bool inFront) {
+    _dayTurn?.cancel();
+    _dayTurn = null;
+    if (!inFront || !MacLayout.active) return;
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _dayTurn = Timer(
+      tomorrow.difference(now),
+      () => _tellInFront(again: true),
+    );
   }
 
   /// The calendar's look; where it cannot be read, the look [kept] from the
@@ -351,7 +386,7 @@ class _ChartPageState extends State<ChartPage>
             _chart.state.chart,
       ),
     );
-    if (saved != null && mounted && !_chart.isClosed) {
+    if (saved != null && mounted && !_isLeaving && !_chart.isClosed) {
       _chart.add(ChartRedefined(saved));
     }
   }
@@ -367,7 +402,7 @@ class _ChartPageState extends State<ChartPage>
         chart: _chart.state.chart,
       ),
     );
-    if (!mounted) return;
+    if (!mounted || _isLeaving) return;
     if (deleted ?? false) {
       _leave();
     } else if (MacLayout.active) {
@@ -424,7 +459,7 @@ class _ChartPageState extends State<ChartPage>
         ],
       ),
     );
-    if (action == null || !mounted) return;
+    if (action == null || !mounted || _isLeaving) return;
     // Looked for again: a pull may have moved it under the open menu.
     final now = ChartActions.shownIn(_charts);
     final from = placeIn(now);
@@ -480,7 +515,7 @@ class _ChartPageState extends State<ChartPage>
     final ChartSpan? picked;
     try {
       final appearance = await _appearance;
-      if (!mounted) return;
+      if (!mounted || _isLeaving) return;
       picked = await _own.hold(
         context,
         () => ChartTimeframeSheet.show(
@@ -494,7 +529,7 @@ class _ChartPageState extends State<ChartPage>
     } finally {
       _sheetOpen = false;
     }
-    if (picked == null || !mounted || _chart.isClosed) return;
+    if (picked == null || !mounted || _isLeaving || _chart.isClosed) return;
     // Left as it was opened it is no pick, by whatever way: a range that ends
     // today would stand still from then on. The phone's Done is one.
     if (MacLayout.active && picked == initial) return;

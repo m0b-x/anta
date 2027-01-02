@@ -592,7 +592,9 @@ class _ChartRow extends StatelessWidget {
         type: MaterialType.card,
         clipBehavior: Clip.antiAlias,
         color: colorScheme.rowGroup,
-        borderRadius: BorderRadius.all(Radius.circular(RowMetrics.groupRadius)),
+        borderRadius: BorderRadius.all(
+          Radius.circular(RowMetrics.groupRadius),
+        ),
         child: row,
       );
     }

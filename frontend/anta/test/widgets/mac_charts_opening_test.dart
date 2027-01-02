@@ -243,6 +243,25 @@ void main() {
     expect(beside(), isEmpty);
   });
 
+  for (final isReplayed in [false, true]) {
+    testWidgets('once the launch has ended '
+        '${isReplayed ? 'is what it opened' : 'comes'}', (tester) async {
+      await pump(tester);
+      final history = NavigationHistoryService();
+      GetIt.I.registerSingleton(history);
+      await openCharts(tester);
+      expect(beside(), isEmpty);
+      if (isReplayed) {
+        unawaited(
+          openFrom(tester.element(find.byType(ChartsPage)), measurements),
+        );
+      }
+      history.beginRecording();
+      await flush(tester);
+      expect(beside(), [isReplayed ? 'c2' : 'c1']);
+    });
+  }
+
   testWidgets('is none where no chart can be read', (tester) async {
     await pump(tester, listed: [newer]);
     await openCharts(tester);

@@ -95,14 +95,17 @@ class _MacChartsState extends State<_MacCharts> {
     if (listed == null || !mounted || _page._charts.state is! ChartsReady) {
       return;
     }
+    if (_isLaunching) {
+      _askAfterLaunch();
+      return;
+    }
     _listed = null;
     unawaited(listed.cancel());
     final shell = _shell!;
     if (!shell.isInFront ||
         !ShellSeat.of(context)!.seat.isShown ||
         shell.picked != null ||
-        shell.stackOf(ShellColumn.detail).isNotEmpty ||
-        _isLaunching) {
+        shell.stackOf(ShellColumn.detail).isNotEmpty) {
       return;
     }
     final readable = [
@@ -115,6 +118,21 @@ class _MacChartsState extends State<_MacCharts> {
         readable.firstOrNull;
     if (chart != null) _open(chart.id);
   }
+
+  /// Charts can be picked while the launch still reads, and its chart comes once
+  /// that has ended. Nothing says when, so it is looked at with each frame.
+  void _askAfterLaunch() {
+    if (_asksAfterLaunch) return;
+    _asksAfterLaunch = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _asksAfterLaunch = false;
+        _openBeside();
+      })
+      ..scheduleFrame();
+  }
+
+  bool _asksAfterLaunch = false;
 
   /// Whether the launch still reads where the app was left: a page that moves
   /// meanwhile calls its replay off.
