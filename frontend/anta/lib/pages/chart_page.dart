@@ -41,6 +41,7 @@ import '../widgets/charts/series_plot_words.dart';
 import '../widgets/charts/series_readout.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/own_routes.dart';
 import '../widgets/route_subscription.dart';
 import '../widgets/unified_app_bars.dart';
 
@@ -181,6 +182,9 @@ class _ChartPageState extends State<ChartPage>
   /// The Timeframe sheet is opening or open: a second tap opens nothing.
   bool _sheetOpen = false;
 
+  /// What the page has opened over the window.
+  final OwnRoutes _own = OwnRoutes();
+
   /// The window line's fixed templates, kept per language and year.
   ({AppLocalizations l10n, int year, List<String> labels})? _lineTemplates;
 
@@ -244,7 +248,13 @@ class _ChartPageState extends State<ChartPage>
   @override
   void didPopNext() {
     _covered = false;
+    _rememberShown();
     _tellInFront();
+  }
+
+  /// Charts opens on this one again, for as long as the app runs (K2).
+  void _rememberShown() {
+    if (_seat != null && !_covered) ChartViewMemory.showed(widget.chart.id);
   }
 
   void _tellInFront() {
@@ -273,6 +283,7 @@ class _ChartPageState extends State<ChartPage>
   void _onRoute(ModalRoute<dynamic> route) {
     _route = route;
     _covered = !(_seat?.isShown ?? AppNavigator.isTopPageRoute(route));
+    _rememberShown();
     _tellInFront();
     if (_opened || _chart.isClosed) return;
     _opened = true;
@@ -308,13 +319,14 @@ class _ChartPageState extends State<ChartPage>
   ///
   /// In a column it goes from there alone ([ColumnSeat.leave]), from under
   /// another page too, and the detail is empty where it was the only one.
-  /// Whatever is over the window is not known to be this page's, and stays: a
-  /// setup opened from it finds its list closed and writes nothing.
+  /// What it opened goes first there too, and of all that is over the window
+  /// that alone ([_own]): a question of another page's stays to be answered.
   void _leave() {
     final route = _route;
     if (_left || !mounted || route == null || !route.isActive) return;
     _left = true;
     if (_seat case final seat?) {
+      _own.close();
       seat.leave();
       return;
     }
@@ -329,12 +341,15 @@ class _ChartPageState extends State<ChartPage>
 
   Future<void> _edit() async {
     final charts = _charts.state;
-    final saved = await _flow.edit(
+    final saved = await _own.hold(
       context,
-      charts: _charts,
-      chart:
-          (charts is ChartsReady ? _listedIn(charts) : null) ??
-          _chart.state.chart,
+      () => _flow.edit(
+        context,
+        charts: _charts,
+        chart:
+            (charts is ChartsReady ? _listedIn(charts) : null) ??
+            _chart.state.chart,
+      ),
     );
     if (saved != null && mounted && !_chart.isClosed) {
       _chart.add(ChartRedefined(saved));
@@ -344,10 +359,13 @@ class _ChartPageState extends State<ChartPage>
   /// A delete the store took leaves at once, and the list relisting without it
   /// then finds the page already leaving.
   Future<void> _delete() async {
-    final deleted = await ChartActions.delete(
+    final deleted = await _own.hold(
       context,
-      charts: _charts,
-      chart: _chart.state.chart,
+      () => ChartActions.delete(
+        context,
+        charts: _charts,
+        chart: _chart.state.chart,
+      ),
     );
     if (!mounted) return;
     if (deleted ?? false) {
@@ -366,42 +384,45 @@ class _ChartPageState extends State<ChartPage>
         shown.indexWhere((chart) => chart.id == id);
     final shown = ChartActions.shownIn(_charts);
     final at = placeIn(shown);
-    final action = await showFormMenu<_ChartAction>(
-      anchor,
-      isChoice: false,
-      selected: null,
-      menuWidth: FormMetrics.menuWidth,
-      items: [
-        FormMenuItem(
-          value: _ChartAction.rename,
-          label: l10n.rename,
-          icon: Icons.drive_file_rename_outline_rounded,
-          identifier: SemanticsIds.chartMoreRename,
-          enabled: at >= 0,
-        ),
-        FormMenuItem(
-          value: _ChartAction.up,
-          label: l10n.vocabularyMoveUp,
-          icon: Icons.arrow_upward_rounded,
-          identifier: SemanticsIds.chartMoreUp,
-          enabled: at > 0,
-        ),
-        FormMenuItem(
-          value: _ChartAction.down,
-          label: l10n.vocabularyMoveDown,
-          icon: Icons.arrow_downward_rounded,
-          identifier: SemanticsIds.chartMoreDown,
-          enabled: at >= 0 && at < shown.length - 1,
-        ),
-        FormMenuItem(
-          value: _ChartAction.delete,
-          label: l10n.delete,
-          icon: Icons.delete_outline_rounded,
-          identifier: SemanticsIds.chartDelete,
-          color: Theme.of(context).colorScheme.error,
-          dividerBefore: true,
-        ),
-      ],
+    final action = await _own.hold(
+      context,
+      () => showFormMenu<_ChartAction>(
+        anchor,
+        isChoice: false,
+        selected: null,
+        menuWidth: FormMetrics.menuWidth,
+        items: [
+          FormMenuItem(
+            value: _ChartAction.rename,
+            label: l10n.rename,
+            icon: Icons.drive_file_rename_outline_rounded,
+            identifier: SemanticsIds.chartMoreRename,
+            enabled: at >= 0,
+          ),
+          FormMenuItem(
+            value: _ChartAction.up,
+            label: l10n.vocabularyMoveUp,
+            icon: Icons.arrow_upward_rounded,
+            identifier: SemanticsIds.chartMoreUp,
+            enabled: at > 0,
+          ),
+          FormMenuItem(
+            value: _ChartAction.down,
+            label: l10n.vocabularyMoveDown,
+            icon: Icons.arrow_downward_rounded,
+            identifier: SemanticsIds.chartMoreDown,
+            enabled: at >= 0 && at < shown.length - 1,
+          ),
+          FormMenuItem(
+            value: _ChartAction.delete,
+            label: l10n.delete,
+            icon: Icons.delete_outline_rounded,
+            identifier: SemanticsIds.chartDelete,
+            color: Theme.of(context).colorScheme.error,
+            dividerBefore: true,
+          ),
+        ],
+      ),
     );
     if (action == null || !mounted) return;
     // Looked for again: a pull may have moved it under the open menu.
@@ -411,7 +432,11 @@ class _ChartPageState extends State<ChartPage>
       case _ChartAction.rename when from >= 0:
         await ChartActions.sayIfRefused(
           context,
-          ChartActions.rename(context, charts: _charts, chart: now[from]),
+          _own.hold(
+            context,
+            () =>
+                ChartActions.rename(context, charts: _charts, chart: now[from]),
+          ),
         );
       case _ChartAction.up || _ChartAction.down when from >= 0:
         await ChartActions.sayIfRefused(
@@ -452,7 +477,7 @@ class _ChartPageState extends State<ChartPage>
 
   /// The Timeframe sheet on the window shown; Done shows its answer, a
   /// cancel changes nothing.
-  Future<void> _openTimeframe() async {
+  Future<void> _openTimeframe(BuildContext anchor) async {
     final initial = _view?.window;
     if (_sheetOpen || initial == null) return;
     _sheetOpen = true;
@@ -460,10 +485,15 @@ class _ChartPageState extends State<ChartPage>
     try {
       final appearance = await _appearance;
       if (!mounted) return;
-      picked = await ChartTimeframeSheet.show(
+      picked = await _own.hold(
         context,
-        initial: initial,
-        appearance: appearance,
+        () => ChartTimeframeSheet.show(
+          context,
+          anchor: anchor.mounted ? anchor : null,
+          side: FormPopoverSide.below,
+          initial: initial,
+          appearance: appearance,
+        ),
       );
     } finally {
       _sheetOpen = false;
@@ -613,7 +643,8 @@ class _ChartPageState extends State<ChartPage>
     ],
   );
 
-  /// In a column the ranges are the toolbar's, at the start of no row under it.
+  /// In a column of the Mac's shell the toolbar has the ranges, which a phone
+  /// has in a row of their own under its bar.
   PreferredSizeWidget _bar(
     BuildContext context,
     ChartState state,
@@ -678,7 +709,7 @@ class _ChartPageState extends State<ChartPage>
                   lineTemplates: _lineTemplatesOf(l10n, view.today),
                   onRange: _pickRange,
                   onStep: _step,
-                  onTimeframe: () => unawaited(_openTimeframe()),
+                  onTimeframe: (anchor) => unawaited(_openTimeframe(anchor)),
                   onEdit: () => unawaited(_edit()),
                   onRetry: _retry,
                   onOpenDay: (day) {
@@ -720,7 +751,7 @@ class _ChartBody extends StatelessWidget {
   final List<String> lineTemplates;
   final ValueChanged<ChartRange> onRange;
   final ValueChanged<int> onStep;
-  final VoidCallback onTimeframe;
+  final ValueChanged<BuildContext> onTimeframe;
   final VoidCallback onEdit;
   final VoidCallback onRetry;
   final ValueChanged<int> onOpenDay;
@@ -853,7 +884,7 @@ class _PeriodGroup extends StatelessWidget {
   final _ChartView view;
   final List<String> templates;
   final ValueChanged<int> onStep;
-  final VoidCallback onTimeframe;
+  final ValueChanged<BuildContext> onTimeframe;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -894,7 +925,7 @@ class _WindowLine extends StatelessWidget {
   final _ChartView view;
   final List<String> templates;
   final ValueChanged<int> onStep;
-  final VoidCallback onTimeframe;
+  final ValueChanged<BuildContext> onTimeframe;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -961,7 +992,7 @@ class _WindowChip extends StatelessWidget {
 
   final _ChartView view;
   final List<String> templates;
-  final VoidCallback onTimeframe;
+  final ValueChanged<BuildContext> onTimeframe;
 
   @override
   Widget build(BuildContext context) {
@@ -975,10 +1006,11 @@ class _WindowChip extends StatelessWidget {
         scaled / FormMetrics.chipFontSize < RowMetrics.compactLeadingTextScale
         ? Icons.date_range_rounded
         : null;
+    void open() => onTimeframe(context);
     Widget chipOf(String label, {required bool selected}) => FormChip(
       label: label,
       selected: selected,
-      onTap: onTimeframe,
+      onTap: open,
       glyph: glyph,
     );
     return FormCaptionSlot(
@@ -994,7 +1026,7 @@ class _WindowChip extends StatelessWidget {
           button: true,
           selected: custom,
           label: l10n.chartTimeframeSpoken(view.windowSpoken),
-          onTap: onTimeframe,
+          onTap: open,
           excludeSemantics: true,
           child: chipOf(view.windowLabel, selected: custom),
         ),

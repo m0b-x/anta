@@ -6,6 +6,7 @@ import '../constants/chart_limits.dart';
 import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_note_entry.dart';
 import '../models/chart_preview.dart';
@@ -37,6 +38,7 @@ import 'charts/chart_words.dart'
 import 'charts/computed_line_sample.dart';
 import 'charts/series_plot_painters.dart' show SeriesPlotInks;
 import 'form_rows.dart';
+import 'own_routes.dart';
 
 /// Offers the person's own notes to add to a chart (M): production passes
 /// `showNotePickerDialog(context, ownOnly: true)`, a test a fake.
@@ -186,6 +188,23 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   bool _leaving = false;
   bool _sheetOpen = false;
 
+  /// What the form has opened over itself, which goes with it.
+  final OwnRoutes _own = OwnRoutes();
+
+  /// The row whose Custom… opens the Timeframe sheet, and the three that add:
+  /// what a popover stands beside.
+  final GlobalKey _rangeRow = GlobalKey();
+  final GlobalKey _addNoteRow = GlobalKey();
+  final GlobalKey _addValueRow = GlobalKey();
+  final GlobalKey _addLineRow = GlobalKey();
+
+  /// The tap of a row that adds, as a row's own `onOpen` makes it.
+  static VoidCallback _opens(GlobalKey row, FormRowOpener open) => () {
+    final anchor = row.currentContext!;
+    settleFormFocus(anchor);
+    open(anchor);
+  };
+
   bool get _isEditing => widget.initial != null;
 
   DateTime get _today => widget.today ?? DateTime.now();
@@ -251,6 +270,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
 
   @override
   void dispose() {
+    _own.closeAfterFrame();
     _name.dispose();
     _days.removeListener(_onDaysChanged);
     _daysFocus.removeListener(_onDaysFocus);
@@ -317,8 +337,12 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
     if (_leaving) return;
     _leaving = true;
     try {
-      _blur();
-      final leave = !_isDirty || await AppDialogs.confirmDiscard(context);
+      // A phone's keyboard would stand under the question. On the Mac Keep
+      // editing hands the keys back to where they were.
+      if (!MacLayout.active) FocusManager.instance.primaryFocus?.unfocus();
+      final leave =
+          !_isDirty ||
+          await _own.hold(context, () => AppDialogs.confirmDiscard(context));
       if (!leave || !mounted) return;
       Navigator.of(context).pop();
     } finally {
@@ -387,18 +411,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
 
   // --- Notes, values and choices -------------------------------------------
 
-  /// Before every sub-sheet and picker: a name field left focused takes the
-  /// focus back when it closes, and the keyboard comes up over a form the
-  /// user had finished typing in.
-  void _blur() => FocusManager.instance.primaryFocus?.unfocus();
-
-  Future<void> _addNote() async {
+  /// From the row, as every sub-sheet and picker of the form: it has settled the
+  /// focus, or a name field left focused would take it back when this closes,
+  /// and raise the keyboard over a form the user had finished typing in.
+  Future<void> _addNote(BuildContext _) async {
     if (_sheetOpen) return;
-    _blur();
     _sheetOpen = true;
     final NoteMetadata? picked;
     try {
-      picked = await widget.pickNote(context);
+      picked = await _own.hold(context, () => widget.pickNote(context));
     } finally {
       _sheetOpen = false;
     }
@@ -428,22 +449,25 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
   /// [_removeValue]: a ✕ tapped in the same frame has moved the values
   /// already, and one that took this very value leaves Done nothing to
   /// replace.
-  Future<void> _openValue(ChartSeries? series) async {
+  Future<void> _openValue(ChartSeries? series, BuildContext anchor) async {
     if (_sheetOpen) return;
-    _blur();
     _sheetOpen = true;
     final ChartSeries? result;
     try {
-      result = await ChartValueSheet.show(
+      result = await _own.hold(
         context,
-        initial: series,
-        takenSlots: {
-          for (final each in _series)
-            if (!identical(each, series)) each.colour,
-        },
-        source: _source,
-        readPreview: widget.readPreview,
-        bucket: _bucket,
+        () => ChartValueSheet.show(
+          context,
+          anchor: anchor,
+          initial: series,
+          takenSlots: {
+            for (final each in _series)
+              if (!identical(each, series)) each.colour,
+          },
+          source: _source,
+          readPreview: widget.readPreview,
+          bucket: _bucket,
+        ),
       );
     } finally {
       _sheetOpen = false;
@@ -468,13 +492,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
 
   /// The sheet of [line], or of a new one when null, as [_openValue] opens a
   /// value's.
-  Future<void> _openLine(ChartReferenceLine? line) async {
+  Future<void> _openLine(ChartReferenceLine? line, BuildContext anchor) async {
     if (_sheetOpen) return;
-    _blur();
     _sheetOpen = true;
     final ChartReferenceLine? result;
     try {
-      result = await ChartLineSheet.show(context, initial: line);
+      result = await _own.hold(
+        context,
+        () => ChartLineSheet.show(context, anchor: anchor, initial: line),
+      );
     } finally {
       _sheetOpen = false;
     }
@@ -499,17 +525,22 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
 
   /// The Dates sheet on the chart's format, counted over its notes as they
   /// stand: Done replaces the format, a cancel keeps it.
-  Future<void> _openDates() async {
+  Future<void> _openDates(BuildContext anchor) async {
     if (_sheetOpen) return;
-    _blur();
     _sheetOpen = true;
     final ({String? dates})? result;
     try {
-      result = await ChartDatesSheet.show(
+      result = await _own.hold(
         context,
-        dates: _dates,
-        counts: _noteIds.isEmpty ? null : widget.countDates(List.of(_noteIds)),
-        today: widget.today,
+        () => ChartDatesSheet.show(
+          context,
+          anchor: anchor,
+          dates: _dates,
+          counts: _noteIds.isEmpty
+              ? null
+              : widget.countDates(List.of(_noteIds)),
+          today: widget.today,
+        ),
       );
     } finally {
       _sheetOpen = false;
@@ -531,17 +562,21 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       return;
     }
     if (_sheetOpen) return;
-    _blur();
     _sheetOpen = true;
     final ChartSpan? picked;
     try {
       final appearance = await _calendarAppearance();
       if (!mounted) return;
-      picked = await ChartTimeframeSheet.show(
+      picked = await _own.hold(
         context,
-        initial: _span ?? chartWindowOf(_range, today: chartDayOfDate(_today)),
-        appearance: appearance,
-        today: widget.today,
+        () => ChartTimeframeSheet.show(
+          context,
+          anchor: _rangeRow.currentContext,
+          initial:
+              _span ?? chartWindowOf(_range, today: chartDayOfDate(_today)),
+          appearance: appearance,
+          today: widget.today,
+        ),
       );
     } finally {
       _sheetOpen = false;
@@ -567,6 +602,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         ? chartWindowSpoken(l10n, span, today: today)
         : chartRangeSpoken(l10n, _range);
     return FormMenuRow<ChartRange>(
+      key: _rangeRow,
       glyph: Icons.history_rounded,
       label: l10n.chartOpensOn,
       value: value,
@@ -829,7 +865,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       singleLine: true,
       showChevron: false,
       identifier: SemanticsIds.chartSetupValue(i),
-      onTap: () => _openValue(series),
+      onOpen: (row) => _openValue(series, row),
       trailingButton: FormTrailingButton(
         icon: Icons.close_rounded,
         tooltip: l10n.remove,
@@ -940,7 +976,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
       singleLine: true,
       showChevron: false,
       identifier: SemanticsIds.chartSetupLine(i),
-      onTap: () => _openLine(line),
+      onOpen: (row) => _openLine(line, row),
       trailingButton: FormTrailingButton(
         icon: Icons.close_rounded,
         tooltip: l10n.remove,
@@ -1005,7 +1041,8 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
         ],
       ),
       body: [
-        Expanded(
+        Flexible(
+          fit: MacLayout.active ? FlexFit.loose : FlexFit.tight,
           child: _hairline.watch(
             child: SingleChildScrollView(
               controller: _reveal.controller,
@@ -1055,11 +1092,12 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       for (var i = 0; i < _noteIds.length; i++)
                         _buildNote(l10n, colorScheme, i),
                       FormActionRow(
+                        key: _addNoteRow,
                         glyph: Icons.add_rounded,
                         label: l10n.chartAddNote,
                         identifier: SemanticsIds.chartSetupAddNote,
                         onTap: _noteIds.length < ChartLimits.maxNotes
-                            ? _addNote
+                            ? _opens(_addNoteRow, _addNote)
                             : null,
                       ),
                     ],
@@ -1070,11 +1108,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       for (var i = 0; i < _series.length; i++)
                         _buildValue(l10n, inks, i),
                       FormActionRow(
+                        key: _addValueRow,
                         glyph: Icons.add_rounded,
                         label: l10n.chartAddValue,
                         identifier: SemanticsIds.chartSetupAddValue,
                         onTap: _series.length < ChartLimits.maxSeries
-                            ? () => _openValue(null)
+                            ? _opens(
+                                _addValueRow,
+                                (row) => _openValue(null, row),
+                              )
                             : null,
                       ),
                     ],
@@ -1087,11 +1129,15 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                       for (var i = 0; i < _lines.length; i++)
                         _buildLine(l10n, i),
                       FormActionRow(
+                        key: _addLineRow,
                         glyph: Icons.add_rounded,
                         label: l10n.chartReferenceAdd,
                         identifier: SemanticsIds.chartSetupAddLine,
                         onTap: _lines.length < ChartLimits.maxLines
-                            ? () => _openLine(null)
+                            ? _opens(
+                                _addLineRow,
+                                (row) => _openLine(null, row),
+                              )
                             : null,
                       ),
                     ],
@@ -1107,7 +1153,7 @@ class _ChartSetupSheetState extends State<ChartSetupSheet> {
                         value: dates.value,
                         valueTemplates: dates.templates,
                         valueColor: _datesReadable ? null : colorScheme.error,
-                        onTap: _openDates,
+                        onOpen: _openDates,
                         identifier: SemanticsIds.chartSetupDates,
                       ),
                       _buildOpensOn(l10n),

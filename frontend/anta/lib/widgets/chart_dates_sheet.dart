@@ -39,9 +39,11 @@ class ChartDatesSheet extends StatefulWidget {
     required this.today,
   });
 
-  /// `(dates: null)` is Any date; `null` is a cancel. [today] is for tests.
+  /// `(dates: null)` is Any date; `null` is a cancel. [anchor] is
+  /// [showFormSheet]'s: the row whose format it is. [today] is for tests.
   static Future<({String? dates})?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required String? dates,
     required Future<Map<String, int>>? counts,
     DateTime? today,
@@ -53,6 +55,7 @@ class ChartDatesSheet extends StatefulWidget {
     return showFormSheet<({String? dates})>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       // Opened from the setup while it may still be settling.
       builder: (_) => FormSheetSemanticsRefresh(
         child: ChartDatesSheet(
@@ -88,6 +91,10 @@ class _ChartDatesSheetState extends State<ChartDatesSheet> {
 
   late int _choice;
 
+  /// What the sheet opened on, by which a popover tells a format that was
+  /// touched from one that was only looked at.
+  late final (int, String) _opened;
+
   /// The custom field compiled as it reads now, once per keystroke.
   late CompiledNoteChartDateFormat _compiled;
 
@@ -107,6 +114,7 @@ class _ChartDatesSheetState extends State<ChartDatesSheet> {
         ? premade
         : _custom;
     _field = TextEditingController(text: _choice == _custom ? dates : '');
+    _opened = (_choice, _field.text);
     _compiled = NoteChartDateFormat.compile(_field.text);
     _field.addListener(_onFieldChanged);
     _fieldFocus.addListener(_onFieldFocus);
@@ -233,7 +241,16 @@ class _ChartDatesSheetState extends State<ChartDatesSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.chartDates,
+    child: FormPopoverDraft(
+      primaryAction: () => _canFinish ? _done : null,
+      isClean: () => (_choice, _field.text) == _opened,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final clearance = math.max(

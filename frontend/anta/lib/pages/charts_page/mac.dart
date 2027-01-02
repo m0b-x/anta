@@ -42,10 +42,17 @@ class _MacChartsState extends State<_MacCharts> {
     super.initState();
     _openId = _topmost;
     _shell?.addListener(_look);
+    if (_page.widget._opensWithChart && _shell != null) {
+      _listed = _page._charts.stream.listen((_) => _openBeside());
+      // The frame first: a launch puts the chart it remembers over the list in
+      // the turn that opens the list.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openBeside());
+    }
   }
 
   @override
   void dispose() {
+    unawaited(_listed?.cancel());
     _shell?.removeListener(_look);
     _keys.dispose();
     _scroll.dispose();
@@ -74,6 +81,46 @@ class _MacChartsState extends State<_MacCharts> {
     setState(() => _openId = id);
     _keys.followOpen();
   }
+
+  /// Waits for the first list to put a chart beside it, and is null from then
+  /// on: a chart that goes later leaves the detail empty.
+  StreamSubscription<ChartsState>? _listed;
+
+  /// Opens the chart last shown, or the first that can be read, as a click on
+  /// its row does (K2). Once for each time Charts is opened, and never where
+  /// something is open already or lies over the window: whatever was picked
+  /// while the list was read is what the user wants to see.
+  void _openBeside() {
+    final listed = _listed;
+    if (listed == null || !mounted || _page._charts.state is! ChartsReady) {
+      return;
+    }
+    _listed = null;
+    unawaited(listed.cancel());
+    final shell = _shell!;
+    if (!shell.isInFront ||
+        !ShellSeat.of(context)!.seat.isShown ||
+        shell.picked != null ||
+        shell.stackOf(ShellColumn.detail).isNotEmpty ||
+        _isLaunching) {
+      return;
+    }
+    final readable = [
+      for (final chart in _page._shown)
+        if (chart.isReadable) chart,
+    ];
+    final last = ChartViewMemory.lastShown;
+    final chart =
+        readable.where((chart) => chart.id == last).firstOrNull ??
+        readable.firstOrNull;
+    if (chart != null) _open(chart.id);
+  }
+
+  /// Whether the launch still reads where the app was left: a page that moves
+  /// meanwhile calls its replay off.
+  static bool get _isLaunching =>
+      GetIt.I.isRegistered<NavigationHistoryService>() &&
+      !GetIt.I<NavigationHistoryService>().isRecording;
 
   SavedChart? _chartOf(String? id) =>
       _page._shown.where((chart) => chart.id == id).firstOrNull;

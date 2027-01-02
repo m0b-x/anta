@@ -11,6 +11,7 @@ import '../constants/chart_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/saved_list_name.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chart_preview.dart';
 import '../models/saved_chart.dart';
@@ -59,8 +60,10 @@ class ChartValueSheet extends StatefulWidget {
     this.bucket = ChartBucket.day,
   });
 
+  /// [anchor] is [showFormSheet]'s: the value's row, or the one that adds one.
   static Future<ChartSeries?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required ChartSeries? initial,
     Set<int> takenSlots = const {},
     required NotesChartSource source,
@@ -70,6 +73,7 @@ class ChartValueSheet extends StatefulWidget {
     return showFormSheet<ChartSeries>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => ChartValueSheet(
         initial: initial,
         takenSlots: takenSlots,
@@ -124,6 +128,21 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   /// value hands back the value itself, so the setup is not made dirty.
   late final ChartSeries _openedAs;
 
+  /// Everything the sheet shows as it opened, by which a popover tells a value
+  /// that was touched from one that was only looked at: a goal half typed is no
+  /// part of [_draft].
+  late final Object _openedOn;
+
+  Object get _touched => (
+    _name.text,
+    _key.text,
+    _goal.text,
+    _skip.text,
+    _mode,
+    _fold,
+    _colour,
+  );
+
   /// The last answer drawn, null until the first lands; a later read keeps
   /// it on show until its own answer replaces it (L25).
   ChartPreview? _shown;
@@ -170,6 +189,7 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
       _goal.text = _goalEntry.shownAtOpen;
       _goal.addListener(_changed);
       _openedAs = _draft;
+      _openedOn = _touched;
       if (_answerHere() case final answer?) {
         _shown = answer;
       } else {
@@ -345,7 +365,9 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
   }
 
   void _setColour(int slot) {
-    FocusManager.instance.primaryFocus?.unfocus();
+    // A phone's keyboard would stand over the swatches. On the Mac the keys
+    // stay where they are.
+    if (!MacLayout.active) FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _colour = slot);
   }
 
@@ -374,7 +396,16 @@ class _ChartValueSheetState extends State<ChartValueSheet> {
       };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.chartValue,
+    child: FormPopoverDraft(
+      primaryAction: () => _canFinish ? _done : null,
+      isClean: () => _touched == _openedOn,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,

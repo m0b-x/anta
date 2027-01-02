@@ -5,6 +5,8 @@
 # - A chart keeps its id through an import, a note and a folder do not: those
 #   are told by their titles. The folder's second match is its row in the list,
 #   after the sidebar's.
+# - The first chart stands beside the list by itself (78_charts_page); none does
+#   once the open one is deleted.
 # - `chart-plot` is there once the chart has read its note.
 # - The relaunch needs the settle before it (04_relaunch).
 # - What another device deletes is the suites': there is no second one here.
@@ -14,11 +16,8 @@ window show
 window size 1280x800
 wait id:sidebar-list
 
-tap id:sidebar-charts --wait id:charts-title
-expect id:shell-list id:shell-detail id:charts-none-open --absent id:search-field
-shot 70_none_open
-tap id:chart-row-qa-chart-weight --wait id:chart-plot
-expect id:charts-title id:chart-row-qa-chart-measurements --absent id:charts-none-open --absent id:search-field
+tap id:sidebar-charts --wait id:chart-plot
+expect id:shell-list id:shell-detail id:charts-title id:chart-row-qa-chart-measurements --absent id:charts-none-open --absent id:search-field
 text id:chart-title --match Weight
 shot 70_beside
 tap id:chart-row-qa-chart-measurements --settle 800

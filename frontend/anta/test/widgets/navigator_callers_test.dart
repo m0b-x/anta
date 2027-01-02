@@ -57,6 +57,9 @@ void main() {
         'lib/utils/own_route.dart': {'removeRoute': 1},
         'lib/widgets/calendar_check_period_sheet.dart': {'removeRoute': 1},
         'lib/widgets/form_sheet_presenter.dart': {'popUntil': 1},
+        // Only what its owner opened itself, by its handle: never the panel,
+        // nor a page.
+        'lib/widgets/own_routes.dart': {'removeRoute': 1},
         'lib/widgets/pairing_sheet.dart': {'removeRoute': 1},
         'lib/widgets/shared_category_sheet.dart': {
           'popUntil': 1,

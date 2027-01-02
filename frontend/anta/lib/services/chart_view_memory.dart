@@ -77,6 +77,23 @@ class ChartViewMemory {
   static void reset() {
     _instance = null;
     _opening = null;
+    _lastShown = null;
+  }
+
+  static String? _lastShown;
+
+  /// The chart last shown in a column of the Mac's shell, which Charts opens on
+  /// again (K2 of `docs/macos-counters-charts.md`). Kept while the app runs and
+  /// nowhere else, and it may name a chart that is gone: whoever reads it looks
+  /// for it in the list.
+  static String? get lastShown => _lastShown;
+
+  /// Has Charts open on the chart under [chartId], until the database is
+  /// switched.
+  static void showed(String chartId) {
+    _lastShown = chartId;
+    // Here too: the memory itself may not have been opened yet.
+    DatabaseLifecycle.registerResetHandler(reset);
   }
 
   /// The Opens on a view was picked over, beside the view's own entries.

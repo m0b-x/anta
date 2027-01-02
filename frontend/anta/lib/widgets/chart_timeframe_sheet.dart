@@ -12,6 +12,7 @@ import '../models/chart_series_data.dart';
 import '../models/saved_chart.dart';
 import 'calendar_date_picker_sheet.dart';
 import 'form_rows.dart';
+import 'own_routes.dart';
 import 'value_change_highlight.dart';
 
 /// A chart's window (`docs/note-charts-specs/timeframe.md` §3): its first
@@ -39,9 +40,12 @@ class ChartTimeframeSheet extends StatefulWidget {
     required this.today,
   });
 
-  /// [today] is for tests.
+  /// [anchor] and [side] are [showFormSheet]'s: the control that shows the
+  /// window. [today] is for tests.
   static Future<ChartSpan?> show(
     BuildContext context, {
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
     required ChartSpan initial,
     required CalendarAppearance appearance,
     DateTime? today,
@@ -49,6 +53,8 @@ class ChartTimeframeSheet extends StatefulWidget {
     return showFormSheet<ChartSpan>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
+      side: side,
       // It opens the day picker over itself, and from the setup it is opened
       // from a sheet.
       builder: (_) => FormSheetSemanticsRefresh(
@@ -74,11 +80,15 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
   /// The day picker is opening or open: a second tap opens nothing.
   bool _sheetOpen = false;
 
+  /// The day picker, which goes with the sheet.
+  final OwnRoutes _own = OwnRoutes();
+
   /// The day rows' templates, kept per language and From's year.
   ({String locale, int year, List<String> days})? _templates;
 
   @override
   void dispose() {
+    _own.closeAfterFrame();
     _hairline.dispose();
     super.dispose();
   }
@@ -99,17 +109,21 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
     });
   }
 
-  Future<void> _pick({required bool from}) async {
+  Future<void> _pick(BuildContext anchor, {required bool from}) async {
     if (_sheetOpen) return;
     _sheetOpen = true;
     final DateTime? picked;
     try {
-      picked = await CalendarDatePickerSheet.pickSingle(
+      picked = await _own.hold(
         context,
-        initialDate: chartDateOfDay(from ? _first : _last),
-        firstDate: chartDateOfDay(ChartSpan.minDay),
-        lastDate: chartDateOfDay(ChartSpan.maxDay),
-        appearance: widget.appearance,
+        () => CalendarDatePickerSheet.pickSingle(
+          context,
+          anchor: anchor,
+          initialDate: chartDateOfDay(from ? _first : _last),
+          firstDate: chartDateOfDay(ChartSpan.minDay),
+          lastDate: chartDateOfDay(ChartSpan.maxDay),
+          appearance: widget.appearance,
+        ),
       );
     } finally {
       _sheetOpen = false;
@@ -159,7 +173,17 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
       };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.chartTimeframe,
+    child: FormPopoverDraft(
+      primaryAction: () => _done,
+      isClean: () =>
+          _first == widget.initial.firstDay && _last == widget.initial.lastDay,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,
@@ -210,7 +234,8 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
                           label: l10n.fromDate,
                           value: format.format(first),
                           valueTemplates: templates,
-                          onTap: () => _pick(from: true),
+                          onOpen: (row) => _pick(row, from: true),
+                          dropsFocus: false,
                           identifier: SemanticsIds.chartTimeframeFrom,
                         ),
                       ),
@@ -221,7 +246,8 @@ class _ChartTimeframeSheetState extends State<ChartTimeframeSheet> {
                           label: l10n.toDate,
                           value: format.format(chartDateOfDay(_last)),
                           valueTemplates: templates,
-                          onTap: () => _pick(from: false),
+                          onOpen: (row) => _pick(row, from: false),
+                          dropsFocus: false,
                           identifier: SemanticsIds.chartTimeframeTo,
                         ),
                       ),

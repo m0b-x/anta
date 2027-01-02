@@ -21,13 +21,16 @@ class ChartLineSheet extends StatefulWidget {
 
   const ChartLineSheet({super.key, required this.initial});
 
+  /// [anchor] is [showFormSheet]'s: the line's row, or the one that adds one.
   static Future<ChartReferenceLine?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required ChartReferenceLine? initial,
   }) {
     return showFormSheet<ChartReferenceLine>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => ChartLineSheet(initial: initial),
     );
   }
@@ -100,7 +103,18 @@ class _ChartLineSheetState extends State<ChartLineSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.chartReferenceLine,
+    child: FormPopoverDraft(
+      primaryAction: () => _at() == null ? null : _done,
+      isClean: () =>
+          _name.text == (widget.initial?.name ?? '') &&
+          _number.text == _entry.shownAtOpen,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final canFinish = _at() != null;
     final clearance = math.max(

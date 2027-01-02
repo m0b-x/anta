@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bloc/charts/charts_bloc.dart';
@@ -23,6 +24,8 @@ import '../models/saved_chart.dart';
 import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/chart_service.dart';
+import '../services/chart_view_memory.dart';
+import '../services/navigation_history_service.dart';
 import '../services/shell_controller.dart';
 import '../widgets/app_command_scope.dart';
 import '../widgets/automation_id.dart';
@@ -54,23 +57,34 @@ enum _ChartAction { edit, rename, up, down, delete }
 /// restore may build it with nothing under it. The list reads no note (N), so
 /// it lands in a frame.
 class ChartsPage extends StatefulWidget {
-  const ChartsPage({super.key}) : _bloc = null, _flow = null, _open = null;
+  const ChartsPage({super.key})
+    : _bloc = null,
+      _flow = null,
+      _open = null,
+      _opensWithChart = true;
 
   /// Hands the page its bloc, the setup's flow and the chart opener, so a
   /// suite drives it with fakes. A bloc handed in is the suite's to close.
+  /// Without [opensWithChart] the Mac's list waits for a pick.
   @visibleForTesting
   const ChartsPage.forTesting({
     super.key,
     required ChartsBloc bloc,
     ChartSetupFlow? flow,
     ChartOpener? openChart,
+    bool opensWithChart = false,
   }) : _bloc = bloc,
        _flow = flow,
-       _open = openChart;
+       _open = openChart,
+       _opensWithChart = opensWithChart;
 
   final ChartsBloc? _bloc;
   final ChartSetupFlow? _flow;
   final ChartOpener? _open;
+
+  /// Whether the list in a column of the Mac's shell puts a chart beside itself
+  /// (K2 of `docs/macos-counters-charts.md`).
+  final bool _opensWithChart;
 
   @override
   State<ChartsPage> createState() => _ChartsPageState();
