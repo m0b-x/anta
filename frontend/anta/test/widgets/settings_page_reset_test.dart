@@ -21,6 +21,7 @@ import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/settings_section_list.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
 
 /// The app settings page's Reset to defaults, pinned against today's
 /// behaviour before S5 of the settings rework (`docs/settings-rework-roadmap.md`,
@@ -246,6 +247,20 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('on the Mac the rows it does not draw are written as well', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    expect(
+      find.bySemanticsIdentifier(SemanticsIds.appSettingsFolderSwipe),
+      findsNothing,
+    );
+    await resetAndAnswer(tester, SemanticsIds.sheetConfirm);
+    expect(await stored(tester), defaults);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: const MacLayoutVariant());
 
   testWidgets('cancelled keeps every value', (tester) async {
     await pumpPage(tester);

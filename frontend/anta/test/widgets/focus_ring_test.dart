@@ -10,6 +10,7 @@ import 'package:anta/constants/row_metrics.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/widgets/content_rows.dart';
+import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
 
@@ -310,6 +311,81 @@ void main() {
 
     await tabTo(tester, find.byType(IconButton));
     expect(lines(tester).single.$1.size, const Size.square(28));
+  });
+
+  /// Two buttons and a well of 48 in a box of 400 by 100, the line round it.
+  Widget several({bool within = false, bool fillsOnly = false}) => FocusRing(
+    within: within,
+    fillsOnly: fillsOnly,
+    child: SizedBox(
+      height: 100,
+      child: Row(
+        children: [
+          TextButton(onPressed: nothing, child: const Text('One')),
+          TextButton(onPressed: nothing, child: const Text('Two')),
+          InkWell(onTap: nothing, child: const SizedBox.square(dimension: 48)),
+        ],
+      ),
+    ),
+  );
+
+  testWidgets('within, is round the whole while any part has the focus', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    await pump(tester, several(within: true));
+    const whole = Rect.fromLTWH(0, 0, 400, 100);
+    bool isRoundIt() => lines(tester).any((line) => line.$1 == whole);
+    expect(isRoundIt(), isFalse);
+    for (var i = 0; i < 3; i++) {
+      await tab(tester);
+      expect(isRoundIt(), isTrue, reason: '$i');
+    }
+    await tester.tapAt(const Offset(600, 500));
+    await tester.pumpAndSettle();
+    expect(isRoundIt(), isFalse);
+  });
+
+  testWidgets('for what fills it alone, is not there for a part', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    for (final (fillsOnly, count) in [(true, 0), (false, 1)]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, several(fillsOnly: fillsOnly));
+      await tabTo(tester, find.byType(InkWell).last);
+      expect(lines(tester), hasLength(count));
+    }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pump(
+      tester,
+      FocusRing(
+        fillsOnly: true,
+        child: InkWell(onTap: nothing, child: const SizedBox(height: 48)),
+      ),
+    );
+    await tab(tester);
+    expect(lines(tester).single.$1, const Rect.fromLTWH(0, 0, 400, 48));
+  });
+
+  testWidgets('is there through an ExcludeFocus that lets the keys by', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    for (final isHeld in [true, false]) {
+      await pump(
+        tester,
+        FocusRing(
+          child: ExcludeFocus(
+            excluding: isHeld,
+            child: InkWell(onTap: nothing, child: const SizedBox(height: 48)),
+          ),
+        ),
+      );
+      await tab(tester);
+      expect(lines(tester), hasLength(isHeld ? 0 : 1));
+    }
   });
 
   testWidgets('follows the corners of a row\'s place in its group', (

@@ -572,7 +572,10 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
             if (initial != null) ...[
               _PreviewDot(
                 color: Color(initial),
-                tooltip: l10n.colorPickerCurrent,
+                tooltip: MacLayout.words(
+                  phone: l10n.colorPickerCurrent,
+                  mac: l10n.colorPickerCurrentMac,
+                ),
                 onTap: _revertToInitial,
               ),
               // The dots' 48 dp targets leave the arrow its own air on

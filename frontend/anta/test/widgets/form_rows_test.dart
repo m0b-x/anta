@@ -8230,6 +8230,36 @@ void main() {
       expect((style.fontSize, style.fontWeight), (14, FontWeight.w500));
     });
 
+    for (final isMac in const [false, true]) {
+      testWidgets('has its button\'s size where another header says it is one, '
+          'and a body\'s button the phone\'s (Mac: $isMac)', (tester) async {
+        if (isMac) useMacLayout(tester);
+        final button = FormHeaderTextButton(label: 'Save', onPressed: () {});
+        Future<(double, double?, FontWeight?)> sizesOf(Widget child) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light(),
+              home: Center(child: child),
+            ),
+          );
+          final style = drawn(tester, 'Save').text.style!;
+          return (
+            tester.getSize(find.byType(TextButton)).height,
+            style.fontSize,
+            style.fontWeight,
+          );
+        }
+
+        final fontSize = isMac ? 13.0 : 14.0;
+        final body = (48.0, fontSize, FontWeight.w500);
+        expect(await sizesOf(button), body);
+        expect(
+          await sizesOf(FormHeaderActions(child: button)),
+          isMac ? (28.0, fontSize, FontWeight.w600) : body,
+        );
+      });
+    }
+
     for (final locale in const [Locale('de'), Locale('ro')]) {
       testWidgets('stands on one line of a popover at 2.0 in '
           '${locale.languageCode}', (tester) async {

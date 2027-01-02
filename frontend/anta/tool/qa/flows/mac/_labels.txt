@@ -68,3 +68,6 @@ Session 2
 Search tag: #food
 # 46_delete_held_and_unseen: what no note but Session 2 says.
 Deadlift
+# The button of basic.json's one counter that counts per note: the page it opens
+# covers the window, in 03_pushed_page, 08_back and 22_menu_go.
+Tap to manage note values

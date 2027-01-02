@@ -17,10 +17,12 @@ import 'package:anta/pages/guide_topic_page.dart';
 import 'package:anta/models/sync_guide_tries.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/widgets/event_avatar.dart';
+import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/guide_sync_try_look.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/guide_share_card_harness.dart';
 
 /// The sync book's `look` card (`docs/guide-hub-roadmap.md` §11.4): her
@@ -34,7 +36,10 @@ void main() {
   const card = GuideShareCardHarness('look');
   late AppDatabase db;
 
-  setUpAll(loadGoldenFonts);
+  setUpAll(() async {
+    await loadGoldenFonts();
+    await loadMacFontStandIn();
+  });
 
   // The page reads the money config and the palette once.
   setUp(() async {
@@ -211,6 +216,34 @@ void main() {
       });
     }
   });
+
+  // The stage is a picture of the phone (G42 of `docs/macos-settings.md`).
+  testWidgets('on the Mac the stage has the phone\'s switch and segments', (
+    tester,
+  ) async {
+    final demo = GuideSyncLookDemo(SyncGuideTries.look);
+    addTearDown(demo.dispose);
+    await card.openCard(tester, demo);
+    final stage = card.stage();
+    Finder onStage(Type type) =>
+        find.descendant(of: stage, matching: find.byType(type));
+    expect(onStage(SwitchListTile), findsWidgets);
+    expect(onStage(FormSwitch), findsNothing);
+    final looks = find.ancestor(
+      of: eventLook('plain'),
+      matching: find.byWidgetPredicate((widget) => widget is SegmentedButton),
+    );
+    expect(tester.getSize(looks).height, 48);
+    final segment = find.ancestor(
+      of: eventLook('plain'),
+      matching: find.byType(TextButton),
+    );
+    expect(
+      tester.getSize(segment).width,
+      closeTo(tester.getSize(looks).width / 3, 0.01),
+    );
+    await card.finish(tester);
+  }, variant: const MacLayoutVariant());
 
   group('the card alone', () {
     late GuideSyncLookDemo demo;

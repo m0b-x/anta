@@ -1000,7 +1000,7 @@ class Walk {
     }
     if (!_isHomeInFront) return false;
     unawaited(
-      app.shell.open(settingsPlace, page: const StubPage('over it all')),
+      app.shell.open(overWindowPlace, page: const StubPage('over it all')),
     );
     return true;
   }

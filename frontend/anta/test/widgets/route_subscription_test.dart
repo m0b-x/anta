@@ -248,7 +248,7 @@ void main() {
       expect(aware.pushes, 1);
       expect(shell.controller.isHome(routes.single), isTrue);
 
-      unawaited(shell.open(settingsPlace));
+      unawaited(shell.open(overWindowPlace));
       await tester.pumpAndSettle();
       shell.navigator.pop();
       await tester.pumpAndSettle();

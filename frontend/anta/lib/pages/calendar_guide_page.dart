@@ -6,6 +6,7 @@ import '../constants/semantics_ids.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_guide_content.dart';
 import '../services/app_navigator.dart';
+import '../services/shell_controller.dart';
 import '../utils/settings_search.dart';
 import '../widgets/calendar_guide_rows.dart';
 import '../widgets/guide_hub_list.dart';
@@ -34,6 +35,7 @@ GuideHubItem _lessonItem(AppLocalizations l10n, GuidePracticeLesson lesson) {
     open: (context) => AppNavigator.push<void>(
       context,
       CalendarGuidePracticePage(lesson: lesson),
+      kind: UnstampedPage.guideTopic,
     ),
   );
 }
@@ -147,15 +149,17 @@ class _CalendarGuidePageState extends State<CalendarGuidePage> {
         top: false,
         child: Column(
           children: [
-            Padding(
-              padding: GuideMetrics.searchFieldPadding,
-              child: SettingsSearchField(
-                controller: _searchController,
-                hint: l10n.calendarGuideSearchHint,
-                onChanged: (value) =>
-                    setState(() => _query = SettingsQuery.parse(value)),
+            // In the Mac's panel the column has the one field.
+            if (!PaneSearch.isAround(context))
+              Padding(
+                padding: GuideMetrics.searchFieldPadding,
+                child: SettingsSearchField(
+                  controller: _searchController,
+                  hint: l10n.calendarGuideSearchHint,
+                  onChanged: (value) =>
+                      setState(() => _query = SettingsQuery.parse(value)),
+                ),
               ),
-            ),
             Expanded(
               child: GuideHubList(
                 query: _query,
@@ -164,7 +168,7 @@ class _CalendarGuidePageState extends State<CalendarGuidePage> {
                 listIdentifier: SemanticsIds.calendarGuide,
                 header: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: GuideMetrics.headingInset,
                     ),
                     child: Text(

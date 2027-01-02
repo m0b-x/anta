@@ -215,8 +215,78 @@ abstract final class FormMetrics {
         settingsRowVerticalPadding,
       );
 
+  /// Around the settings kit's sections. On the Mac the first group's label
+  /// stands right under the pane's header, with the air of its own box.
+  static EdgeInsets get settingsListPadding => MacLayout.active
+      ? const EdgeInsets.fromLTRB(
+          RowMetrics.groupInset,
+          0,
+          RowMetrics.groupInset,
+          RowMetrics.groupInset,
+        )
+      : const EdgeInsets.all(RowMetrics.groupInset);
+
   /// Between a settings row's text and the control drawn under it.
   static const double settingsControlGap = 8;
+
+  /// A settings choice's label: on the Mac the toolbar's segmented switch's,
+  /// on the phone Material's.
+  ///
+  /// Nothing on the phone reads this: its choice takes the theme's label.
+  static double get settingsChoiceLabelSize => MacLayout.active ? 12 : 14;
+
+  /// Either side of a choice's label. The phone's narrows as the text grows,
+  /// as Material has it; the Mac's stays.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, and the
+  /// kit measures by a copy of that.
+  static double get settingsChoicePadding => MacLayout.active ? 10 : 12;
+
+  /// The least air above and below a choice's label. One line at 1.0 has as
+  /// much in the 28 by itself; a label of two, or a larger one, would stand
+  /// from outline to outline.
+  ///
+  /// Nothing on the phone reads this: Material's choice has none.
+  static double get settingsChoiceVerticalPadding => MacLayout.active ? 5 : 0;
+
+  /// A glyph beside a choice's label.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, and the
+  /// kit measures by a copy of that.
+  static double get settingsChoiceGlyphSize => MacLayout.active ? 14 : 18;
+
+  /// The gap after a choice's glyph.
+  ///
+  /// Nothing on the phone reads this: its choice takes Material's own, which
+  /// narrows as the text grows.
+  static double get settingsChoiceGlyphGap => MacLayout.active ? 6 : 8;
+
+  /// What makes a choice 28 high on the Mac: the widget ignores a minimum size
+  /// and takes its height from the stock 40 by its density.
+  ///
+  /// Nothing on the phone reads this: its choice takes the theme's density.
+  static VisualDensity get settingsChoiceDensity => MacLayout.active
+      ? const VisualDensity(vertical: -3)
+      : VisualDensity.standard;
+
+  /// A settings slider: as wide as its row on the phone, and on the Mac a
+  /// control at the row's end.
+  ///
+  /// Nothing on the phone reads this: its slider fills the row by itself.
+  static double get settingsSliderWidth =>
+      MacLayout.active ? 200 : double.infinity;
+  static const double settingsSliderTrackHeight = 4;
+
+  /// Nothing on the phone reads this: its slider takes Material's thumb.
+  static double get settingsSliderThumbRadius => MacLayout.active ? 8 : 10;
+
+  /// Nothing on the phone reads this: its slider takes Material's overlay.
+  static double get settingsSliderOverlayRadius => MacLayout.active ? 14 : 24;
+
+  /// As high as the overlay round the thumb.
+  ///
+  /// Nothing on the phone reads this: its slider is as high by itself.
+  static double get settingsSliderHeight => 2 * settingsSliderOverlayRadius;
 
   /// A settings row's full-width button (the Test alarm): air above and
   /// below its label and at its sides. Material's own has no vertical air
@@ -306,6 +376,12 @@ abstract final class FormMetrics {
   /// Material's box is 40 high, so unscaled it would set the height of the
   /// Mac's 40 and 50 rows.
   static double get switchScale => MacLayout.active ? 0.75 : 1;
+
+  /// Material's own air at either side of a switch's track, as the row draws
+  /// it: a row that puts the track at an inset takes this off it.
+  ///
+  /// Nothing on the phone reads this: its rows align the switch's box.
+  static double get switchTrackMargin => 4 * switchScale;
 
   /// The drag handle's target at a reorderable row's start — the trailing
   /// button's size mirrored, so a row that can be lifted keeps its two other
@@ -755,4 +831,24 @@ abstract final class FormMetrics {
   /// inside itself: a value's few lines are read whole, and the field still
   /// stands between the pinned preview and the bar over the keyboard.
   static const int generatorTextMaxLines = 4;
+
+  /// Over a banner that begins a settings page, under its search field: on the
+  /// Mac, whose list has no air of its own at the top, what makes the two 12
+  /// apart.
+  static double get settingsBannerGap =>
+      MacLayout.active ? 12 - settingsSearchPadding.bottom : 0;
+
+  /// The least air About keeps at its text's sides and over its icon on the
+  /// Mac. Material takes a dialog's [dialogInset] down to a third as the text
+  /// grows to 2.0, which put the words on the edge.
+  static const double aboutMinInset = 20;
+  static const double dialogInset = 24;
+
+  /// What About adds to Material's air at [scaler] to keep [aboutMinInset];
+  /// nothing at 1.0, and nothing on the phone.
+  static double aboutExtraInset(TextScaler scaler) {
+    if (!MacLayout.active) return 0;
+    final grown = (scaler.scale(labelSize) / labelSize - 1).clamp(0.0, 1.0);
+    return math.max(0, aboutMinInset - dialogInset * (1 - grown * 2 / 3));
+  }
 }

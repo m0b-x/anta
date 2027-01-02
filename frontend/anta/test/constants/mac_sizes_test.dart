@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:anta/constants/app_bar_metrics.dart';
 import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/editor_settings_metrics.dart';
 import 'package:anta/constants/guide_metrics.dart';
 import 'package:anta/constants/markdown_bar_metrics.dart';
 import 'package:anta/constants/note_search_metrics.dart';
@@ -235,6 +236,90 @@ final List<_Size> _sizes = [
     18.0,
   ),
   (
+    'FormMetrics.settingsListPadding',
+    () => FormMetrics.settingsListPadding,
+    const EdgeInsets.all(16),
+    const EdgeInsets.fromLTRB(16, 0, 16, 16),
+  ),
+  (
+    'FormMetrics.settingsChoiceLabelSize',
+    () => FormMetrics.settingsChoiceLabelSize,
+    14.0,
+    12.0,
+  ),
+  (
+    'FormMetrics.settingsChoicePadding',
+    () => FormMetrics.settingsChoicePadding,
+    12.0,
+    10.0,
+  ),
+  (
+    'FormMetrics.settingsChoiceVerticalPadding',
+    () => FormMetrics.settingsChoiceVerticalPadding,
+    0.0,
+    5.0,
+  ),
+  (
+    'FormMetrics.settingsChoiceGlyphSize',
+    () => FormMetrics.settingsChoiceGlyphSize,
+    18.0,
+    14.0,
+  ),
+  (
+    'FormMetrics.settingsChoiceGlyphGap',
+    () => FormMetrics.settingsChoiceGlyphGap,
+    8.0,
+    6.0,
+  ),
+  (
+    'FormMetrics.settingsChoiceDensity',
+    () => FormMetrics.settingsChoiceDensity,
+    VisualDensity.standard,
+    const VisualDensity(vertical: -3),
+  ),
+  (
+    'FormMetrics.settingsSliderWidth',
+    () => FormMetrics.settingsSliderWidth,
+    double.infinity,
+    200.0,
+  ),
+  (
+    'FormMetrics.settingsSliderThumbRadius',
+    () => FormMetrics.settingsSliderThumbRadius,
+    10.0,
+    8.0,
+  ),
+  (
+    'FormMetrics.settingsSliderOverlayRadius',
+    () => FormMetrics.settingsSliderOverlayRadius,
+    24.0,
+    14.0,
+  ),
+  (
+    'FormMetrics.settingsSliderHeight',
+    () => FormMetrics.settingsSliderHeight,
+    48.0,
+    28.0,
+  ),
+  (
+    'FormMetrics.switchTrackMargin',
+    () => FormMetrics.switchTrackMargin,
+    4.0,
+    3.0,
+  ),
+  (
+    'RowMetrics.sectionLabelTopPadding',
+    () => RowMetrics.sectionLabelTopPadding,
+    0.0,
+    14.0,
+  ),
+  (
+    'RowMetrics.sectionChevronSize',
+    () => RowMetrics.sectionChevronSize,
+    22.0,
+    16.0,
+  ),
+  (
     'FormMetrics.settingsLeadingWidth',
     () => FormMetrics.settingsLeadingWidth,
     24.0,
@@ -383,6 +468,21 @@ final List<_Size> _sizes = [
   ('AppTheme.menuLabelSize', () => AppTheme.menuLabelSize, 15.0, 13.0),
   ('AppTheme.menuTrailingSize', () => AppTheme.menuTrailingSize, 13.0, 11.5),
   ('AppTheme.menuDividerHeight', () => AppTheme.menuDividerHeight, 13.0, 11.0),
+  ('GuideMetrics.cardTopInset', () => GuideMetrics.cardTopInset, 0.0, 12.0),
+  ('GuideMetrics.headingInset', () => GuideMetrics.headingInset, 16.0, 4.0),
+  (
+    'GuideMetrics.hubRowPadding',
+    () => GuideMetrics.hubRowPadding,
+    const EdgeInsetsDirectional.only(start: 16, end: 24),
+    const EdgeInsetsDirectional.only(start: 16, end: 12),
+  ),
+  ('GuideMetrics.hubGlyphSize', () => GuideMetrics.hubGlyphSize, 24.0, 18.0),
+  (
+    'GuideMetrics.hubChevronSize',
+    () => GuideMetrics.hubChevronSize,
+    24.0,
+    16.0,
+  ),
   (
     'GuideMetrics.hubTitleFontSize',
     () => GuideMetrics.hubTitleFontSize,
@@ -628,6 +728,168 @@ final List<_Size> _sizes = [
     1.34,
   ),
   (
+    'EditorSettingsMetrics.sectionTitleSize',
+    () => EditorSettingsMetrics.sectionTitleSize,
+    17.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.sectionGlyphSize',
+    () => EditorSettingsMetrics.sectionGlyphSize,
+    26.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.sectionLineMinHeight',
+    () => EditorSettingsMetrics.sectionLineMinHeight,
+    0.0,
+    28.0,
+  ),
+  (
+    'EditorSettingsMetrics.subsectionTitleSize',
+    () => EditorSettingsMetrics.subsectionTitleSize,
+    14.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.rowTextSize',
+    () => EditorSettingsMetrics.rowTextSize,
+    14.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.countSize',
+    () => EditorSettingsMetrics.countSize,
+    16.0,
+    13.0,
+  ),
+  (
+    'EditorSettingsMetrics.captionSize',
+    () => EditorSettingsMetrics.captionSize,
+    12.0,
+    11.5,
+  ),
+  (
+    'EditorSettingsMetrics.controlCaptionSize',
+    () => EditorSettingsMetrics.controlCaptionSize,
+    11.0,
+    11.5,
+  ),
+  (
+    'EditorSettingsMetrics.glyphSize',
+    () => EditorSettingsMetrics.glyphSize,
+    24.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.buttonGlyphSize',
+    () => EditorSettingsMetrics.buttonGlyphSize,
+    20.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutGlyphSize',
+    () => EditorSettingsMetrics.shortcutGlyphSize,
+    32.0,
+    18.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutGlyphPadding',
+    () => EditorSettingsMetrics.shortcutGlyphPadding,
+    16.0,
+    12.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardMinHeight',
+    () => EditorSettingsMetrics.cardMinHeight,
+    null,
+    44.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardVerticalPadding',
+    () => EditorSettingsMetrics.cardVerticalPadding,
+    null,
+    6.0,
+  ),
+  (
+    'EditorSettingsMetrics.cardGap',
+    () => EditorSettingsMetrics.cardGap,
+    8.0,
+    4.0,
+  ),
+  (
+    'EditorSettingsMetrics.rowGap',
+    () => EditorSettingsMetrics.rowGap,
+    8.0,
+    0.0,
+  ),
+  (
+    'EditorSettingsMetrics.menuItemHeight',
+    () => EditorSettingsMetrics.menuItemHeight,
+    48.0,
+    28.0,
+  ),
+  (
+    'EditorSettingsMetrics.menuGlyphSize',
+    () => EditorSettingsMetrics.menuGlyphSize,
+    18.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.plainMenuGlyphSize',
+    () => EditorSettingsMetrics.plainMenuGlyphSize,
+    null,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutPageEnd',
+    () => EditorSettingsMetrics.shortcutPageEnd,
+    140.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.shortcutListEnd',
+    () => EditorSettingsMetrics.shortcutListEnd,
+    110.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.colorsPageEnd',
+    () => EditorSettingsMetrics.colorsPageEnd,
+    88.0,
+    16.0,
+  ),
+  (
+    'EditorSettingsMetrics.floatingLabelStyleSize',
+    () => EditorSettingsMetrics.floatingLabelStyleSize,
+    13.0 / 0.75,
+    11.5 / 0.75,
+  ),
+  (
+    'EditorSettingsMetrics.rowInsets',
+    () => EditorSettingsMetrics.rowInsets,
+    EdgeInsetsDirectional.zero,
+    const EdgeInsetsDirectional.only(start: 8, end: 12),
+  ),
+  (
+    'EditorSettingsMetrics.trailingGlyphSize',
+    () => EditorSettingsMetrics.trailingGlyphSize,
+    24.0,
+    16.0,
+  ),
+  (
+    'FormMetrics.settingsBannerGap',
+    () => FormMetrics.settingsBannerGap,
+    0.0,
+    8.0,
+  ),
+  (
+    'FormMetrics.aboutExtraInset at 2.0',
+    () => FormMetrics.aboutExtraInset(const TextScaler.linear(2)),
+    0.0,
+    12.0,
+  ),
+  (
     'PickerMetrics.timeStaleAlpha',
     () => PickerMetrics.timeStaleAlpha,
     0.4,
@@ -739,6 +1001,7 @@ const Map<String, (Object, Object)> _shell = {
   'windowMinWidth': (ShellMetrics.windowMinWidth, 700.0),
   'windowMinHeight': (ShellMetrics.windowMinHeight, 480.0),
   'contentMaxWidth': (ShellMetrics.contentMaxWidth, 640.0),
+  'pageColumnInset': (ShellMetrics.pageColumnInset, 18.0),
   'listInset': (ShellMetrics.listInset, 8.0),
   'listRowInset': (ShellMetrics.listRowInset, 10.0),
   'listRowRadius': (ShellMetrics.listRowRadius, 8.0),
@@ -818,8 +1081,39 @@ const Map<String, (Object, Object)> _shell = {
   'settingsPanelWidth': (ShellMetrics.settingsPanelWidth, 760.0),
   'settingsPanelHeight': (ShellMetrics.settingsPanelHeight, 560.0),
   'settingsColumnWidth': (ShellMetrics.settingsColumnWidth, 220.0),
+  'panelSideMargin': (ShellMetrics.panelSideMargin, 24.0),
+  'settingsRowVerticalInset': (ShellMetrics.settingsRowVerticalInset, 4.0),
+  'settingsRowLineHeight': (ShellMetrics.settingsRowLineHeight, 1.2),
+  'paneHeaderHeight': (ShellMetrics.paneHeaderHeight, 44.0),
+  'paneTitleInset': (ShellMetrics.paneTitleInset, 20.0),
+  'paneHeaderEnd': (ShellMetrics.paneHeaderEnd, 12.0),
+  'settingsColumnSearchInsets': (
+    ShellMetrics.settingsColumnSearchInsets,
+    EdgeInsets.fromLTRB(8, 10, 8, 2),
+  ),
+  'paneGroupInsets': (
+    ShellMetrics.paneGroupInsets,
+    EdgeInsets.fromLTRB(16, 4, 16, 16),
+  ),
   'popoverWidth': (ShellMetrics.popoverWidth, 320.0),
   'popoverRadius': (ShellMetrics.popoverRadius, 14.0),
+  'onboardingMargin': (ShellMetrics.onboardingMargin, 24.0),
+  'onboardingGlyphSize': (ShellMetrics.onboardingGlyphSize, 64.0),
+  'onboardingTitleSize': (ShellMetrics.onboardingTitleSize, 22.0),
+  'onboardingTextSize': (ShellMetrics.onboardingTextSize, 14.0),
+  'onboardingTextLineHeight': (ShellMetrics.onboardingTextLineHeight, 1.4),
+  'onboardingGlyphGap': (ShellMetrics.onboardingGlyphGap, 16.0),
+  'onboardingTitleGap': (ShellMetrics.onboardingTitleGap, 8.0),
+  'onboardingSectionGap': (ShellMetrics.onboardingSectionGap, 24.0),
+  'onboardingButtonWidth': (ShellMetrics.onboardingButtonWidth, 280.0),
+  'onboardingButtonHeight': (ShellMetrics.onboardingButtonHeight, 36.0),
+  'onboardingButtonRadius': (ShellMetrics.onboardingButtonRadius, 8.0),
+  'onboardingButtonGap': (ShellMetrics.onboardingButtonGap, 8.0),
+  'onboardingButtonPadding': (
+    ShellMetrics.onboardingButtonPadding,
+    EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+  ),
+  'onboardingFocusClearance': (ShellMetrics.onboardingFocusClearance, 8.0),
   'popoverFillHeight': (ShellMetrics.popoverFillHeight, 464.0),
 };
 
@@ -1037,6 +1331,21 @@ void main() {
         ),
         const Size(45, 36),
       );
+    }, variant: mac);
+
+    testWidgets('a switch standing alone is the picker row\'s, and still takes '
+        'a tap', (tester) async {
+      final writes = <bool>[];
+      await pump(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: FormSwitch(value: false, onChanged: writes.add),
+        ),
+      );
+      expect(tester.getSize(find.byType(FormSwitch)), const Size(45, 36));
+      await tester.tap(find.byType(FormSwitch));
+      expect(writes, [true]);
     }, variant: mac);
 
     testWidgets('a check row is 40, its box in the 28 slot 6 from the edge', (

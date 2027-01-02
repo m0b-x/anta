@@ -18,6 +18,7 @@ import '../widgets/guide_book_tries.dart';
 import '../widgets/guide_example_row.dart';
 import '../widgets/guide_try_editor.dart';
 import '../widgets/settings_section_list.dart';
+import '../widgets/split_panel.dart';
 import '../widgets/unified_app_bars.dart';
 
 /// One page of the notes, the sync or the app book
@@ -226,10 +227,14 @@ class _GuideTopicPageState extends State<GuideTopicPage> {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final lead = topic.lead(l10n);
+    // The header of the Mac's pane names the page, so its heading is that.
+    final isInPane = SplitPanel.isAround(context);
 
     return Scaffold(
       backgroundColor: colorScheme.pageGround,
-      appBar: SettingsAppBar(title: book.title(l10n)),
+      appBar: SettingsAppBar(
+        title: isInPane ? topic.title(l10n) : book.title(l10n),
+      ),
       body: SafeArea(
         top: false,
         child: Semantics(
@@ -238,34 +243,35 @@ class _GuideTopicPageState extends State<GuideTopicPage> {
           child: SettingsSectionList(
             query: SettingsQuery.empty,
             header: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  GuideMetrics.headingInset,
-                  0,
-                  GuideMetrics.headingInset,
-                  GuideMetrics.headingGap,
-                ),
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: GuideMetrics.headingMaxTextScale,
-                  child: Semantics(
-                    header: true,
-                    // Under the bar's title, the route's one level-1 heading.
-                    headingLevel: 2,
-                    child: Text(
-                      topic.title(l10n),
-                      style: TextStyle(
-                        fontSize: FormMetrics.titleFontSize,
-                        height: FormMetrics.titleLineHeight,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.onSurface,
+              if (!isInPane)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    GuideMetrics.headingInset,
+                    0,
+                    GuideMetrics.headingInset,
+                    GuideMetrics.headingGap,
+                  ),
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: GuideMetrics.headingMaxTextScale,
+                    child: Semantics(
+                      header: true,
+                      // Under the bar's title, the route's one level-1 heading.
+                      headingLevel: 2,
+                      child: Text(
+                        topic.title(l10n),
+                        style: TextStyle(
+                          fontSize: FormMetrics.titleFontSize,
+                          height: FormMetrics.titleLineHeight,
+                          fontWeight: FontWeight.w500,
+                          color: colorScheme.onSurface,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
               if (lead != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                     horizontal: GuideMetrics.headingInset,
                   ),
                   child: Text(

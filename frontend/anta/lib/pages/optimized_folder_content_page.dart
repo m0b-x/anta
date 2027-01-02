@@ -2271,7 +2271,7 @@ class _OptimizedFolderContentPageState extends State<OptimizedFolderContentPage>
             identifier: SemanticsIds.createNote,
             child: IconButton(
               icon: const Icon(Icons.note_add_outlined),
-              tooltip: l10n.newNote,
+              tooltip: l10n.toolbarNewNote,
               // The root holds folders alone; the button keeps its place there.
               onPressed: isRoot || _readOnly ? null : _createNewNote,
             ),

@@ -12,6 +12,7 @@ import '../constants/form_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/sync_limits.dart';
 import '../core/di/injection.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../services/app_exit_flush.dart';
@@ -32,6 +33,7 @@ import '../widgets/settings_search_field.dart';
 import '../widgets/settings_section_list.dart';
 import '../widgets/share_alerts_at_stake.dart';
 import '../widgets/share_events_sheets.dart';
+import '../widgets/split_panel.dart' show PaneHold;
 import '../widgets/sync_activity_bar.dart';
 import '../widgets/sync_settings_sections.dart';
 import '../widgets/sync_space_picker_sheet.dart';
@@ -193,8 +195,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
     // through the same scope.
     return BlocSelector<SyncBloc, SyncState, bool>(
       selector: (state) => state.stepInFlight,
-      builder: (context, busy) =>
-          PopScope(canPop: !busy, child: _scaffold(context, l10n)),
+      builder: (context, busy) => PopScope(
+        canPop: !busy,
+        child: PaneHold(isHeld: busy, child: _scaffold(context, l10n)),
+      ),
     );
   }
 
@@ -1013,6 +1017,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
     final canDelete =
         _signedIn(state) && status.canDeleteCloudCopy && !stepping;
     final automatic = status.cadence == SyncCadence.automatic;
+    final automaticOff = MacLayout.words(
+      phone: l10n.syncAutomaticOffDesc,
+      mac: l10n.syncAutomaticOffDescMac,
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return SettingsSectionData(
@@ -1036,16 +1044,14 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
         // neighbours', which `SwitchListTile` has no parameter for.
         SettingsEntry(
           title: l10n.syncAutomatic,
-          description: automatic
-              ? l10n.syncAutomaticOnDesc
-              : l10n.syncAutomaticOffDesc,
+          description: automatic ? l10n.syncAutomaticOnDesc : automaticOff,
           keywords: keywords,
           identifier: SemanticsIds.sharingSyncAutomatic,
           builder: (context, title, description) {
             final held = stepping || carried == null;
             return ListTileTheme.merge(
               titleAlignment: ListTileTitleAlignment.top,
-              child: SwitchListTile(
+              child: settingsSwitchRow(
                 secondary: Icon(
                   Icons.autorenew_rounded,
                   color: held
@@ -1056,10 +1062,7 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
                 ),
                 title: title,
                 subtitle: SyncFixedLinesSlot(
-                  templates: [
-                    l10n.syncAutomaticOnDesc,
-                    l10n.syncAutomaticOffDesc,
-                  ],
+                  templates: [l10n.syncAutomaticOnDesc, automaticOff],
                   child: description!,
                 ),
                 value: automatic,
@@ -1587,7 +1590,12 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
         if (share != null && share.overview.sharesAnything)
           ShareCopy.sentence(l10n.syncStopSharingLine(name)),
         if (share != null && share.overview.holdsPartnerRows)
-          ShareCopy.sentence(l10n.syncStopReceivedLine(name)),
+          ShareCopy.sentence(
+            MacLayout.words(
+              phone: l10n.syncStopReceivedLine(name),
+              mac: l10n.syncStopReceivedLineMac(name),
+            ),
+          ),
         if (armed) ShareCopy.sentence(l10n.shareAlertsTurnOffLine(name)),
       ].join(' ');
       final confirmed = await AppDialogs.confirm(
@@ -2113,7 +2121,10 @@ class _SyncSettingsViewState extends State<_SyncSettingsView> {
   /// an alert's tap takes (D33), the list's sheet closed first: over the
   /// Sharing page when no calendar is under Sync & sharing, so Back returns
   /// to it; otherwise back on the calendar under it — the Sharing page and
-  /// Sync & sharing close — never a second one. Whether this phone still
+  /// Sync & sharing close — never a second one. On the Mac Settings close with
+  /// the Sharing page either way, once the pane has let them: with no calendar
+  /// beneath them one takes its place beside the sidebar, and Back does not
+  /// return here (G35 of `docs/macos-settings.md`). Whether this phone still
   /// holds it is asked first, in one keyed read: an event gone by the tap
   /// opens nothing — its list redraws from the calendar's change that took
   /// it. A read that fails or comes late, bounded by

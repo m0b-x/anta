@@ -38,8 +38,23 @@ class RowMetrics {
   static const double sectionLabelInset = 4.0;
   static const double sectionLabelBottomPadding = 6.0;
 
+  /// The least air above a settings section's label. On the Mac it is what the
+  /// label's box has over one line at 1.0, kept as the text grows: with less
+  /// the label reads as the last line of the group above it.
+  static double get sectionLabelTopPadding => MacLayout.active ? 14.0 : 0.0;
+
+  /// The fold chevron at the end of a settings section's label.
+  static double get sectionChevronSize =>
+      MacLayout.active ? 16.0 : phoneSectionChevronSize;
+
+  /// [sectionChevronSize] and [singleLineMinHeight] as the phone has them, for
+  /// a picture of the phone on the Mac (`SettingsPhoneForm`).
+  static const double phoneSectionChevronSize = 22.0;
+  static const double phoneSingleLineMinHeight = 48.0;
+
   /// A folder row, a smart row: one line, glyph, name, count, chevron.
-  static double get singleLineMinHeight => MacLayout.active ? 36.0 : 48.0;
+  static double get singleLineMinHeight =>
+      MacLayout.active ? 36.0 : phoneSingleLineMinHeight;
 
   /// A note row or a search result: title over a second line.
   static double get twoLineMinHeight => MacLayout.active ? 50.0 : 62.0;
@@ -255,4 +270,8 @@ class RowMetrics {
   /// slot nor the title when it replaces a spinner; a quarter keeps Retry in
   /// view at 2.0 on a 360 × 780 phone.
   static const double launchSlotTopShare = 1 / 4;
+
+  /// Between the Mac's focus line and what it goes round: with less the line
+  /// reads as part of the letters, or covers them.
+  static const double focusLineInset = 8.0;
 }

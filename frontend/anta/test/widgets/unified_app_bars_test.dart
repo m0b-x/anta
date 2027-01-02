@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,10 +8,42 @@ import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/models/nav_destination.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/auto_save_service.dart';
 import 'package:anta/widgets/leading_nav_pair.dart';
+import 'package:anta/widgets/settings_panel.dart';
+import 'package:anta/widgets/split_panel.dart';
+import 'package:anta/widgets/toolbar_title.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
+
+import '../support/mac_layout_variant.dart';
+
+/// A panel of the Mac with [page] in its pane and nothing in its column.
+class _PanelOf extends SplitPanelRoute {
+  _PanelOf(Widget page)
+    : super(
+        road: [
+          (
+            page: page,
+            destination: const NavDestination(NavDestinationKind.alertSettings),
+          ),
+        ],
+        places: settingsPlaces,
+      );
+
+  @override
+  String get identifier => SemanticsIds.settingsPanel;
+
+  @override
+  Listenable get rowsChange => const AlwaysStoppedAnimation(0);
+
+  @override
+  String title(AppLocalizations l10n) => 'Panel';
+
+  @override
+  List<SplitPanelGroup> groups(AppLocalizations l10n) => const [];
+}
 
 /// The editor's and the settings pages' bars, measured away from the pages
 /// they sit on.
@@ -254,6 +288,62 @@ void main() {
         semantics.dispose();
       });
     }
+
+    const counted = SettingsAppBar(
+      title: 'Alerts',
+      subtitle: '3 on',
+      identifier: SemanticsIds.settingsBarAlerts,
+    );
+
+    testWidgets('on the Mac a subtitle stands under the heading and is no '
+        'part of it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(host(counted));
+
+      final name = tester.getRect(find.text('Alerts'));
+      final held = tester.getRect(find.text('3 on'));
+      expect(held.top, name.bottom);
+      expect(held.left, name.left);
+      expect(
+        tester.getSize(find.byType(AppBar)).height,
+        AppBarMetrics.toolbarHeight,
+      );
+      final heading = tester
+          .getSemantics(
+            find.bySemanticsIdentifier(SemanticsIds.settingsBarAlerts),
+          )
+          .getSemanticsData();
+      expect(heading.label, 'Alerts');
+      expect(heading.headingLevel, 1);
+
+      await tester.pumpWidget(host(const SettingsAppBar(title: 'Alerts')));
+      expect(find.byType(ToolbarTitle), findsNothing);
+      semantics.dispose();
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('a pane leaves the subtitle out, and keeps the name', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(const SettingsAppBar(title: 'Beneath')));
+      final panel = _PanelOf(
+        const Scaffold(appBar: counted, body: SizedBox.shrink()),
+      );
+      unawaited(panel.open(tester.state(find.byType(Navigator))));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.bySemanticsIdentifier(SemanticsIds.settingsBarAlerts),
+        findsOneWidget,
+      );
+      expect(find.text('3 on'), findsNothing);
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('the phone draws no subtitle', (tester) async {
+      await tester.pumpWidget(host(counted));
+      expect(find.text('Alerts'), findsOneWidget);
+      expect(find.byType(ToolbarTitle), findsNothing);
+      expect(find.text('3 on'), findsNothing);
+    });
 
     // A pushed page either way, so the route implies a dismissal: the drawer
     // alone decides between Material's own drawer button and the arrow.

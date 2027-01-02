@@ -27,6 +27,12 @@ abstract final class MacLayout {
   /// Whether the Mac layout is on.
   static bool get active => _active ?? false;
 
+  /// [mac] on the Mac layout, [phone] on any other: the words of a string
+  /// that names a tap or the phone and so has a form of its own for the Mac,
+  /// a key with `Mac` at its end (G28 of `docs/macos-settings.md`).
+  static String words({required String phone, required String mac}) =>
+      active ? mac : phone;
+
   /// Settles [active] for the life of the process; `main` calls it once,
   /// before the first `runApp`. A second call is a mistake the assert names,
   /// and in a release build, which has no asserts, the first answer stands.

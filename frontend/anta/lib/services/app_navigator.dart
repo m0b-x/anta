@@ -75,6 +75,9 @@ import '../pages/permissions_page.dart';
 import '../pages/search_page.dart';
 import '../pages/shortcut_editor_page.dart';
 import '../pages/sync_settings_page.dart';
+import '../widgets/guide_panel.dart';
+import '../widgets/settings_panel.dart';
+import '../widgets/split_panel.dart';
 
 /// What a digest's tap asks the overview to show: the list on [start]..[end]
 /// (date-only UTC, inclusive) over the [categoryIds] allowlist — empty for
@@ -108,10 +111,261 @@ abstract final class AppNavigator {
   static ShellController? get shell => MacLayout.active ? _shell : null;
   static set shell(ShellController? value) => _shell = value;
 
+  /// The Mac's panels of pages that are open, bottom first. None on the phone,
+  /// which pushes none.
+  static Iterable<SplitPanelRoute> get _panels => routeObserver.pageRoutes
+      .whereType<SplitPanelRoute>()
+      .where((panel) => panel.isActive);
+
+  /// Whose pages are asked where no context says which: those of the panel on
+  /// top, and the shell's with none open. Null off the Mac's layout.
+  static ShellController? get _front =>
+      shell == null ? null : _panels.lastOrNull?.pages ?? shell;
+
+  /// Whose pages are asked from [context]: its own seat's, or [_front]'s.
+  static ShellController? _pagesAround(BuildContext context) => shell == null
+      ? null
+      : ShellSeat.of(context)?.seat.controller ?? _front;
+
+  /// Whether a panel lies over `routes[index]`, which no road to a page
+  /// beneath may take away unasked ([_throughPanels]).
+  static bool _isPanelOver(List<Route<dynamic>> routes, int index) =>
+      routes.skip(index + 1).any((route) => route is SplitPanelRoute);
+
+  /// Whether a sheet or a dialog that was opened over such a panel lies there
+  /// still, beneath the page on top. It belongs to a page of the panel, and is
+  /// not to be left without it. Over a panel that is on top itself it is the
+  /// question of a page, or what the road began on.
+  static bool _isPopupOnPanel(List<Route<dynamic>> routes, int index) {
+    final panels = routes.skip(index + 1).whereType<SplitPanelRoute>();
+    return panels.isNotEmpty &&
+        !identical(panels.first, routes.last) &&
+        _mountedOver(panels.first)
+            .takeWhile((route) => !identical(route, routes.last))
+            .any((route) => route is! PageRoute);
+  }
+
+  /// What came over [route] and is there still, bottom first.
+  static Iterable<Route<dynamic>> _mountedOver(Route<dynamic> route) =>
+      routeObserver.mountedRoutes
+          .skipWhile((mounted) => !identical(mounted, route))
+          .skip(1)
+          .where(
+            (mounted) =>
+                mounted.isActive &&
+                identical(mounted.navigator, route.navigator),
+          );
+
+  /// Whether a page of the Mac's lies over the sheet on [route]. One that goes
+  /// by itself is then removed from beneath it: to pop down to it would take
+  /// that page, and a panel is popped by nobody ([SplitPanelRoute.didPop]).
+  /// The phone pops such a page, as it always did.
+  static bool isUnderPage(Route<dynamic> route) =>
+      shell != null && _mountedOver(route).any((over) => over is PageRoute);
+
+  /// Takes the panels over [target] away with everything over it, then goes on
+  /// with [road], all in the turn in which their pages have said that they may
+  /// go (G23 of `docs/macos-settings.md`): at once where none has anything to
+  /// lose. One that refuses keeps the panel, its page and whatever the road
+  /// began on, and the road is dropped; so it is where a form of a panel's page
+  /// lies under the one on top ([_isPopupOnPanel]), which the alert sound says
+  /// (G34).
+  ///
+  /// The sheets on top go with it, which are the road's own: a road that
+  /// begins on none asks [_mayUncover] before. A guide holds nothing and is
+  /// asked nothing ([_letGoOfGuides]), so the question of a page beneath it
+  /// stays the one that a newer road takes the place of.
+  ///
+  /// Completes as [road] does, or once the road is dropped.
+  static Future<void> _throughPanels(
+    Route<dynamic> target,
+    FutureOr<void> Function() road,
+  ) {
+    final navigator = target.navigator!;
+    final routes = _livePageRoutes(navigator);
+    final index = routes.indexOf(target);
+    if (_isPopupOnPanel(routes, index)) {
+      ShellController.soundRefusal();
+      return Future<void>.value();
+    }
+    final from = _isAskingOver(routes.last)
+        ? routes.last
+        : routeObserver.mountedRoutes
+              .where(
+                (route) =>
+                    route.isCurrent && identical(route.navigator, navigator),
+              )
+              .firstOrNull;
+    final panels = routes
+        .skip(index + 1)
+        .whereType<SplitPanelRoute>()
+        .toList()
+        .reversed
+        .toList();
+    final done = Completer<void>();
+
+    void go() {
+      if (!target.isActive) {
+        done.complete();
+        return;
+      }
+      for (final panel in panels) {
+        panel.letGo();
+      }
+      navigator.popUntil((route) => route is PageRoute);
+      final live = _livePageRoutes(navigator);
+      _collapseOnto(navigator, live, live.indexOf(target));
+      done.complete(Future<void>.sync(road));
+    }
+
+    final asked = panels.where((panel) => panel is! GuidePanelRoute).toList();
+    void ask(int at) {
+      if (at == asked.length) return go();
+      unawaited(
+        asked[at].pages.leaveAll(() => ask(at + 1), from: from).then((left) {
+          if (!left) done.complete();
+        }),
+      );
+    }
+
+    ask(0);
+    return done.future;
+  }
+
+  /// [_throughPanels] for what comes from elsewhere, the platform's tap: [road]
+  /// runs again once the way to `routes[index]` is free, or to the Mac's shell
+  /// where [index] finds nothing. Null where no panel is in the way, and where
+  /// something over one may not go ([_mayUncover]): the road goes on over that.
+  static Future<void>? _fromElsewhere(
+    List<Route<dynamic>> routes,
+    int index,
+    Future<void> Function() road,
+  ) {
+    final shell = AppNavigator.shell;
+    if (shell == null) return null;
+    final beneath = index < 0 ? routes.indexWhere(shell.isHome) : index;
+    if (beneath < 0 ||
+        !_isPanelOver(routes, beneath) ||
+        !_mayUncover(routes, beneath)) {
+      return null;
+    }
+    return _throughPanels(routes[beneath], road);
+  }
+
+  /// [ShellController.routesChanged] for the shell and for every panel.
+  static void _routesChanged({Route<dynamic>? pushed}) {
+    final shell = AppNavigator.shell;
+    if (shell == null) return;
+    shell.routesChanged(pushed: pushed);
+    for (final panel in _panels.toList()) {
+      panel.pages.routesChanged(pushed: pushed);
+    }
+  }
+
+  /// Seats [page] where the Mac has a place for it, or answers null: push it
+  /// on the root. A page that a page of a panel opens lies over it there, one
+  /// of Settings or of a guide is in its panel whoever asks, and the shell has
+  /// the others.
+  static Future<T?>? _place<T>(
+    BuildContext? context,
+    Widget page,
+    NavDestination? destination,
+    UnstampedPage? kind, {
+    ShellColumn? from,
+  }) {
+    final shell = AppNavigator.shell;
+    if (shell == null) return null;
+    final asking = context == null
+        ? null
+        : ShellSeat.of(context)?.seat.controller;
+    if (asking != null && !identical(asking, shell)) {
+      final placed = asking.place<T>(context, page, destination, kind);
+      if (placed != null) return placed;
+    }
+    if (destination != null && settingsPlaces.containsKey(destination.kind)) {
+      return _toPanel(page, destination)?.then((_) => null);
+    }
+    if (guidePlaces.containsKey(destination?.kind ?? kind)) {
+      return _toGuides(page, destination).then((_) => null);
+    }
+    return shell.place<T>(context, page, destination, kind, fromColumn: from);
+  }
+
+  /// Opens the guides at [page], or goes there in their panel where that is in
+  /// front. Under anything else it stays as it is, and another opens over that:
+  /// a guide opened from Settings leads back to Settings when it is closed
+  /// (G17), also where Settings were opened from a guide.
+  static Future<void> _toGuides(Widget page, NavDestination? destination) {
+    final open = _panels.whereType<GuidePanelRoute>().lastOrNull;
+    return open != null && open.goTo(page, destination)
+        ? open.popped
+        : GuidePanelRoute.at(page, destination).open(_navigator);
+  }
+
+  /// Lets the guides' panels over `routes[index]` go, which a pop takes no more
+  /// than another panel ([SplitPanelRoute.didPop]): a guide holds nothing, so any
+  /// road goes through one unasked.
+  static void _letGoOfGuides(List<Route<dynamic>> routes, int index) => routes
+      .skip(index + 1)
+      .whereType<GuidePanelRoute>()
+      .forEach((guides) => guides.letGo());
+
+  /// The Settings panel while it is open.
+  static SettingsPanelRoute? get _settingsPanel =>
+      _panels.whereType<SettingsPanelRoute>().lastOrNull;
+
+  /// Whether the Mac's Settings are open, in front or not.
+  static bool get isSettingsOpen => _settingsPanel != null;
+
+  /// Opens Settings at [page], or goes there in the one panel that is open.
+  /// Null where that one is not in front: a page over it, or a sheet, is not to
+  /// have it moved from beneath, and [page] goes over the window. A guide
+  /// alone closes for it, which reads nothing and holds nothing (§6 of
+  /// `docs/macos-settings-spec.md`).
+  ///
+  /// The future is the panel's and not the page's: who opens Settings reads
+  /// its settings again once, when all of them may have changed.
+  static Future<void>? _toPanel(Widget page, NavDestination destination) {
+    final open = _settingsPanel;
+    if (open == null) {
+      return SettingsPanelRoute.at(page, destination).open(_navigator);
+    }
+    if (open.goTo(page, destination)) return open.popped;
+    final routes = _livePageRoutes(_navigator);
+    final index = routes.indexOf(open);
+    if (!routes.last.isCurrent ||
+        !_isGuide(routes.last) ||
+        !_onlyGuideAbove(routes, index) ||
+        _isPopupOnPanel(routes, index - 1)) {
+      return null;
+    }
+    _backToPanel(open, page, destination);
+    return open.popped;
+  }
+
+  /// Goes to [page] in [panel] from a page over it, which goes with every other
+  /// there, once the pages that leave the pane by it have been asked. One that
+  /// refuses keeps what lies over the panel too.
+  static void _backToPanel(
+    SettingsPanelRoute panel,
+    Widget page,
+    NavDestination destination,
+  ) {
+    final navigator = panel.navigator!;
+    final routes = _livePageRoutes(navigator);
+    unawaited(
+      panel.pages.leaveAll(to: destination, from: routes.last, () {
+        final live = _livePageRoutes(navigator);
+        _collapseOnto(navigator, live, live.indexOf(panel));
+        panel.goTo(page, destination);
+      }),
+    );
+  }
+
   /// Tells [page] when it is covered, shown again and left, through its
   /// `RouteAware` callbacks. On a page route that is [routeObserver]'s own
   /// `subscribe`, `didPush` from inside it included; in a column of the Mac's
-  /// shell, where the route is every column's home, it is
+  /// shell or in a panel's pane, where the route is every page's home, it is
   /// [ShellController.listen]. A page in a popup hears nothing.
   ///
   /// [context] comes to depend on its route, so it is asked where that is
@@ -119,10 +373,9 @@ abstract final class AppNavigator {
   /// route, or of `RouteSubscription`'s leaf. Asked again there it does
   /// nothing.
   static void listen(RouteAware page, BuildContext context) {
-    final shell = AppNavigator.shell;
     final seat = shell == null ? null : ShellSeat.of(context)?.seat;
-    if (shell != null && seat != null) {
-      shell.listen(page, seat);
+    if (seat != null) {
+      seat.controller.listen(page, seat);
       return;
     }
     if (ModalRoute.of(context) case final PageRoute<dynamic> route) {
@@ -134,6 +387,9 @@ abstract final class AppNavigator {
   /// page is let go of in its `dispose`, whatever has changed by then.
   static void unlisten(RouteAware page) {
     _shell?.unlisten(page);
+    for (final panel in _panels) {
+      panel.pages.unlisten(page);
+    }
     routeObserver.unsubscribe(page);
   }
 
@@ -158,7 +414,7 @@ abstract final class AppNavigator {
     NavDestination? destination,
     UnstampedPage? kind,
   }) {
-    return shell?.place<T>(context, page, destination, kind) ??
+    return _place<T>(context, page, destination, kind) ??
         Navigator.push<T>(
           context,
           MaterialPageRoute(
@@ -175,7 +431,7 @@ abstract final class AppNavigator {
     NavDestination? destination,
     UnstampedPage? kind,
   }) {
-    return shell?.place<T>(context, page, destination, kind) ??
+    return _place<T>(context, page, destination, kind) ??
         Navigator.push<T>(
           context,
           PageRouteBuilder(
@@ -199,16 +455,16 @@ abstract final class AppNavigator {
     UnstampedPage? kind,
   }) {
     assert(
-      !_shellInFront || result == null,
+      !_pagesInFront || result == null,
       'nothing over the shell is replaced, so the result would be lost',
     );
-    final placed = shell?.place<T>(context, page, destination, kind);
+    final placed = _place<T>(context, page, destination, kind);
     if (placed != null) return placed;
     final route = MaterialPageRoute<T>(
       builder: (_) => page,
       settings: _settingsFor(destination),
     );
-    if (_shellInFront) return Navigator.push<T>(context, route);
+    if (_pagesInFront) return Navigator.push<T>(context, route);
     return Navigator.pushReplacement<T, TO>(context, route, result: result);
   }
 
@@ -216,6 +472,9 @@ abstract final class AppNavigator {
   /// reach the navigator: its only route is the home, and an empty navigator
   /// is a blank window.
   static bool get _shellInFront => shell?.isInFront ?? false;
+
+  /// [_shellInFront], or a panel in front, whose route no pop takes either.
+  static bool get _pagesInFront => _front?.isInFront ?? false;
 
   /// Closes what [context] is in. From a column of the Mac's shell that is
   /// the drawer open over it, else its page, by [PageSeat.leave].
@@ -225,7 +484,7 @@ abstract final class AppNavigator {
   /// that it holds a page nobody was leaving, and a raw `pop` is refused by
   /// the home (`ShellHomeRoute`) and leaves nothing.
   static void pop<T>(BuildContext context, [T? result]) {
-    final shell = AppNavigator.shell;
+    final shell = _pagesAround(context);
     if (shell == null || !shell.isInFront || shell.hasLocalHistory) {
       Navigator.pop(context, result);
       return;
@@ -239,7 +498,7 @@ abstract final class AppNavigator {
   /// here: they hang on the home route, which the shell holds and which
   /// cannot say whose they are.
   static Future<bool> maybePop<T>(BuildContext context, [T? result]) async {
-    final shell = AppNavigator.shell;
+    final shell = _pagesAround(context);
     if (shell == null || !shell.isInFront) {
       return Navigator.of(context).maybePop(result);
     }
@@ -256,12 +515,15 @@ abstract final class AppNavigator {
     return shell.leaveSeat(seated.seat, result);
   }
 
-  /// [maybePop] for a caller with no context in a column of the Mac's shell: a
-  /// menu's Back, the mouse's back button. It leaves the page of
+  /// Whether [goBack] has a page to leave.
+  static bool get canGoBack => _front?.canGoBack ?? false;
+
+  /// [maybePop] for a caller with no context in a column of the Mac's shell or
+  /// in a panel: a menu's Back, the mouse's back button. It leaves the page of
   /// [ShellController.backSeat], and answers false where there is none
-  /// ([ShellController.canGoBack]).
+  /// ([canGoBack]): a panel is closed and not gone back from.
   static Future<bool> goBack() async {
-    final seat = shell?.backSeat;
+    final seat = _front?.backSeat;
     final page = seat == null ? null : ShellSeat.elementOf(seat);
     return page != null && await maybePop<void>(page);
   }
@@ -289,21 +551,34 @@ abstract final class AppNavigator {
   /// too, whatever section the page was opened from; in a column in front it
   /// is the column's first page, and a way back to the guards it asks.
   static void popUntilFirst(BuildContext context) {
-    final shell = AppNavigator.shell;
-    if (shell == null || !shell.isInFront) {
-      Navigator.of(context).popUntil((route) => route.isFirst);
+    final pages = _pagesAround(context);
+    if (pages == null || !pages.isInFront) {
+      final navigator = Navigator.of(context);
+      final routes = _livePageRoutes(navigator);
+      if (_isPanelOver(routes, 0)) {
+        unawaited(_throughPanels(routes.first, _showRootInFront));
+        return;
+      }
+      navigator.popUntil((route) => route.isFirst);
       // After the pops: a guard may open its question in this very call, and
       // the pops would close it unanswered.
       shell?.showRoot();
       return;
     }
     if (ShellSeat.of(context)?.seat case final seat?) {
-      shell.leaveToFirst(seat.column);
+      pages.leaveToFirst(seat.column);
     }
   }
 
-  static bool canPop(BuildContext context) {
+  /// Root, once the panels over the shell are gone. A form that stood beneath
+  /// them stays, and so does the section it belongs to.
+  static void _showRootInFront() {
     final shell = AppNavigator.shell;
+    if (shell != null && shell.takesSections) shell.showRoot();
+  }
+
+  static bool canPop(BuildContext context) {
+    final shell = _pagesAround(context);
     if (shell != null && shell.isInFront && !shell.hasLocalHistory) {
       final seat = ShellSeat.of(context)?.seat;
       return seat != null && shell.hasPageBelow(seat);
@@ -319,7 +594,7 @@ abstract final class AppNavigator {
     UnstampedPage? kind,
     ShellColumn? from,
   }) {
-    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
+    return _place<T>(null, page, destination, kind, from: from) ??
         _navigator.push<T>(
           MaterialPageRoute(
             builder: (_) => page,
@@ -338,7 +613,7 @@ abstract final class AppNavigator {
     UnstampedPage? kind,
     ShellColumn? from,
   }) {
-    return shell?.place<T>(null, page, destination, kind, fromColumn: from) ??
+    return _place<T>(null, page, destination, kind, from: from) ??
         _navigator.push<T>(
           PageRouteBuilder(
             pageBuilder: (context, animation, secondaryAnimation) => page,
@@ -350,8 +625,8 @@ abstract final class AppNavigator {
   }
 
   static void rootPop<T>([T? result]) {
-    assert(!_shellInFront, 'the home route is never popped');
-    if (!_shellInFront) _navigator.pop(result);
+    assert(!_pagesInFront, 'the home route is never popped');
+    if (!_pagesInFront) _navigator.pop(result);
   }
 
   // --- Page-specific navigation ---
@@ -447,11 +722,41 @@ abstract final class AppNavigator {
       final navigator = Navigator.of(context);
       final routes = _livePageRoutes(navigator);
       final home = routes.indexWhere(shell.isHome);
+      if (home >= 0 && _isPanelOver(routes, home)) {
+        return _throughPanels(
+          routes[home],
+          () => _seatFolderIn(
+            shell,
+            folderId: folderId,
+            name: folder?.name ?? title,
+            fromPartner: fromPartner ?? folder?.fromPartner,
+            above: above,
+          ),
+        );
+      }
       if (home >= 0) _collapseOnto(navigator, routes, home);
       leaving = ShellSeat.of(context)?.seat;
     }
+    await _seatFolderIn(
+      shell,
+      folderId: folderId,
+      name: folder?.name ?? title,
+      fromPartner: fromPartner ?? folder?.fromPartner,
+      above: above,
+      leaving: leaving,
+    );
+  }
 
-    final name = folder?.name ?? title;
+  /// The end of [_seatFolder], with all read and the window free: [leaving] is
+  /// the page of the list that goes by it.
+  static Future<void> _seatFolderIn(
+    ShellController shell, {
+    required String folderId,
+    required String name,
+    required bool? fromPartner,
+    required List<Folder> above,
+    ColumnSeat? leaving,
+  }) async {
     final isSection = _isInSidebar(above);
     final place = NavDestination.folder(folderId: folderId, title: name);
     if (!isSection) {
@@ -475,7 +780,7 @@ abstract final class AppNavigator {
     final page = OptimizedFolderContentPage(
       folderId: folderId,
       title: name,
-      fromPartner: fromPartner ?? folder?.fromPartner,
+      fromPartner: fromPartner,
     );
     await (_placeRoad(page, place, above: above) ??
         rootPush<void>(
@@ -588,6 +893,9 @@ abstract final class AppNavigator {
         destination: NavDestination.folder(folderId: folderId, title: title),
       );
     }
+    if (_isPanelOver(routes, index)) {
+      return _throughPanels(routes[index], () {});
+    }
     _collapseOnto(navigator, routes, index);
     return Future<void>.value();
   }
@@ -659,6 +967,9 @@ abstract final class AppNavigator {
       popUntilFirst(context);
       return Future<void>.value();
     }
+    if (_isPanelOver(routes, index)) {
+      return _throughPanels(routes[index], _showRootInFront);
+    }
     _collapseOnto(navigator, routes, index);
     // After the pop, as in [popUntilFirst].
     shell?.showRoot();
@@ -723,6 +1034,7 @@ abstract final class AppNavigator {
     int index,
   ) {
     if (index >= routes.length - 1) return;
+    _letGoOfGuides(routes, index);
     for (var i = routes.length - 2; i > index; i--) {
       navigator.removeRoute(routes[i]);
     }
@@ -749,6 +1061,12 @@ abstract final class AppNavigator {
     int index, {
     VoidCallback? onBack,
   }) {
+    assert(
+      !_isPanelOver(routes, index),
+      'the pages of a panel are asked first, by _fromElsewhere',
+    );
+    // In a release build too: the collapse would take the panel unasked.
+    if (_isPanelOver(routes, index)) return;
     // The newest request is the one that is served.
     if (onBack != null) _stopWaiting?.call();
     _collapseOnto(navigator, routes, index);
@@ -931,6 +1249,12 @@ abstract final class AppNavigator {
       final routes = _livePageRoutes(navigator);
       final home = routes.indexWhere(shell.isHome);
       if (home < 0) return;
+      if (_isPanelOver(routes, home)) {
+        return _throughPanels(
+          routes[home],
+          () => shell.onSearchAsked?.call(query, takesKeys: true),
+        );
+      }
       _collapseOnto(navigator, routes, home);
     }
     shell.onSearchAsked?.call(query, takesKeys: leavesPages);
@@ -1051,20 +1375,23 @@ abstract final class AppNavigator {
   }
 
   /// Whether every page above `routes[index]` is the Sharing page directly
-  /// over it or a guide page, by stamp. A guide's topic page is unstamped
-  /// and opens no page, so it never stands between.
+  /// over it or a guide page ([_isGuide]).
   static bool _onlyGuideAbove(List<Route<dynamic>> routes, int index) {
     for (var i = index + 1; i < routes.length; i++) {
       final route = routes[i];
       if (i == index + 1 && route.settings.name == sharingRouteName) continue;
-      final destination = route.settings.arguments;
-      if (destination is! NavDestination ||
-          !_guideKinds.contains(destination.kind)) {
-        return false;
-      }
+      if (!_isGuide(route)) return false;
     }
     return true;
   }
+
+  /// Whether [route] is a guide, by stamp, or the Mac's panel of them. A
+  /// guide's topic page on a route of its own is none: it is unstamped.
+  static bool _isGuide(Route<dynamic> route) =>
+      switch (route.settings.arguments) {
+        NavDestination(:final kind) => _guideKinds.contains(kind),
+        _ => route is GuidePanelRoute,
+      };
 
   static const Set<NavDestinationKind> _guideKinds = {
     NavDestinationKind.guideHub,
@@ -1079,12 +1406,19 @@ abstract final class AppNavigator {
   /// Sharing page over it is gone back to and asked for one; none in the
   /// stack, the sheets in front close and Sync & sharing is pushed to open
   /// it. The caller has made sure no sheet in front holds a draft.
+  ///
+  /// On the Mac the one Sync & sharing page is that of the Settings panel
+  /// while that is open ([_toSharingInPanel]).
   static Future<void> _toSharing(BuildContext context) {
     final navigator = Navigator.of(context);
     final routes = _livePageRoutes(navigator);
     final index = routes.lastIndexWhere(
       (route) => _isStamped(route, NavDestinationKind.syncSettings),
     );
+    final panel = _settingsPanel;
+    if (panel != null && index < routes.indexOf(panel)) {
+      return _toSharingInPanel(context, panel);
+    }
     if (index < 0) {
       navigator.popUntil((route) => route is PageRoute);
       return push(
@@ -1093,11 +1427,55 @@ abstract final class AppNavigator {
         destination: const NavDestination(NavDestinationKind.syncSettings),
       );
     }
-    final sharingAbove =
-        index + 1 < routes.length &&
-        routes[index + 1].settings.name == sharingRouteName;
-    _clearAbove(navigator, routes, sharingAbove ? index + 1 : index);
-    if (!sharingAbove) sharingRequested.value = true;
+    final sharingAbove = _isSharingAbove(routes, index);
+    final target = sharingAbove ? index + 1 : index;
+    void ask() {
+      if (!sharingAbove) sharingRequested.value = true;
+    }
+
+    if (_isPanelOver(routes, target)) {
+      return _throughPanels(routes[target], ask);
+    }
+    _clearAbove(navigator, routes, target);
+    ask();
+    return Future<void>.value();
+  }
+
+  static bool _isSharingAbove(List<Route<dynamic>> routes, int index) =>
+      index + 1 < routes.length &&
+      routes[index + 1].settings.name == sharingRouteName;
+
+  /// [_toSharing] with the Settings panel open. Its Sync & sharing page, where
+  /// that is the one it shows, is gone back to and asked for the Sharing page,
+  /// unless that lies over it already; any other page of the pane is asked
+  /// before it goes, and keeps everything as it is where it refuses.
+  ///
+  /// Over a sheet, or a page that may not go, another Sync & sharing page
+  /// opens, as every page of Settings does there ([_toPanel]).
+  static Future<void> _toSharingInPanel(
+    BuildContext context,
+    SettingsPanelRoute panel,
+  ) {
+    final navigator = panel.navigator!;
+    final routes = _livePageRoutes(navigator);
+    final at = routes.indexOf(panel);
+    final isSync = panel.pages.section?.kind == NavDestinationKind.syncSettings;
+    final isSharing = isSync && _isSharingAbove(routes, at);
+    final target = isSharing ? at + 1 : at;
+    if (isSharing && target == routes.length - 1) return Future<void>.value();
+    const page = SyncSettingsPage(openSharing: true);
+    const destination = NavDestination(NavDestinationKind.syncSettings);
+    if (!_isInFront(routes.last) ||
+        !_mayUncover(routes, target) ||
+        _isPopupOnPanel(routes, at - 1)) {
+      return push(context, page, destination: destination);
+    }
+    if (!isSync) {
+      _backToPanel(panel, page, destination);
+      return Future<void>.value();
+    }
+    _collapseOnto(navigator, routes, target);
+    if (!isSharing) sharingRequested.value = true;
     return Future<void>.value();
   }
 
@@ -1109,6 +1487,7 @@ abstract final class AppNavigator {
     List<Route<dynamic>> routes,
     int index,
   ) {
+    _letGoOfGuides(routes, index);
     for (var i = routes.length - 2; i > index; i--) {
       navigator.removeRoute(routes[i]);
     }
@@ -1221,6 +1600,12 @@ abstract final class AppNavigator {
           ),
         );
       }
+      final waits = _fromElsewhere(
+        routes,
+        index,
+        () => toCalendarOccurrence(day: day, eventId: eventId),
+      );
+      if (waits != null) return waits;
       if (index >= 0) {
         void ask() =>
             pendingCalendarOccurrence.value = (day: day, eventId: eventId);
@@ -1262,15 +1647,32 @@ abstract final class AppNavigator {
   ///
   /// For what comes from elsewhere, the platform or another section: a page
   /// that is left by its own control has been asked by that.
+  ///
+  /// A panel is none of these: its pages are asked, and it goes by their
+  /// answer ([_fromElsewhere]), unless a form of theirs is in the way.
   static bool _mayUncover(List<Route<dynamic>> routes, int index) =>
       shell == null ||
       index == routes.length - 1 ||
-      routes.last.isCurrent &&
+      _isInFront(routes.last) &&
+          !_isPopupOnPanel(routes, index) &&
           routes
               .skip(index + 1)
               .every(
-                (route) => route.popDisposition != RoutePopDisposition.doNotPop,
+                (route) =>
+                    route is SplitPanelRoute ||
+                    route.popDisposition != RoutePopDisposition.doNotPop,
               );
+
+  /// Whether nothing lies over [route] but the question of a page of a panel,
+  /// over that panel or over a page or a guide that lies on it: the newest road
+  /// takes the place of the one that waits for the answer.
+  static bool _isInFront(Route<dynamic> route) =>
+      route.isCurrent ||
+      _isAskingOver(route) ||
+      route is SplitPanelRoute && route.pages.takesSections;
+
+  static bool _isAskingOver(Route<dynamic> route) =>
+      _panels.any((panel) => panel.pages.isAskingOver(route));
 
   /// [toCalendarOccurrence] for a tap on a list inside the app — a
   /// partner's event on the Sharing page (share surfaces D33) — which
@@ -1282,7 +1684,10 @@ abstract final class AppNavigator {
   /// sheets go and the calendar opens over the page, which Back returns to.
   ///
   /// Nothing that goes is asked: the page of such a list holds no text of the
-  /// person's. A caller on a page that does has to ask it first.
+  /// person's. A caller on a page that does has to ask it first. A panel of the
+  /// Mac's between the two is asked ([_throughPanels]), before the sheets go;
+  /// with a form of its own under the list it stays, and the calendar opens
+  /// over the page.
   static Future<void> toCalendarOccurrenceFromList({
     required DateTime day,
     required String? eventId,
@@ -1291,7 +1696,17 @@ abstract final class AppNavigator {
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(_isCalendarView);
-      if (index >= 0) {
+      final beneath = index >= 0
+          ? index
+          : routes.indexWhere((route) => shell?.isHome(route) ?? false);
+      final isPanelOver = beneath >= 0 && _isPanelOver(routes, beneath);
+      if (isPanelOver && !_isPopupOnPanel(routes, beneath)) {
+        return _throughPanels(
+          routes[beneath],
+          () => toCalendarOccurrence(day: day, eventId: eventId),
+        );
+      }
+      if (index >= 0 && !isPanelOver) {
         final target = routes[index];
         navigator.popUntil((route) => identical(route, target));
       } else {
@@ -1322,6 +1737,8 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendar),
       );
+      final waits = _fromElsewhere(routes, index, toCalendarQuickAlarm);
+      if (waits != null) return waits;
       if (index >= 0) {
         if (!_mayUncover(routes, index)) {
           QuickAlarmRequest.instance.publish();
@@ -1476,8 +1893,14 @@ abstract final class AppNavigator {
 
   /// "How to use ANTA", the drawer's hub of every guide
   /// (`docs/guide-hub-roadmap.md` D1, D9): stamped, so a relaunch comes
-  /// back to it like the calendar guide.
+  /// back to it like the calendar guide. On the Mac its guides are the rows of
+  /// a panel, which opens at the one left last.
   static Future<void> toGuideHub(BuildContext context) {
+    if (shell != null) {
+      return isGuideHubOnTop
+          ? Future<void>.value()
+          : GuidePanelRoute().open(_navigator);
+    }
     if (_isOnTop(context, NavDestinationKind.guideHub)) {
       return Future<void>.value();
     }
@@ -1486,6 +1909,16 @@ abstract final class AppNavigator {
       const GuideHubPage(),
       destination: const NavDestination(NavDestinationKind.guideHub),
     );
+  }
+
+  /// Whether that hub is the page on top, where [toGuideHub] opens nothing: on
+  /// the Mac the guides' panel, whichever guide it shows.
+  static bool get isGuideHubOnTop {
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return false;
+    final top = _livePageRoutes(navigator).lastOrNull;
+    return top is GuidePanelRoute ||
+        top != null && _isStamped(top, NavDestinationKind.guideHub);
   }
 
   /// One guide book's hub, stamped like the calendar guide's. The calendar
@@ -1719,6 +2152,8 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.alerts),
       );
+      final waits = _fromElsewhere(routes, index, toAlertsFromPlatform);
+      if (waits != null) return waits;
       if (index >= 0 && _mayUncover(routes, index)) {
         _goBackOnto(navigator, routes, index);
         return Future<void>.value();
@@ -1747,24 +2182,53 @@ abstract final class AppNavigator {
   /// Not [_clearAbove], which closes the draft unasked, and not opening
   /// nothing, which would be a tap that does nothing. The same over a page
   /// that may not go ([_mayUncover]).
-  static Future<void> toCalendarChecksFromPlatform() {
+  ///
+  /// [publish] hands the check to that page. First of all on the phone; on the
+  /// Mac once the road has been let through, for a page beneath that hears of
+  /// it earlier opens the check over the question of the one that is asked
+  /// (G37 of `docs/macos-settings.md`).
+  static Future<void> toCalendarChecksFromPlatform({VoidCallback? publish}) {
+    final shell = AppNavigator.shell;
+    if (shell == null) publish?.call();
+    final onThere = shell == null ? null : publish;
     final navigator = navigatorKey.currentState;
     if (navigator != null) {
       final routes = _livePageRoutes(navigator);
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendarChecks),
       );
+      final waits = _fromElsewhere(
+        routes,
+        index,
+        () => toCalendarChecksFromPlatform(publish: publish),
+      );
+      if (waits != null) return waits;
       if (index >= 0) {
         if (routes.last.isCurrent && _mayUncover(routes, index)) {
-          _goBackOnto(navigator, routes, index);
+          _goBackOnto(navigator, routes, index, onBack: onThere);
+        } else {
+          onThere?.call();
         }
         return Future<void>.value();
       }
     }
-    return rootPush<void>(
+    final isSeated = shell != null && shell.takesSections;
+    final pushed = rootPush<void>(
       const CalendarChecksPage(),
       destination: const NavDestination(NavDestinationKind.calendarChecks),
     );
+    if (onThere != null) {
+      if (isSeated) {
+        _onceShown(
+          shell,
+          () => shell.section?.kind == NavDestinationKind.calendarChecks,
+          onThere,
+        );
+      } else {
+        onThere();
+      }
+    }
+    return pushed;
   }
 
   /// Whether the Checks page on [route] is the one a pending check open is
@@ -1820,6 +2284,16 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendarOverview),
       );
+      final waits = _fromElsewhere(
+        routes,
+        index,
+        () => toCalendarOverviewLook(
+          start: start,
+          end: end,
+          categoryIds: categoryIds,
+        ),
+      );
+      if (waits != null) return waits;
       if (index >= 0) {
         if (!_mayUncover(routes, index)) {
           // Not published first here: the page beneath would serve it.
@@ -1899,6 +2373,16 @@ abstract final class AppNavigator {
       final index = routes.lastIndexWhere(
         (route) => _shows(route, NavDestinationKind.calendarReport),
       );
+      final waits = _fromElsewhere(
+        routes,
+        index,
+        () => toCalendarReportLook(
+          start: start,
+          end: end,
+          categoryIds: categoryIds,
+        ),
+      );
+      if (waits != null) return waits;
       if (index >= 0 && _mayUncover(routes, index)) {
         pendingReportLook.value = look;
         _goBackOnto(navigator, routes, index);
@@ -1971,9 +2455,21 @@ abstract final class AppNavigator {
             destination.kind == NavDestinationKind.note &&
             destination.noteId == noteId;
       });
+      final waits = _fromElsewhere(
+        routes,
+        index,
+        () => toNoteFromPlatform(
+          folderId: folderId,
+          noteId: noteId,
+          metadata: metadata,
+        ),
+      );
+      if (waits != null) return waits;
       if (index >= 0) {
         if (_mayUncover(routes, index)) {
           _collapseOnto(navigator, routes, index);
+        } else {
+          ShellController.soundRefusal();
         }
         return Future<void>.value();
       }
@@ -1982,6 +2478,7 @@ abstract final class AppNavigator {
             .expand(shell.stackOf)
             .any((entry) => place.isSamePlaceAs(entry.destination));
         if (isSeated && !_mayUncover(routes, routes.indexWhere(shell.isHome))) {
+          ShellController.soundRefusal();
           return Future<void>.value();
         }
         _uncoverShell(navigator, routes);
@@ -2008,8 +2505,12 @@ abstract final class AppNavigator {
     );
   }
 
-  /// The one place a settings page is chosen from (D2).
+  /// The one place a settings page is chosen from (D2). On the Mac that is
+  /// the column of the Settings panel, which stays as it is where it is open.
   static Future<void> toSettingsHub(BuildContext context) {
+    if (shell != null) {
+      return _settingsPanel?.popped ?? SettingsPanelRoute().open(_navigator);
+    }
     if (_isOnTop(context, NavDestinationKind.settingsHub)) {
       return Future<void>.value();
     }
@@ -2237,7 +2738,12 @@ abstract final class AppNavigator {
     final planned = mode.apply(await settings.getLastLocationStack());
     if (planned.isEmpty) return;
 
-    final resolved = await _resolveChain(planned);
+    final resolved = await _resolveChain([
+      for (final destination in planned)
+        if (AppNavigator.shell == null ||
+            !_neverReplayedOnMac.contains(destination.kind))
+          destination,
+    ]);
     if (resolved.isEmpty) return;
 
     // Read here, for phase 2 cannot wait: what each folder lies in, which
@@ -2297,6 +2803,17 @@ abstract final class AppNavigator {
       if (shell != null && shell.isInFront && from == null) return;
     }
   }
+
+  /// What a launch of the Mac leaves out, whoever stored it (G22 of
+  /// `docs/macos-settings.md`): a database that was restored from a phone has
+  /// them in its stack. They are in panels here and no place to come back to,
+  /// so what lay over one is replayed without it.
+  static final Set<Enum> _neverReplayedOnMac = {
+    ...settingsPlaces.keys,
+    ..._guideKinds,
+    NavDestinationKind.settingsHub,
+    NavDestinationKind.permissions,
+  };
 
   /// How far the root navigator has moved, as a value that changes whenever a
   /// route is pushed, popped or replaced above it.
@@ -2511,8 +3028,8 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   final Set<ModalRoute<dynamic>> _mountedRoutes = {};
 
   /// Every route whose content may still be on screen, popups and one still
-  /// playing its exit included, in no order: what [PageSeat.of] finds a
-  /// context's own route among.
+  /// playing its exit included, in the order they came: what [PageSeat.of]
+  /// finds a context's own route among.
   late final Iterable<ModalRoute<dynamic>> mountedRoutes = UnmodifiableSetView(
     _mountedRoutes,
   );
@@ -2552,7 +3069,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     if (route is PageRoute) _pageRoutes.add(route);
     _keepMounted(route);
     super.didPush(route, previousRoute);
-    AppNavigator.shell?.routesChanged(pushed: route);
+    AppNavigator._routesChanged(pushed: route);
   }
 
   /// The assert does not prevent the pop, which has happened by now: that is
@@ -2566,7 +3083,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didPop(route, previousRoute);
-    AppNavigator.shell?.routesChanged();
+    AppNavigator._routesChanged();
   }
 
   /// The assert finds the home removed, which no route can refuse.
@@ -2578,7 +3095,7 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     );
     _pageRoutes.remove(route);
     super.didRemove(route, previousRoute);
-    AppNavigator.shell?.routesChanged();
+    AppNavigator._routesChanged();
   }
 
   @override
@@ -2596,6 +3113,6 @@ class AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
     }
     _keepMounted(newRoute);
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
-    AppNavigator.shell?.routesChanged(pushed: newRoute);
+    AppNavigator._routesChanged(pushed: newRoute);
   }
 }

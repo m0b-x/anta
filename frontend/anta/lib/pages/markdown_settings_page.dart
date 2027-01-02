@@ -4,9 +4,12 @@ import '../bloc/markdown_bar/markdown_bar_bloc.dart';
 import '../config/default_markdown_shortcuts.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_constants.dart';
+import '../constants/editor_settings_metrics.dart';
 import '../constants/form_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/custom_markdown_shortcut.dart';
 import '../models/markdown_bar_profile.dart';
@@ -18,6 +21,10 @@ import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_loading_bar.dart';
 import '../widgets/automation_id.dart';
+import '../widgets/click_areas.dart';
+import '../widgets/content_rows.dart' show RowAction, showRowActions;
+import '../widgets/editor_settings_scale.dart';
+import '../widgets/focus_ring.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart' show FormChevron;
 import '../widgets/markdown_bar.dart';
@@ -693,7 +700,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
   void _showProfilePickerMenu(BuildContext context, RenderBox box) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    const itemHeight = 48.0;
+    final itemHeight = EditorSettingsMetrics.menuItemHeight;
     const maxVisible = 5;
 
     final overlay =
@@ -728,7 +735,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 size: 18,
                 color: isSelected
                     ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    : EditorSettingsMetrics.captionColor(
+                        theme.colorScheme,
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -791,34 +800,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.dashboard_customize,
+            title: l10n.manageBarProfiles,
+            expanded: _profileExpanded,
             onTap: () =>
                 _toggleSection(() => _profileExpanded = !_profileExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.dashboard_customize,
-                  size: 26,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.manageBarProfiles,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _profileExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _profileExpanded,
@@ -832,71 +819,79 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   children: [
                     Expanded(
                       child: Builder(
-                        builder: (selectorContext) => InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            final box =
-                                selectorContext.findRenderObject()!
-                                    as RenderBox;
-                            _showProfilePickerMenu(selectorContext, box);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  editingProfile.isDefault
-                                      ? Icons.view_day
-                                      : Icons.dashboard_customize,
-                                  size: 18,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    editingProfile.name,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w500,
+                        builder: (selectorContext) => _RowFocusLine(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              final box =
+                                  selectorContext.findRenderObject()!
+                                      as RenderBox;
+                              _showProfilePickerMenu(selectorContext, box);
+                            },
+                            child: Padding(
+                              padding: EditorSettingsMetrics.rowInsets.copyWith(
+                                top: 6,
+                                bottom: 6,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    editingProfile.isDefault
+                                        ? Icons.view_day
+                                        : Icons.dashboard_customize,
+                                    size: 18,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      editingProfile.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                     ),
                                   ),
-                                ),
-                                if (editingProfile.isDefault)
-                                  Container(
-                                    margin: const EdgeInsets.only(right: 4),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primary
-                                          .withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      l10n.defaultBar,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                  if (editingProfile.isDefault)
+                                    Container(
+                                      margin: const EdgeInsets.only(right: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primary
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        l10n.defaultBar,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.primary,
+                                        ),
                                       ),
                                     ),
+                                  Icon(
+                                    Icons.unfold_more,
+                                    size: 18,
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.5),
                                   ),
-                                Icon(
-                                  Icons.unfold_more,
-                                  size: 18,
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.add, size: 20),
+                      icon: Icon(
+                        Icons.add,
+                        size: EditorSettingsMetrics.buttonGlyphSize,
+                      ),
                       tooltip: l10n.addBar,
                       onPressed: _addBarProfile,
                       visualDensity: FormMetrics.compactButtonDensity,
@@ -904,7 +899,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     AutomationId(
                       identifier: SemanticsIds.markdownProfileMenu,
                       child: PopupMenuButton<String>(
-                        icon: const Icon(Icons.more_vert, size: 20),
+                        icon: Icon(
+                          Icons.more_vert,
+                          size: EditorSettingsMetrics.buttonGlyphSize,
+                        ),
                         tooltip: MaterialLocalizations.of(
                           context,
                         ).showMenuTooltip,
@@ -927,10 +925,14 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                         itemBuilder: (ctx) => [
                           if (!editingProfile.isDefault) ...[
                             PopupMenuItem(
+                              height: EditorSettingsMetrics.menuItemHeight,
                               value: 'rename',
                               child: Row(
                                 children: [
-                                  const Icon(Icons.edit, size: 18),
+                                  Icon(
+                                    Icons.edit,
+                                    size: EditorSettingsMetrics.menuGlyphSize,
+                                  ),
                                   const SizedBox(width: 8),
                                   Text(l10n.renameBar),
                                 ],
@@ -938,22 +940,30 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                             ),
                           ],
                           PopupMenuItem(
+                            height: EditorSettingsMetrics.menuItemHeight,
                             value: 'duplicate',
                             child: Row(
                               children: [
-                                const Icon(Icons.copy, size: 18),
+                                Icon(
+                                  Icons.copy,
+                                  size: EditorSettingsMetrics.menuGlyphSize,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(l10n.duplicateBar),
                               ],
                             ),
                           ),
                           PopupMenuItem(
+                            height: EditorSettingsMetrics.menuItemHeight,
                             value: 'assign',
                             child: Semantics(
                               identifier: SemanticsIds.markdownPerNoteBars,
                               child: Row(
                                 children: [
-                                  const Icon(Icons.link, size: 18),
+                                  Icon(
+                                    Icons.link,
+                                    size: EditorSettingsMetrics.menuGlyphSize,
+                                  ),
                                   const SizedBox(width: 8),
                                   Text(l10n.perNoteBarAssignment),
                                 ],
@@ -962,12 +972,13 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                           ),
                           if (!editingProfile.isDefault)
                             PopupMenuItem(
+                              height: EditorSettingsMetrics.menuItemHeight,
                               value: 'delete',
                               child: Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.delete,
-                                    size: 18,
+                                    size: EditorSettingsMetrics.menuGlyphSize,
                                     color: Colors.red,
                                   ),
                                   const SizedBox(width: 8),
@@ -1007,34 +1018,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.view_column,
+            title: l10n.toolbarLayout,
+            expanded: _toolbarExpanded,
             onTap: () =>
                 _toggleSection(() => _toolbarExpanded = !_toolbarExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.view_column,
-                  size: 26,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.toolbarLayout,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _toolbarExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _toolbarExpanded,
@@ -1044,52 +1033,24 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               children: [
                 const SizedBox(height: 8),
                 // Split toolbar toggle row
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.splitToolbar,
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                    ),
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch(
-                        value: _toolbarSplitEnabled,
-                        onChanged: (value) {
-                          setState(() {
-                            _toolbarSplitEnabled = value;
-                          });
-                          _saveToolbarSplitEnabled(value);
-                        },
-                      ),
-                    ),
-                  ],
+                _switchRow(
+                  context,
+                  title: l10n.splitToolbar,
+                  value: _toolbarSplitEnabled,
+                  onChanged: (value) {
+                    setState(() => _toolbarSplitEnabled = value);
+                    _saveToolbarSplitEnabled(value);
+                  },
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    // Wraps rather than overflows: the German label is
-                    // longer than the row beside its switch.
-                    Expanded(
-                      child: Text(
-                        l10n.pinUndoRedo,
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                    ),
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch(
-                        value: _toolbarUndoRedoPinned,
-                        onChanged: (value) {
-                          setState(() {
-                            _toolbarUndoRedoPinned = value;
-                          });
-                          _saveToolbarUndoRedoPinned(value);
-                        },
-                      ),
-                    ),
-                  ],
+                SizedBox(height: EditorSettingsMetrics.rowGap),
+                _switchRow(
+                  context,
+                  title: l10n.pinUndoRedo,
+                  value: _toolbarUndoRedoPinned,
+                  onChanged: (value) {
+                    setState(() => _toolbarUndoRedoPinned = value);
+                    _saveToolbarUndoRedoPinned(value);
+                  },
                 ),
                 const SizedBox(height: 8),
                 // Live toolbar preview
@@ -1127,52 +1088,58 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                 // Ratio adjuster — only when split mode is enabled
                 if (_toolbarSplitEnabled) ...[
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      // Flexible: the German caption outgrows a 412 dp
-                      // phone, and a Row overflow clips it in release.
-                      Flexible(
-                        child: Text(
-                          '${l10n.shortcuts} $percentLeft%  ·  ${l10n.utilities} $percentRight%',
-                          textAlign: TextAlign.end,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.6,
+                  Padding(
+                    padding: EditorSettingsMetrics.rowInsets,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        // Flexible: the German caption outgrows a 412 dp
+                        // phone, and a Row overflow clips it in release.
+                        Flexible(
+                          child: Text(
+                            '${l10n.shortcuts} $percentLeft%  ·  ${l10n.utilities} $percentRight%',
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: EditorSettingsMetrics.captionColor(
+                                theme.colorScheme,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 4),
-                  SliderTheme(
-                    data: SliderThemeData(
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 8,
+                  FocusRing(
+                    within: true,
+                    borderRadius: BorderRadius.circular(8),
+                    child: SliderTheme(
+                      data: SliderThemeData(
+                        trackHeight: 4,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 8,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 16,
+                        ),
+                        activeTrackColor: theme.colorScheme.primary,
+                        inactiveTrackColor: theme.colorScheme.outline
+                            .withValues(alpha: 0.2),
+                        thumbColor: theme.colorScheme.primary,
                       ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 16,
+                      child: Slider(
+                        value: ratio,
+                        min: AppConstants.minToolbarRatio,
+                        max: AppConstants.maxToolbarRatio,
+                        onChanged: (value) {
+                          setState(() {
+                            _toolbarRatio = value;
+                          });
+                        },
+                        onChangeEnd: (value) {
+                          _saveToolbarRatio(value);
+                        },
                       ),
-                      activeTrackColor: theme.colorScheme.primary,
-                      inactiveTrackColor: theme.colorScheme.outline.withValues(
-                        alpha: 0.2,
-                      ),
-                      thumbColor: theme.colorScheme.primary,
-                    ),
-                    child: Slider(
-                      value: ratio,
-                      min: AppConstants.minToolbarRatio,
-                      max: AppConstants.maxToolbarRatio,
-                      onChanged: (value) {
-                        setState(() {
-                          _toolbarRatio = value;
-                        });
-                      },
-                      onChangeEnd: (value) {
-                        _saveToolbarRatio(value);
-                      },
                     ),
                   ),
                 ],
@@ -1203,34 +1170,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
           // this row read as a different kind of thing. It folds like its
           // neighbours; the actual navigation lives on the "Edit colors"
           // button inside the fold, same as any other settings entry point.
-          InkWell(
+          _SectionHeader(
+            icon: Icons.palette_outlined,
+            title: l10n.markdownColorsTitle,
+            expanded: _colorsExpanded,
             onTap: () =>
                 _toggleSection(() => _colorsExpanded = !_colorsExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.palette_outlined,
-                  size: 26,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.markdownColorsTitle,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _colorsExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _colorsExpanded,
@@ -1239,10 +1184,14 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               padding: const EdgeInsets.only(top: 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () => AppNavigator.toMarkdownColors(context),
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                  label: Text(l10n.editColors),
+                child: FocusRing(
+                  within: true,
+                  borderRadius: const BorderRadius.all(Radius.circular(1000)),
+                  child: OutlinedButton.icon(
+                    onPressed: () => AppNavigator.toMarkdownColors(context),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    label: Text(l10n.editColors),
+                  ),
                 ),
               ),
             ),
@@ -1268,36 +1217,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.auto_awesome_outlined,
+            title: l10n.vocabularySection,
+            expanded: _vocabularyExpanded,
             onTap: () => _toggleSection(
               () => _vocabularyExpanded = !_vocabularyExpanded,
-            ),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 26,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                // Expanded: the German title outgrows a 412 dp phone beside
-                // the icon and the chevron; a Row overflow clips it.
-                Expanded(
-                  child: Text(
-                    l10n.vocabularySection,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _vocabularyExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
             ),
           ),
           _FoldableContent(
@@ -1307,38 +1232,34 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.vocabularySuggestTerms,
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                    ),
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch(
-                        value: _vocabularyEnabled,
-                        onChanged: (value) {
-                          setState(() => _vocabularyEnabled = value);
-                          _saveVocabularyEnabled(value);
-                        },
-                      ),
-                    ),
-                  ],
+                _switchRow(
+                  context,
+                  title: l10n.vocabularySuggestTerms,
+                  value: _vocabularyEnabled,
+                  onChanged: (value) {
+                    setState(() => _vocabularyEnabled = value);
+                    _saveVocabularyEnabled(value);
+                  },
                 ),
                 // Enabled while suggestions are off, as the lists row on the
                 // page is: the options can be set before the switch is on.
                 AutomationId(
                   identifier: SemanticsIds.markdownAutocompleteOptions,
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      l10n.vocabularyOptions,
-                      style: theme.textTheme.bodyLarge,
+                  child: _RowFocusLine(
+                    child: ListTile(
+                      contentPadding: EditorSettingsMetrics.rowInsets,
+                      title: Text(
+                        l10n.vocabularyOptions,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      trailing: MacLayout.active
+                          ? Icon(
+                              Icons.chevron_right,
+                              size: EditorSettingsMetrics.trailingGlyphSize,
+                            )
+                          : const FormChevron(),
+                      onTap: _openAutocompleteSettings,
                     ),
-                    trailing: const FormChevron(),
-                    onTap: _openAutocompleteSettings,
                   ),
                 ),
               ],
@@ -1383,33 +1304,11 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.savings_outlined,
+            title: l10n.moneySection,
+            expanded: _moneyExpanded,
             onTap: () => _toggleSection(() => _moneyExpanded = !_moneyExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.savings_outlined,
-                  size: 26,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.moneySection,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _moneyExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _moneyExpanded,
@@ -1419,104 +1318,73 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               children: [
                 const SizedBox(height: 4),
                 // Master switch — the whole feature is opt-in.
-                Row(
-                  children: [
-                    Expanded(
+                _switchRow(
+                  context,
+                  title: l10n.moneyLedgerEnabledLabel,
+                  description: l10n.moneyLedgerEnabledDesc,
+                  value: _moneyEnabled,
+                  onChanged: (value) {
+                    setState(() => _moneyEnabled = value);
+                    _saveMoneyEnabled(value);
+                  },
+                ),
+                // Dependent rows dim and go inert while the feature is
+                // off — the values persist and apply once re-enabled. The keys
+                // are held off as well as the finger: Space would write.
+                ExcludeFocus(
+                  excluding: !_moneyEnabled,
+                  child: IgnorePointer(
+                    ignoring: !_moneyEnabled,
+                    child: Opacity(
+                      opacity: _moneyEnabled ? 1.0 : 0.45,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            l10n.moneyLedgerEnabledLabel,
-                            style: theme.textTheme.bodyLarge,
+                          _valueRow(
+                            context,
+                            identifier: SemanticsIds.markdownMoneyStart,
+                            title: l10n.moneyStartBalance,
+                            description: l10n.moneyStartBalanceDesc,
+                            value: _formatMoneyCents(_moneyStartCents),
+                            onTap: _editMoneyStartBalance,
                           ),
-                          Text(
-                            l10n.moneyLedgerEnabledDesc,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.6,
+                          _valueRow(
+                            context,
+                            identifier: SemanticsIds.markdownMoneySymbol,
+                            title: l10n.moneyCurrencySymbolLabel,
+                            description: l10n.moneyCurrencySymbolDesc,
+                            value: _moneySymbol.isEmpty ? '—' : _moneySymbol,
+                            onTap: _editMoneyCurrencySymbol,
+                          ),
+                          // Symbol-after-amount toggle row
+                          _switchRow(
+                            context,
+                            title: l10n.moneyCurrencySuffixLabel,
+                            value: _moneySuffix,
+                            onChanged: (value) {
+                              setState(() => _moneySuffix = value);
+                              _saveMoneySuffix(value);
+                            },
+                          ),
+                          // Per-note currency row
+                          Semantics(
+                            container: true,
+                            identifier: SemanticsIds.markdownPerNoteCurrency,
+                            child: _RowFocusLine(
+                              child: ListTile(
+                                contentPadding: EditorSettingsMetrics.rowInsets,
+                                title: Text(l10n.moneyPerNoteCurrency),
+                                trailing: Icon(
+                                  Icons.chevron_right,
+                                  size: EditorSettingsMetrics.trailingGlyphSize,
+                                ),
+                                onTap: () =>
+                                    AppNavigator.toNoteMoneyCurrency(context),
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch(
-                        value: _moneyEnabled,
-                        onChanged: (value) {
-                          setState(() {
-                            _moneyEnabled = value;
-                          });
-                          _saveMoneyEnabled(value);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                // Dependent rows dim and go inert while the feature is
-                // off — the values persist and apply once re-enabled.
-                IgnorePointer(
-                  ignoring: !_moneyEnabled,
-                  child: Opacity(
-                    opacity: _moneyEnabled ? 1.0 : 0.45,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _valueRow(
-                          context,
-                          identifier: SemanticsIds.markdownMoneyStart,
-                          title: l10n.moneyStartBalance,
-                          description: l10n.moneyStartBalanceDesc,
-                          value: _formatMoneyCents(_moneyStartCents),
-                          onTap: _editMoneyStartBalance,
-                        ),
-                        _valueRow(
-                          context,
-                          identifier: SemanticsIds.markdownMoneySymbol,
-                          title: l10n.moneyCurrencySymbolLabel,
-                          description: l10n.moneyCurrencySymbolDesc,
-                          value: _moneySymbol.isEmpty ? '—' : _moneySymbol,
-                          onTap: _editMoneyCurrencySymbol,
-                        ),
-                        // Symbol-after-amount toggle row
-                        Row(
-                          children: [
-                            // Expanded: the German label outgrows a 412 dp
-                            // phone beside the switch; a Row overflow clips.
-                            Expanded(
-                              child: Text(
-                                l10n.moneyCurrencySuffixLabel,
-                                style: theme.textTheme.bodyLarge,
-                              ),
-                            ),
-                            Transform.scale(
-                              scale: 0.8,
-                              child: Switch(
-                                value: _moneySuffix,
-                                onChanged: (value) {
-                                  setState(() {
-                                    _moneySuffix = value;
-                                  });
-                                  _saveMoneySuffix(value);
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Per-note currency row
-                        Semantics(
-                          container: true,
-                          identifier: SemanticsIds.markdownPerNoteCurrency,
-                          child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l10n.moneyPerNoteCurrency),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () =>
-                                AppNavigator.toNoteMoneyCurrency(context),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                 ),
@@ -1527,6 +1395,61 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
           Divider(color: theme.colorScheme.outline.withValues(alpha: 0.2)),
         ],
       ),
+    );
+  }
+
+  /// A row of a title and a switch: on the Mac the whole row is the target, as
+  /// in the kit, and its own height parts it from the next.
+  ///
+  /// The text takes what the switch leaves and wraps: a German title outgrows
+  /// a 412 dp phone beside it, and a Row's overflow clips in release.
+  Widget _switchRow(
+    BuildContext context, {
+    required String title,
+    String? description,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    final theme = Theme.of(context);
+    final name = Text(title, style: theme.textTheme.bodyLarge);
+    final caption = description == null
+        ? null
+        : Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: EditorSettingsMetrics.captionColor(theme.colorScheme),
+            ),
+          );
+
+    if (MacLayout.active) {
+      return _RowFocusLine(
+        child: settingsSwitchRow(
+          title: name,
+          subtitle: caption,
+          value: value,
+          onChanged: onChanged,
+          contentPadding: EdgeInsetsDirectional.only(
+            start: RowMetrics.focusLineInset,
+            end: FormMetrics.switchTrackMargin,
+          ),
+        ),
+      );
+    }
+    return Row(
+      children: [
+        Expanded(
+          child: caption == null
+              ? name
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [name, caption],
+                ),
+        ),
+        Transform.scale(
+          scale: 0.8,
+          child: Switch(value: value, onChanged: onChanged),
+        ),
+      ],
     );
   }
 
@@ -1550,21 +1473,23 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
         leadingAndTrailingTextStyle: theme.textTheme.bodyMedium?.copyWith(
           fontWeight: FontWeight.w500,
         ),
-        child: SettingsYieldingTile(
-          contentPadding: EdgeInsetsDirectional.zero,
-          title: HighlightedText(text: title),
-          subtitle: HighlightedText(
-            text: description,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+        child: _RowFocusLine(
+          child: SettingsYieldingTile(
+            contentPadding: EditorSettingsMetrics.rowInsets,
+            title: HighlightedText(text: title),
+            subtitle: HighlightedText(
+              text: description,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: EditorSettingsMetrics.captionColor(theme.colorScheme),
+              ),
             ),
+            value: value,
+            trailing: (maxWidth) => ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Text(value),
+            ),
+            onTap: onTap,
           ),
-          value: value,
-          trailing: (maxWidth) => ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Text(value),
-          ),
-          onTap: onTap,
         ),
       ),
     );
@@ -1609,7 +1534,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
             l10n.noMatchesFound,
             style: TextStyle(
               fontSize: 14,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+              color: EditorSettingsMetrics.captionColor(
+                theme.colorScheme,
+                phoneAlpha: 0.5,
+              ),
             ),
           ),
         ),
@@ -1630,19 +1558,26 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
           container: true,
           identifier: SemanticsIds.markdownUtility(config.id),
           child: Card(
-            margin: const EdgeInsets.only(bottom: 8),
+            margin: EdgeInsets.only(bottom: EditorSettingsMetrics.cardGap),
             child: ListTile(
+              minTileHeight: EditorSettingsMetrics.cardMinHeight,
+              minVerticalPadding: EditorSettingsMetrics.cardVerticalPadding,
               minLeadingWidth: 0,
               leading: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // No index: this list keeps `ReorderableListView`'s default
-                  // drag handles, so the icon is decoration that only has to
-                  // read as active or greyed.
-                  ReorderHandle(enabled: !_isFilteringUtilities),
+                  // No index on the phone: the list keeps
+                  // `ReorderableListView`'s default drag there, a long press,
+                  // and the icon is decoration that only has to read as active
+                  // or greyed. On the Mac that default is a second handle at
+                  // the row's end, and this one drags.
+                  ReorderHandle(
+                    index: MacLayout.active ? renderIndex : null,
+                    enabled: !_isFilteringUtilities,
+                  ),
                   Icon(
                     _utilityIcon(config.id),
-                    size: 24,
+                    size: EditorSettingsMetrics.glyphSize,
                     color: config.isVisible
                         ? theme.colorScheme.primary
                         : theme.colorScheme.onSurface.withValues(alpha: 0.4),
@@ -1655,8 +1590,8 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                     ? l10n.alwaysVisible
                     : (config.isVisible ? l10n.visible : l10n.hidden),
                 style: TextStyle(
-                  fontSize: 12,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  fontSize: EditorSettingsMetrics.captionSize,
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
               trailing: isLocked
@@ -1690,6 +1625,7 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     }
 
     return ReorderableListView.builder(
+      buildDefaultDragHandles: !MacLayout.active,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: entries.length,
@@ -1708,30 +1644,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.tune,
+            title: l10n.utilityButtons,
+            expanded: _utilityExpanded,
             onTap: () =>
                 _toggleSection(() => _utilityExpanded = !_utilityExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(Icons.tune, size: 26, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.utilityButtons,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _utilityExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _utilityExpanded,
@@ -1740,10 +1658,15 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 4),
-                Text(
-                  l10n.utilityButtonsHint,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                Padding(
+                  padding: EditorSettingsMetrics.rowInsets,
+                  child: Text(
+                    l10n.utilityButtonsHint,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: EditorSettingsMetrics.captionColor(
+                        theme.colorScheme,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1755,7 +1678,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   ),
                   const SizedBox(height: 8),
                   if (_isFilteringUtilities) ...[
-                    const ReorderLockedHint(horizontalPadding: 0),
+                    ReorderLockedHint(
+                      horizontalPadding: EditorSettingsMetrics.rowInsets.start,
+                    ),
                     const SizedBox(height: 4),
                   ],
                 ],
@@ -1779,30 +1704,12 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          _SectionHeader(
+            icon: Icons.bolt,
+            title: l10n.generatorTitle,
+            expanded: _generatorExpanded,
             onTap: () =>
                 _toggleSection(() => _generatorExpanded = !_generatorExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              children: [
-                Icon(Icons.bolt, size: 26, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.generatorTitle,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                AnimatedRotation(
-                  turns: _generatorExpanded ? 0.0 : 0.5,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.expand_more),
-                ),
-              ],
-            ),
           ),
           _FoldableContent(
             expanded: _generatorExpanded,
@@ -1890,7 +1797,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                                 _shortcutSearchPadding.vertical
                           : 0.0) +
                       (showChips ? 46.0 : 0.0),
-                  background: theme.colorScheme.surface,
+                  background: MacLayout.active
+                      ? theme.colorScheme.pageGround
+                      : theme.colorScheme.surface,
                   child: _buildShortcutFilterBar(
                     context,
                     categories: categories,
@@ -1902,7 +1811,9 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
             if (_isFilteringShortcuts && filtered.isNotEmpty)
               SliverToBoxAdapter(child: const ReorderLockedHint()),
             _buildShortcutListSliver(context, filtered),
-            const SliverToBoxAdapter(child: SizedBox(height: 110)),
+            SliverToBoxAdapter(
+              child: SizedBox(height: EditorSettingsMetrics.shortcutListEnd),
+            ),
           ],
         ),
       ),
@@ -1915,52 +1826,33 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
 
-    return InkWell(
+    return _SectionHeader(
+      icon: Icons.keyboard,
+      title: l10n.markdownShortcuts,
+      expanded: _shortcutsExpanded,
       onTap: _toggleShortcutsExpanded,
-      borderRadius: BorderRadius.circular(8),
-      child: Row(
-        children: [
-          Icon(Icons.keyboard, size: 26, color: theme.colorScheme.primary),
+      beside: [
+        if (_shortcuts.isNotEmpty) ...[
           const SizedBox(width: 8),
-          // Flexible: the German title plus the count pill and the chevron
-          // outgrow a 412 dp phone; a Row overflow clips them in release.
-          Flexible(
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(4),
+            ),
             child: Text(
-              l10n.markdownShortcuts,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                fontSize: 17,
+              _isFilteringShortcuts
+                  ? l10n.shortcutCountFiltered(shownCount, _shortcuts.length)
+                  : '${_shortcuts.length}',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.primary,
               ),
             ),
-          ),
-          if (_shortcuts.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                _isFilteringShortcuts
-                    ? l10n.shortcutCountFiltered(shownCount, _shortcuts.length)
-                    : '${_shortcuts.length}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-            ),
-          ],
-          const Spacer(),
-          AnimatedRotation(
-            turns: _shortcutsExpanded ? 0.0 : 0.5,
-            duration: const Duration(milliseconds: 200),
-            child: const Icon(Icons.expand_more),
           ),
         ],
-      ),
+      ],
     );
   }
 
@@ -2018,24 +1910,29 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
                   ),
                   // Always occupies its slot so activating a filter never
                   // shifts the chip row sideways.
-                  IgnorePointer(
-                    ignoring: !_isFilteringShortcuts,
-                    child: AnimatedOpacity(
-                      opacity: _isFilteringShortcuts ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: TextButton(
-                          onPressed: _clearShortcutFilters,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          child: Text(
-                            l10n.clearFilters,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w600,
+                  ExcludeFocus(
+                    excluding: !_isFilteringShortcuts,
+                    child: IgnorePointer(
+                      ignoring: !_isFilteringShortcuts,
+                      child: AnimatedOpacity(
+                        opacity: _isFilteringShortcuts ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 150),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: TextButton(
+                            onPressed: _clearShortcutFilters,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            child: Text(
+                              l10n.clearFilters,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
@@ -2060,20 +1957,24 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
 
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onToggle(),
-        showCheckmark: false,
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        labelStyle: theme.textTheme.bodySmall?.copyWith(
-          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-          color: selected
-              ? theme.colorScheme.onSecondaryContainer
-              : theme.colorScheme.onSurface,
+      child: FocusRing(
+        within: true,
+        borderRadius: BorderRadius.circular(8),
+        child: FilterChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onToggle(),
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          labelStyle: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+            color: selected
+                ? theme.colorScheme.onSecondaryContainer
+                : theme.colorScheme.onSurface,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       ),
     );
   }
@@ -2130,6 +2031,16 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     );
   }
 
+  /// A shortcut's own glyph, which comes drawn at the phone's size.
+  Widget _shortcutGlyph(BuildContext context, CustomMarkdownShortcut shortcut) {
+    final glyph = MarkdownSettingsUtils.buildShortcutIcon(context, shortcut);
+    if (!MacLayout.active) return glyph;
+    return SizedBox.square(
+      dimension: EditorSettingsMetrics.glyphSize,
+      child: FittedBox(child: glyph),
+    );
+  }
+
   Widget _buildShortcutCard(
     BuildContext context,
     CustomMarkdownShortcut shortcut,
@@ -2140,6 +2051,26 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final category = shortcut.category;
+    final actions = {
+      'category': RowAction(
+        icon: Icons.label_outline,
+        label: l10n.setCategory,
+        onSelected: () => _setShortcutCategory(globalIndex),
+      ),
+      if (!shortcut.isDefault) ...{
+        'edit': RowAction(
+          icon: Icons.edit,
+          label: l10n.edit,
+          onSelected: () => _editShortcut(globalIndex),
+        ),
+        'delete': RowAction(
+          icon: Icons.delete,
+          label: l10n.delete,
+          isDestructive: true,
+          onSelected: () => _deleteShortcut(globalIndex),
+        ),
+      },
+    };
 
     final card = Semantics(
       container: true,
@@ -2147,160 +2078,149 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
       child: Opacity(
         opacity: shortcut.isVisible ? 1.0 : 0.5,
         child: Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            minLeadingWidth: 0,
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ReorderHandle(
-                  index: reorderable ? renderIndex : null,
-                  enabled: reorderable,
-                ),
-                MarkdownSettingsUtils.buildShortcutIcon(context, shortcut),
-              ],
-            ),
-            title: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(shortcut.localizedLabel(l10n)),
-                if (shortcut.isDefault)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      l10n.defaultLabel,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
+          margin: EdgeInsets.only(bottom: EditorSettingsMetrics.cardGap),
+          child: SecondaryClickArea(
+            // From the page's own context, which outlives a card.
+            onPressed: MacLayout.active
+                ? (at) => showRowActions(
+                    this.context,
+                    title: shortcut.localizedLabel(l10n),
+                    actions: [...actions.values],
+                    at: at,
+                  )
+                : null,
+            child: ListTile(
+              minTileHeight: EditorSettingsMetrics.cardMinHeight,
+              minVerticalPadding: EditorSettingsMetrics.cardVerticalPadding,
+              minLeadingWidth: 0,
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ReorderHandle(
+                    index: reorderable ? renderIndex : null,
+                    enabled: reorderable,
                   ),
-                if (category != null && category.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer.withValues(
-                        alpha: 0.7,
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      category,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSecondaryContainer,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            subtitle: Text(
-              MarkdownSettingsUtils.getShortcutSubtitle(context, shortcut),
-              style: TextStyle(
-                fontSize: 12,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  _shortcutGlyph(context, shortcut),
+                ],
               ),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AutomationId(
-                  identifier: SemanticsIds.markdownShortcutVisibility(
-                    shortcut.id,
-                  ),
-                  child: IconButton(
-                    icon: Icon(
-                      shortcut.isVisible
-                          ? Icons.visibility
-                          : Icons.visibility_off,
-                    ),
-                    onPressed: () => _toggleVisibility(globalIndex),
-                    tooltip: shortcut.isVisible ? l10n.hide : l10n.show,
-                  ),
-                ),
-                AutomationId(
-                  identifier: SemanticsIds.markdownShortcutMenu(shortcut.id),
-                  child: PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert),
-                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                    onSelected: (action) {
-                      switch (action) {
-                        case 'category':
-                          _setShortcutCategory(globalIndex);
-                          break;
-                        case 'edit':
-                          _editShortcut(globalIndex);
-                          break;
-                        case 'delete':
-                          _deleteShortcut(globalIndex);
-                          break;
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(
-                        value: 'category',
-                        child: Row(
-                          children: [
-                            const Icon(Icons.label_outline, size: 18),
-                            const SizedBox(width: 8),
-                            Text(l10n.setCategory),
-                          ],
+              title: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(shortcut.localizedLabel(l10n)),
+                  if (shortcut.isDefault)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        l10n.defaultLabel,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
                         ),
                       ),
-                      if (!shortcut.isDefault) ...[
-                        PopupMenuItem(
-                          value: 'edit',
-                          child: Row(
-                            children: [
-                              const Icon(Icons.edit, size: 18),
-                              const SizedBox(width: 8),
-                              Text(l10n.edit),
-                            ],
-                          ),
+                    ),
+                  if (category != null && category.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.secondaryContainer.withValues(
+                          alpha: 0.7,
                         ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.delete,
-                                size: 18,
-                                color: Colors.red,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                l10n.delete,
-                                style: const TextStyle(color: Colors.red),
-                              ),
-                            ],
-                          ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSecondaryContainer,
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    ),
+                ],
+              ),
+              subtitle: Text(
+                MarkdownSettingsUtils.getShortcutSubtitle(context, shortcut),
+                style: TextStyle(
+                  fontSize: EditorSettingsMetrics.captionSize,
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
-              ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AutomationId(
+                    identifier: SemanticsIds.markdownShortcutVisibility(
+                      shortcut.id,
+                    ),
+                    child: IconButton(
+                      icon: Icon(
+                        shortcut.isVisible
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () => _toggleVisibility(globalIndex),
+                      tooltip: shortcut.isVisible ? l10n.hide : l10n.show,
+                    ),
+                  ),
+                  AutomationId(
+                    identifier: SemanticsIds.markdownShortcutMenu(shortcut.id),
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert),
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).showMenuTooltip,
+                      onSelected: (id) => actions[id]?.onSelected(),
+                      itemBuilder: (ctx) => [
+                        for (final MapEntry(key: id, value: action)
+                            in actions.entries)
+                          PopupMenuItem(
+                            height: EditorSettingsMetrics.menuItemHeight,
+                            value: id,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  action.icon,
+                                  size: EditorSettingsMetrics.menuGlyphSize,
+                                  color: action.isDestructive
+                                      ? Colors.red
+                                      : null,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  action.label,
+                                  style: action.isDestructive
+                                      ? const TextStyle(color: Colors.red)
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
 
-    if (!reorderable) {
+    // On the Mac the handle alone lifts a card: there is no finger to hold it.
+    if (!reorderable || MacLayout.active) {
       return KeyedSubtree(key: ValueKey(shortcut.id), child: card);
     }
     return ReorderableDelayedDragStartListener(
@@ -2330,15 +2250,24 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               l10n.noCustomShortcutsYet,
               style: TextStyle(
                 fontSize: 18,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              l10n.tapToAddShortcut,
+              MacLayout.words(
+                phone: l10n.tapToAddShortcut,
+                mac: l10n.tapToAddShortcutMac,
+              ),
               style: TextStyle(
                 fontSize: 14,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
           ],
@@ -2367,7 +2296,10 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
               l10n.noShortcutsMatchFilter,
               style: TextStyle(
                 fontSize: 16,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: EditorSettingsMetrics.captionColor(
+                  theme.colorScheme,
+                  phoneAlpha: 0.5,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -2398,80 +2330,225 @@ class _MarkdownSettingsPageState extends State<MarkdownSettingsPage>
             });
           }
         },
-        child: LoadingScaffold(
-          backgroundColor: Theme.of(context).colorScheme.pageGround,
-          appBar: SettingsAppBar(
-            title: AppLocalizations.of(context)!.markdownShortcuts,
-            identifier: SemanticsIds.settingsBarMarkdown,
-            actions: [
-              IconButton(
-                icon: Icon(
-                  _anySectionExpanded ? Icons.unfold_less : Icons.unfold_more,
-                ),
-                tooltip: _anySectionExpanded
-                    ? AppLocalizations.of(context)!.collapseAll
-                    : AppLocalizations.of(context)!.expandAll,
-                onPressed: () => _setAllSectionsExpanded(!_anySectionExpanded),
+        // The builders beneath read the theme of the context they are given.
+        child: EditorSettingsScale(
+          child: Builder(
+            builder: (context) => LoadingScaffold(
+              backgroundColor: Theme.of(context).colorScheme.pageGround,
+              appBar: SettingsAppBar(
+                title: AppLocalizations.of(context)!.markdownShortcuts,
+                identifier: SemanticsIds.settingsBarMarkdown,
+                actions: [
+                  if (MacLayout.active)
+                    IconButton(
+                      icon: const Icon(Icons.add_rounded),
+                      tooltip: AppLocalizations.of(context)!.toolbarNewShortcut,
+                      onPressed: _addShortcut,
+                    ),
+                  IconButton(
+                    icon: Icon(
+                      _anySectionExpanded
+                          ? Icons.unfold_less
+                          : Icons.unfold_more,
+                    ),
+                    tooltip: _anySectionExpanded
+                        ? AppLocalizations.of(context)!.collapseAll
+                        : AppLocalizations.of(context)!.expandAll,
+                    onPressed: () =>
+                        _setAllSectionsExpanded(!_anySectionExpanded),
+                  ),
+                  AutomationId(
+                    identifier: SemanticsIds.markdownBarMenu,
+                    child: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert),
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).showMenuTooltip,
+                      onSelected: (value) {
+                        if (value == 'reset_all') {
+                          _showResetDialog();
+                        } else if (value == 'remove_custom') {
+                          _showRemoveCustomDialog();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          height: EditorSettingsMetrics.menuItemHeight,
+                          value: 'reset_all',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.refresh,
+                                size: EditorSettingsMetrics.plainMenuGlyphSize,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                AppLocalizations.of(context)!.resetToDefault,
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          height: EditorSettingsMetrics.menuItemHeight,
+                          value: 'remove_custom',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_sweep,
+                                size: EditorSettingsMetrics.plainMenuGlyphSize,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                AppLocalizations.of(context)!.removeAllCustom,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              AutomationId(
-                identifier: SemanticsIds.markdownBarMenu,
-                child: PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert),
-                  tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                  onSelected: (value) {
-                    if (value == 'reset_all') {
-                      _showResetDialog();
-                    } else if (value == 'remove_custom') {
-                      _showRemoveCustomDialog();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'reset_all',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.refresh),
-                          const SizedBox(width: 8),
-                          Text(AppLocalizations.of(context)!.resetToDefault),
-                        ],
-                      ),
+              // The id is what a flow swipes inside (`scroll-to --in`) to reach a
+              // row below the fold.
+              body: Semantics(
+                identifier: SemanticsIds.markdownSettingsList,
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
+                    SliverToBoxAdapter(child: _buildProfileSelector(context)),
+                    SliverToBoxAdapter(
+                      child: _buildToolbarRatioAdjuster(context),
                     ),
-                    PopupMenuItem(
-                      value: 'remove_custom',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.delete_sweep),
-                          const SizedBox(width: 8),
-                          Text(AppLocalizations.of(context)!.removeAllCustom),
-                        ],
-                      ),
+                    SliverToBoxAdapter(child: _buildColorsSection(context)),
+                    SliverToBoxAdapter(child: _buildMoneySection(context)),
+                    SliverToBoxAdapter(child: _buildVocabularySection(context)),
+                    SliverToBoxAdapter(
+                      child: _buildUtilityButtonsSection(context),
                     ),
+                    SliverToBoxAdapter(child: _buildGeneratorSection(context)),
+                    ..._buildShortcutSlivers(context),
                   ],
                 ),
               ),
-            ],
-          ),
-          // The id is what a flow swipes inside (`scroll-to --in`) to reach a
-          // row below the fold.
-          body: Semantics(
-            identifier: SemanticsIds.markdownSettingsList,
-            child: CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-                SliverToBoxAdapter(child: _buildProfileSelector(context)),
-                SliverToBoxAdapter(child: _buildToolbarRatioAdjuster(context)),
-                SliverToBoxAdapter(child: _buildColorsSection(context)),
-                SliverToBoxAdapter(child: _buildMoneySection(context)),
-                SliverToBoxAdapter(child: _buildVocabularySection(context)),
-                SliverToBoxAdapter(child: _buildUtilityButtonsSection(context)),
-                SliverToBoxAdapter(child: _buildGeneratorSection(context)),
-                ..._buildShortcutSlivers(context),
-              ],
+              floatingActionButton: MacLayout.active
+                  ? null
+                  : FloatingActionButton(
+                      onPressed: _addShortcut,
+                      child: const Icon(Icons.add),
+                    ),
             ),
           ),
-          floatingActionButton: FloatingActionButton(
-            onPressed: _addShortcut,
-            child: const Icon(Icons.add),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Mac's focus line round a row of the page, which keeps
+/// [EditorSettingsMetrics.rowInsets] inside it. The line alone says where the
+/// keys are: under it Material's fill is clear, and what the pointer fills has
+/// the line's corners.
+class _RowFocusLine extends StatelessWidget {
+  const _RowFocusLine({required this.child});
+
+  final Widget child;
+
+  static const BorderRadius _corners = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) => MacLayout.active
+      ? FocusRing(
+          borderRadius: _corners,
+          child: Theme(
+            data: Theme.of(context).copyWith(focusColor: Colors.transparent),
+            child: ListTileTheme.merge(
+              shape: const RoundedRectangleBorder(borderRadius: _corners),
+              child: child,
+            ),
+          ),
+        )
+      : child;
+}
+
+/// The line a section folds by. On the Mac it is the kit's: a smaller title,
+/// at least a pointer's target high, its chevron always at its end, and up
+/// while the section is open, where the phone's is up while it is shut.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.icon,
+    required this.title,
+    required this.expanded,
+    required this.onTap,
+    this.beside,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  /// What stands right after the title; null for a title that has the line to
+  /// itself.
+  final List<Widget>? beside;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Flexible or expanded, as a German title outgrows a 412 dp phone beside
+    // the icon and the chevron, and a Row's overflow clips in release.
+    final name = Text(
+      title,
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        fontSize: EditorSettingsMetrics.sectionTitleSize,
+      ),
+    );
+
+    return _RowFocusLine(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: EditorSettingsMetrics.sectionLineMinHeight,
+          ),
+          padding: EditorSettingsMetrics.rowInsets,
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: EditorSettingsMetrics.sectionGlyphSize,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              ...switch (beside) {
+                null => [Expanded(child: name)],
+                final beside when MacLayout.active => [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(child: name),
+                        ...beside,
+                      ],
+                    ),
+                  ),
+                ],
+                final beside => [
+                  Flexible(child: name),
+                  ...beside,
+                  const Spacer(),
+                ],
+              },
+              AnimatedRotation(
+                turns: expanded == MacLayout.active ? 0.5 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  Icons.expand_more,
+                  size: EditorSettingsMetrics.trailingGlyphSize,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -2676,7 +2753,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
               Text(
                 l10n.existingCategories,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: EditorSettingsMetrics.captionColor(theme.colorScheme),
                 ),
               ),
               const SizedBox(height: 8),

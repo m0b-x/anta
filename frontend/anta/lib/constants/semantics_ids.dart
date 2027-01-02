@@ -288,6 +288,13 @@ abstract final class SemanticsIds {
   static const String shellListBack = 'shell-list-back';
   static const String shellDetailBack = 'shell-detail-back';
 
+  /// The Mac's two panels of pages over the window, and the way back in their
+  /// pane. Their rows have the ids of the phone's hubs ([settingsHubRow],
+  /// [guideHubBook]), and the dimmed window around them is [panelBarrier].
+  static const String settingsPanel = 'settings-panel';
+  static const String guidePanel = 'guide-panel';
+  static const String settingsPaneBack = 'settings-pane-back';
+
   /// The primary pair of the shared confirmation and text-input dialogs, which
   /// every destructive action and every rename funnels through.
   static const String sheetConfirm = 'sheet-confirm';
@@ -712,6 +719,15 @@ abstract final class SemanticsIds {
 
   /// The Appearance page's bar title.
   static const String settingsBarAppearance = 'settings-bar-appearance';
+
+  /// The bar titles of the Mac's panes for what the phone asks in
+  /// [languageDialog] and [themeDialog], and one of their choices: a language
+  /// by its code, `system` for the system's; a theme by its mode's name.
+  static const String settingsBarLanguage = 'settings-bar-language';
+  static const String settingsBarTheme = 'settings-bar-theme';
+  static String settingsLanguage(String? code) =>
+      'settings-language-${code ?? 'system'}';
+  static String settingsTheme(String mode) => 'settings-theme-$mode';
 
   /// The settings hub's search field — its own, so a flow typing into the
   /// hub never lands in a page's field left beneath it.

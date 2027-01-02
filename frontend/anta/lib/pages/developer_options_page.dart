@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
 import '../constants/form_metrics.dart';
+import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/dev_options.dart';
 import '../services/dev_options_service.dart';
+import '../services/shell_controller.dart';
 import '../utils/custom_snackbar.dart';
 import '../utils/settings_search.dart';
 import '../widgets/app_dialogs.dart';
@@ -15,7 +20,10 @@ import '../widgets/settings_section_list.dart';
 import '../widgets/unified_app_bars.dart';
 import '../services/app_navigator.dart';
 
-/// Developer options page for debugging features
+/// Developer options page for debugging features.
+///
+/// On the Mac it keeps its own search field beside the panel's: a debugging
+/// page of many flags, whose names the column does not know.
 class DeveloperOptionsPage extends StatefulWidget {
   const DeveloperOptionsPage({super.key});
 
@@ -80,6 +88,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
     await _service?.resetOptions();
     if (context.mounted) {
       CustomSnackbar.showSuccess(context, l10n.developerOptionsReset);
+      _leaveLocked(context);
     }
   }
 
@@ -96,11 +105,24 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
         CustomSnackbar.showSuccess(context, l10n.developerModeLocked);
         // `true` tells an awaiting opener the mode was locked; the hub
         // needs no answer, it hides its row through `DevOptions`.
-        AppNavigator.pop(context, true);
+        if (!_leaveLocked(context)) AppNavigator.pop(context, true);
       }
     } finally {
       _locking = false;
     }
+  }
+
+  /// In the Mac's Settings a page of the column cannot leave, so General takes
+  /// its place. The row of this one goes with *Lock*; after *Reset* it stays
+  /// until the next launch, which finds the unlock forgotten. False on a route
+  /// of its own.
+  bool _leaveLocked(BuildContext context) {
+    if (ShellSeat.of(context) == null) return false;
+    // Closed while the options were saved: still drawn as it fades, and
+    // General would open Settings anew.
+    if (!(ModalRoute.of(context)?.isActive ?? false)) return true;
+    unawaited(AppNavigator.toSettings(context));
+    return true;
   }
 
   @override
@@ -123,6 +145,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
             : ListenableBuilder(
                 listenable: devOptions,
                 builder: (context, _) {
+                  final sections = _buildSections(l10n, devOptions);
                   return Column(
                     children: [
                       Padding(
@@ -137,43 +160,59 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
                       ),
                       Expanded(
                         child: SettingsSectionList(
-                          query: _query,
+                          query: PaneSearch.queryFor(
+                            context,
+                            sections,
+                            own: _query,
+                          ),
                           style: SettingsSectionStyle.compact,
                           listIdentifier: SemanticsIds.developerOptionsList,
-                          sections: _buildSections(l10n, devOptions),
-                          header: [_buildWarningBanner(l10n, colorScheme)],
-                          footer: [
-                            AutomationId(
-                              identifier: SemanticsIds.developerOptionsReset,
-                              child: OutlinedButton.icon(
-                                onPressed: () => _confirmReset(context, l10n),
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: Text(l10n.resetToDefaults),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
-                                ),
+                          sections: sections,
+                          header: [
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: FormMetrics.settingsBannerGap,
                               ),
+                              child: _buildWarningBanner(l10n, colorScheme),
                             ),
-                            const SizedBox(height: 12),
-                            AutomationId(
-                              identifier: SemanticsIds.developerOptionsLock,
-                              child: FilledButton.icon(
-                                onPressed: () => _lock(context, l10n),
-                                icon: const Icon(Icons.lock_rounded),
-                                label: Text(l10n.lockDeveloperMode),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
-                                  backgroundColor: colorScheme.error,
-                                  foregroundColor: colorScheme.onError,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 32),
                           ],
+                          footer: MacLayout.active
+                              ? [_buildMacFooter(context, l10n, colorScheme)]
+                              : [
+                                  AutomationId(
+                                    identifier:
+                                        SemanticsIds.developerOptionsReset,
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _confirmReset(context, l10n),
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: Text(l10n.resetToDefaults),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AutomationId(
+                                    identifier:
+                                        SemanticsIds.developerOptionsLock,
+                                    child: FilledButton.icon(
+                                      onPressed: () => _lock(context, l10n),
+                                      icon: const Icon(Icons.lock_rounded),
+                                      label: Text(l10n.lockDeveloperMode),
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                        backgroundColor: colorScheme.error,
+                                        foregroundColor: colorScheme.onError,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 32),
+                                ],
                         ),
                       ),
                     ],
@@ -181,6 +220,40 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
                 },
               ),
       ),
+    );
+  }
+
+  /// The page's two buttons as the other panes of the Mac's Settings end: text
+  /// in `error` with no fill, side by side while both fit a line.
+  Widget _buildMacFooter(
+    BuildContext context,
+    AppLocalizations l10n,
+    ColorScheme colorScheme,
+  ) {
+    final style = TextButton.styleFrom(foregroundColor: colorScheme.error);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: RowMetrics.gap,
+      children: [
+        AutomationId(
+          identifier: SemanticsIds.developerOptionsReset,
+          child: TextButton.icon(
+            onPressed: () => _confirmReset(context, l10n),
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(l10n.resetToDefaults),
+            style: style,
+          ),
+        ),
+        AutomationId(
+          identifier: SemanticsIds.developerOptionsLock,
+          child: TextButton.icon(
+            onPressed: () => _lock(context, l10n),
+            icon: const Icon(Icons.lock_rounded),
+            label: Text(l10n.lockDeveloperMode),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 
@@ -225,7 +298,7 @@ class _DeveloperOptionsPageState extends State<DeveloperOptionsPage> {
         title: title,
         description: description,
         identifier: SemanticsIds.developerOption(optionKey),
-        builder: (context, titleWidget, descriptionWidget) => SwitchListTile(
+        builder: (context, titleWidget, descriptionWidget) => settingsSwitchRow(
           title: titleWidget,
           subtitle: descriptionWidget,
           value: value,

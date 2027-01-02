@@ -451,12 +451,12 @@ void main() {
         unawaited(
           shell.open(calendarPlace, page: const _Guarded(asks: _question)),
         );
-        unawaited(shell.open(settingsPlace));
+        unawaited(shell.open(overWindowPlace));
         await tester.pumpAndSettle();
 
-        go(tester.element(find.text('page settings')));
+        go(tester.element(find.text('page permissions')));
         await tester.pumpAndSettle();
-        expect(find.text('page settings'), findsNothing);
+        expect(find.text('page permissions'), findsNothing);
         expect(find.text('question'), findsOneWidget);
         expect(shell.controller.section, calendarPlace);
 

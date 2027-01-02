@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../constants/app_colors.dart';
 import '../constants/guide_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/calendar_category.dart';
@@ -318,10 +319,14 @@ class CalendarGuideTryCard extends StatelessWidget {
             : BorderRadius.circular(GuideMetrics.stageRadius);
         final reading = demo.reading;
         final above = demo.buildAboveStage(context);
+        final stage = SettingsPhoneForm.wrap(child: demo.buildStage(context));
         final ink = colorScheme.onSurfaceVariant;
         final disabledInk = ink.withValues(alpha: FormMetrics.disabledOpacity);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: GuideMetrics.cardInset),
+        final card = Padding(
+          padding: EdgeInsets.only(
+            top: GuideMetrics.cardTopInset,
+            bottom: GuideMetrics.cardInset,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -427,7 +432,7 @@ class CalendarGuideTryCard extends StatelessWidget {
                                 border: border,
                                 borderRadius: radius,
                               ),
-                              child: demo.buildStage(context),
+                              child: stage,
                             )
                           : Padding(
                               padding: EdgeInsets.fromLTRB(
@@ -438,13 +443,24 @@ class CalendarGuideTryCard extends StatelessWidget {
                                 fullBleed ? 0 : GuideMetrics.stagePadding,
                                 GuideMetrics.stagePadding,
                               ),
-                              child: demo.buildStage(context),
+                              child: stage,
                             ),
                     ),
                   ),
                 ),
               ),
             ],
+          ),
+        );
+        if (!MacLayout.active) return card;
+        return Align(
+          alignment: Alignment.topCenter,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: GuideMetrics.stageMaxWidth,
+            ),
+            child: card,
           ),
         );
       },

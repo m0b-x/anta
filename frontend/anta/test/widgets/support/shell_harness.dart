@@ -10,6 +10,7 @@ import 'package:anta/services/navigation_history_service.dart';
 import 'package:anta/services/shell_controller.dart';
 import 'package:anta/widgets/app_shell.dart';
 import 'package:anta/widgets/second_click_area.dart';
+import 'package:anta/widgets/share_notice_listener.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,8 +28,11 @@ const NavDestination allNotesPlace = NavDestination(
 const NavDestination recentPlace = NavDestination(
   NavDestinationKind.recentNotes,
 );
-const NavDestination settingsPlace = NavDestination(
-  NavDestinationKind.settings,
+
+/// A page that the Mac seats nowhere, neither in a column nor in a panel: it
+/// covers the whole window, as on the phone.
+const NavDestination overWindowPlace = NavDestination(
+  NavDestinationKind.permissions,
 );
 
 /// The Mac's home as `main.dart` mounts it — the shell on the app's own
@@ -57,6 +61,7 @@ class ShellHarness {
     AppNavigator.routeObserver,
     NavigationHistoryObserver(history, shell: controller),
     SecondClickArea.routes,
+    ShareNoticeListener.routes,
     routes,
   ];
 
@@ -98,9 +103,17 @@ class ShellHarness {
     );
   }
 
-  /// Mounts [home] in the route the shell is already in.
-  Future<void> remount(WidgetTester tester, AppShell home) =>
-      tester.pumpWidget(_app(home));
+  /// Mounts [home] in the route the shell is already in, with the app in
+  /// another [theme] or [locale] where it is given one.
+  Future<void> remount(
+    WidgetTester tester,
+    AppShell home, {
+    ThemeData? theme,
+    Locale locale = const Locale('en'),
+    TransitionBuilder? builder,
+  }) => tester.pumpWidget(
+    _app(home, theme: theme, locale: locale, builder: builder),
+  );
 
   MaterialApp _app(
     AppShell home, {

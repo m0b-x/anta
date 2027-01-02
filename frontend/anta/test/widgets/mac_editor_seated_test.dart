@@ -4382,7 +4382,7 @@ void main() {
           await pump(tester);
           await app.openNote(tester, id: 'b');
           unawaited(
-            app.shell.open(settingsPlace, page: const StubPage('over it all')),
+            app.shell.open(overWindowPlace, page: const StubPage('over it all')),
           );
           await tester.pumpAndSettle();
           expect(contextNote(), isNull);
@@ -4417,7 +4417,7 @@ void main() {
           final beneath = await app.openNote(tester, id: 'a', loaded: false);
           app.shelf.heldReads = null;
           unawaited(
-            app.shell.open(settingsPlace, page: const StubPage('over it all')),
+            app.shell.open(overWindowPlace, page: const StubPage('over it all')),
           );
           await tester.pumpAndSettle();
           final over = await app.openNote(

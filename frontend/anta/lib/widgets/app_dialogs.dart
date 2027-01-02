@@ -495,11 +495,16 @@ class AppDialogs {
       builder: (ctx) => AlertDialog(
         // Named, or Android announces the route as Flutter's generic "Alert".
         semanticLabel: l10n.about,
+        // The Mac's smallest window at 2.0 is shorter than the text.
+        scrollable: MacLayout.active,
         // The two actions stack at the end rather than the start when German
         // or Romanian at 2.0 leaves them no room side by side.
         actionsOverflowAlignment: OverflowBarAlignment.end,
         // Centred: the dialog stretches its icon slot to the dialog's width.
-        icon: ExcludeSemantics(
+        icon: Padding(
+          padding: EdgeInsets.only(
+            top: FormMetrics.aboutExtraInset(MediaQuery.textScalerOf(ctx)),
+          ),
           child: Center(child: SizedBox.square(dimension: 48, child: icon)),
         ),
         // The title merges into the dialog's own title node, so the id marks
@@ -522,7 +527,14 @@ class AppDialogs {
             ),
           ),
         ),
-        content: Text(description),
+        content: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: FormMetrics.aboutExtraInset(
+              MediaQuery.textScalerOf(ctx),
+            ),
+          ),
+          child: Text(description),
+        ),
         actions: _actions([
           TextButton(
             onPressed: () => showLicensePage(
@@ -772,20 +784,21 @@ class AppDialogs {
     builder: onEnter == null || !MacLayout.active
         ? builder
         : (ctx) =>
-              _EnterAnswers(onEnter: () => onEnter(ctx), child: builder(ctx)),
+              EnterAnswers(onEnter: () => onEnter(ctx), child: builder(ctx)),
   );
 }
 
 /// Calls [onEnter] on Enter, the numpad's too, for as long as nothing inside
-/// [child] holds the focus.
+/// [child] holds the focus: the default button of a dialog, or of a page that
+/// is one question.
 ///
 /// A focus scope rather than an autofocused button or a shortcut over the
 /// dialog: a field keeps its own Enter, a button reached with Tab is what
 /// Enter presses, and a field that loses the focus to a click beside it hands
 /// it back here instead of to nobody. Only a fresh press counts, never the
 /// repeat of the Enter that opened the dialog.
-class _EnterAnswers extends StatelessWidget {
-  const _EnterAnswers({required this.onEnter, required this.child});
+class EnterAnswers extends StatelessWidget {
+  const EnterAnswers({super.key, required this.onEnter, required this.child});
 
   final VoidCallback onEnter;
   final Widget child;

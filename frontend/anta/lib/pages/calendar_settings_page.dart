@@ -7,6 +7,7 @@ import '../constants/fasting_calendar.dart';
 import '../constants/form_metrics.dart';
 import '../constants/public_holidays.dart';
 import '../constants/settings_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_appearance.dart';
 import '../models/event_alert.dart';
@@ -187,6 +188,9 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final sections = _isLoading
+        ? const <SettingsSectionData>[]
+        : _buildSections(context, colorScheme, l10n);
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
@@ -200,19 +204,24 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
-                  Padding(
-                    padding: FormMetrics.settingsSearchPadding,
-                    child: SettingsSearchField(
-                      controller: _searchController,
-                      hint: l10n.searchSettings,
-                      onChanged: (value) =>
-                          setState(() => _query = SettingsQuery.parse(value)),
+                  if (!PaneSearch.isAround(context))
+                    Padding(
+                      padding: FormMetrics.settingsSearchPadding,
+                      child: SettingsSearchField(
+                        controller: _searchController,
+                        hint: l10n.searchSettings,
+                        onChanged: (value) =>
+                            setState(() => _query = SettingsQuery.parse(value)),
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: SettingsSectionList(
-                      query: _query,
-                      sections: _buildSections(context, colorScheme, l10n),
+                      query: PaneSearch.queryFor(
+                        context,
+                        sections,
+                        own: _query,
+                      ),
+                      sections: sections,
                       collapsedSections: _collapsedSections,
                       onToggleSection: _toggleSection,
                     ),
@@ -239,6 +248,10 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
   /// The rows into the calendar's own settings pages, in one group (N118):
   /// as four sections of one row each, every row repeated its section's title
   /// as a header over it.
+  ///
+  /// On the Mac the first four stand in the panel's column, or in the sidebar,
+  /// beside this page; nothing else there leads to the other two (G5 of
+  /// `docs/macos-settings.md`).
   SettingsSectionData _buildPagesSection(
     BuildContext context,
     ColorScheme colorScheme,
@@ -249,10 +262,12 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
       icon: Icons.tune_rounded,
       title: l10n.calendarSettingsPagesSection,
       entries: [
-        _appearanceEntry(colorScheme, l10n),
-        _categoriesEntry(colorScheme, l10n),
-        _fastingEntry(colorScheme, l10n),
-        _alertsEntry(context, colorScheme, l10n),
+        if (!MacLayout.active) ...[
+          _appearanceEntry(colorScheme, l10n),
+          _categoriesEntry(colorScheme, l10n),
+          _fastingEntry(colorScheme, l10n),
+          _alertsEntry(context, colorScheme, l10n),
+        ],
         _reportEntry(colorScheme, l10n),
         _linkedViewsEntry(colorScheme, l10n),
       ],
@@ -420,7 +435,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           title: l10n.calendarShowFilterChips,
           description: l10n.calendarShowFilterChipsDesc,
           identifier: SemanticsIds.calendarShowFilterChips,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _appearance.showFilterChips,
             secondary: Icon(
               Icons.filter_alt_outlined,
@@ -596,7 +611,7 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           title: l10n.calendarSuggestCategory,
           description: l10n.calendarSuggestCategoryDesc,
           identifier: SemanticsIds.calendarSuggestCategory,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _suggestCategory,
             secondary: Icon(
               Icons.auto_awesome_outlined,
@@ -612,10 +627,16 @@ class _CalendarSettingsPageState extends State<CalendarSettingsPage>
           ),
         ),
         SettingsEntry(
-          title: l10n.calendarWheelSetsDate,
-          description: l10n.calendarWheelSetsDateDesc,
+          title: MacLayout.words(
+            phone: l10n.calendarWheelSetsDate,
+            mac: l10n.calendarWheelSetsDateMac,
+          ),
+          description: MacLayout.words(
+            phone: l10n.calendarWheelSetsDateDesc,
+            mac: l10n.calendarWheelSetsDateDescMac,
+          ),
           identifier: SemanticsIds.calendarWheelSetsDate,
-          builder: (context, title, description) => SwitchListTile(
+          builder: (context, title, description) => settingsSwitchRow(
             value: _wheelSetsDate,
             secondary: Icon(
               Icons.event_available_outlined,
