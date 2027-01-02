@@ -1,11 +1,15 @@
 # Counters from the sidebar: the steps of a shared counter, a value typed where
-# it stands by Return and given up by Esc, the values of a counter per note one
-# level deeper, and a quit while a number is typed.
+# it stands by Return and given up by Esc, the steps, a number and a move by the
+# keys alone, the values of a counter per note one level deeper, and a quit
+# while a number is typed.
 # - The suite's seed has no counter, so the flow starts over with one that has:
 #   Sets, shared, pinned and at 12, and Reps, per note and by steps of 5.
 # - A counter keeps its id through an import, a note does not, so Values per
-#   Note is read empty here; its rows are the suites', and so are the keys of
-#   the list: the harness has no Home and no End for a Mac window.
+#   Note is read empty here; its rows are the suites', and so are Home and End,
+#   which the harness has no key for in a Mac window.
+# - Esc out of the field leaves the keys on Sets, where they start from. Unpinned
+#   it stands beside Reps and can move: its menu stays with it, and the arrows
+#   then find it under Reps, which has no number to count.
 # - The quit ends the process without asking, and the launch reads what it
 #   wrote.
 errors --strict
@@ -31,6 +35,26 @@ type "99"
 window key escape
 text id:counter-value-qa-counter-sets --match 40
 shot 76_typed
+errors --strict
+
+window key shift+= --settle 400
+text id:counter-value-qa-counter-sets --match 41
+window key - --settle 400
+text id:counter-value-qa-counter-sets --match 40
+window key return
+type "42"
+window key return
+text id:counter-value-qa-counter-sets --match 42
+window key ctrl+return --wait "Unpin"
+tap "Unpin" --wait-gone "Unpin"
+window key ctrl+return --wait "Move down"
+tap "Move down" --wait-gone "Move down"
+expect --ordered id:counter-row-qa-counter-reps id:counter-row-qa-counter-sets --timeout 10
+window key up
+window key down
+window key shift+= --settle 400
+text id:counter-value-qa-counter-sets --match 43
+shot 76_by_keys
 errors --strict
 
 # One level deeper, and back by the key.
