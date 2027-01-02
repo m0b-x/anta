@@ -13,6 +13,7 @@ import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/nav_destination.dart';
 import '../services/app_commands.dart';
+import '../services/app_navigator.dart';
 import '../services/page_seat.dart';
 import '../services/shell_controller.dart';
 import '../utils/second_click.dart';
@@ -126,8 +127,18 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   /// Whether a pop was refused in this turn ([didPop]).
   bool _hasRefused = false;
 
+  /// Whether another panel lay beneath as this one came, which stays there as
+  /// long as this does and has dimmed the window already.
+  bool _isOverPanel = false;
+
   /// Pushes the panel; completes once it has left.
   Future<void> open(NavigatorState navigator) {
+    _isOverPanel = AppNavigator.routeObserver.pageRoutes.any(
+      (route) =>
+          route is SplitPanelRoute &&
+          route.isActive &&
+          identical(route.navigator, navigator),
+    );
     final closed = navigator.push<void>(this);
     pages.attach(this, this);
     return closed;
@@ -158,9 +169,12 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   @override
   bool get barrierDismissible => true;
 
+  /// One dim behind however many panels: a second would darken the window, and
+  /// the panel it lies over, once more.
   @override
-  Color get barrierColor =>
-      Colors.black.withValues(alpha: ShellMetrics.panelScrimOpacity);
+  Color? get barrierColor => _isOverPanel
+      ? null
+      : Colors.black.withValues(alpha: ShellMetrics.panelScrimOpacity);
 
   @override
   String get barrierLabel =>
@@ -291,6 +305,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   final FocusScopeNode _foundKeys = FocusScopeNode(
     debugLabel: 'Found in the panel',
     traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+    onKeyEvent: _onFoundKey,
   );
 
   /// The language the words in the field are of.
@@ -356,10 +371,53 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
   /// Whether the pane shows what was found in place of its pages.
   bool get _showsFound => widget.route.found != null && _query.value.isNotEmpty;
 
-  /// From the field to what was found, be it in the pane or in the column.
-  void _enterFound() => _showsFound
-      ? _foundKeys.nextFocus()
-      : _rows.currentState!.enterFromSearch();
+  /// From the field to what was found, be it in the pane or in the column:
+  /// each time to the first of it, and where there is none the keys stay.
+  void _enterFound() {
+    if (!_showsFound) return _rows.currentState!.enterFromSearch();
+    final found = _foundKeys.context;
+    if (found == null) return;
+    final first = FocusTraversalGroup.of(
+      found,
+    ).findFirstFocus(_foundKeys, ignoreCurrentFocus: true);
+    if (first == null || identical(first, _foundKeys)) return;
+    final scroll = Scrollable.maybeOf(first.context!)?.position;
+    if (scroll != null && scroll.extentBefore > 0) {
+      // A list builds what is near its view: the first may not be there.
+      scroll.jumpTo(scroll.minScrollExtent);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _enterFound();
+      });
+      return;
+    }
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+      first,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+  }
+
+  /// A row found is opened by a key's press, as one of the column is: the
+  /// repeats of the one that brought the keys here would open a page that
+  /// nobody has seen listed yet.
+  static KeyEventResult _onFoundKey(FocusNode node, KeyEvent event) =>
+      event is KeyRepeatEvent &&
+          (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+              event.logicalKey == LogicalKeyboardKey.space)
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
+
+  /// A way back with what was found over the page it would leave: it ends the
+  /// search, and the page is there again, with the keys where they were on
+  /// what was found.
+  void _backFromFound() {
+    final hadKeys = _foundKeys.hasFocus;
+    _endSearch();
+    if (!hadKeys) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scopes[_top]?.requestFocus();
+    });
+  }
 
   /// The keys go to the page on top where the pane had them, and to one that
   /// has come over the page that opened it; a row that is picked keeps them in
@@ -674,6 +732,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                         ),
                         isTop: !_showsFound && identical(entry, pages.last),
                         focus: _scopeOf(entry),
+                        onBack: _showsFound ? _backFromFound : null,
                       ),
                     if (_showsFound)
                       FocusScope.withExternalFocusNode(
@@ -699,11 +758,15 @@ class _PanePage extends StatefulWidget {
     required this.seat,
     required this.isTop,
     required this.focus,
+    required this.onBack,
   });
 
   final ColumnSeat seat;
   final bool isTop;
   final FocusScopeNode focus;
+
+  /// What a way back does in place of leaving the page; null where it leaves.
+  final VoidCallback? onBack;
 
   @override
   State<_PanePage> createState() => _PanePageState();
@@ -734,7 +797,17 @@ class _PanePageState extends State<_PanePage> {
     isAway: !widget.isTop,
     child: FocusScope.withExternalFocusNode(
       focusScopeNode: widget.focus,
-      child: ShellSeat(seat: widget.seat, child: widget.seat.entry.page),
+      child: ShellSeat(
+        seat: widget.seat,
+        // Asked by `AppNavigator.maybePop`, as a page's own is.
+        child: PopScope(
+          canPop: widget.onBack == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) widget.onBack?.call();
+          },
+          child: widget.seat.entry.page,
+        ),
+      ),
     ),
   );
 }
@@ -778,6 +851,25 @@ class _PanelColumnState extends State<_PanelColumn> {
   /// them here, and a click leaves them here too.
   bool _isByKey = false;
   bool _hadKeys = false;
+
+  /// Whether rows lie under the search field.
+  bool _isScrolledUnder = false;
+
+  /// Told of the metrics too: fewer rows found bring the list back to its top
+  /// without a scroll.
+  bool _onScroll(Notification notification) {
+    final metrics = switch (notification) {
+      ScrollUpdateNotification(:final metrics) => metrics,
+      ScrollMetricsNotification(:final metrics) => metrics,
+      _ => null,
+    };
+    if (metrics == null) return false;
+    final isScrolledUnder = metrics.extentBefore > 0;
+    if (isScrolledUnder != _isScrolledUnder) {
+      setState(() => _isScrolledUnder = isScrolledUnder);
+    }
+    return false;
+  }
 
   List<SplitPanelRow> get _rows => [
     for (final group in widget.groups) ...group.rows,
@@ -897,35 +989,51 @@ class _PanelColumnState extends State<_PanelColumn> {
               icon: Icons.search_off,
               text: AppLocalizations.of(context)!.noMatchesFound,
             )
-          : ScrollbarTheme(
-              data: ShellMetrics.rowsScrollbar,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  ShellMetrics.sidebarInset,
-                  0,
-                  ShellMetrics.sidebarInset,
-                  ShellMetrics.sidebarListClearance,
+          : DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: _isScrolledUnder
+                        ? Theme.of(context).colorScheme.rowDivider
+                        : Colors.transparent,
+                    width: ShellMetrics.columnHairline,
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final group in widget.groups) ...[
-                      if (group.label case final label?)
-                        _GroupLabel(label)
-                      else
-                        const SizedBox(height: ShellMetrics.sidebarInset),
-                      for (final row in group.rows)
-                        _PanelRow(
-                          key: ValueKey(row.identifier),
-                          row: row,
-                          isSelected: _isSelected(row),
-                          isMarked: row.identifier == marked,
-                          isRinged: isRinged && row.identifier == marked,
-                          onTap: () => _click(row),
-                        ),
-                    ],
-                    if (widget.note case final note?) _ColumnNote(note),
-                  ],
+              ),
+              child: NotificationListener<Notification>(
+                onNotification: _onScroll,
+                child: ScrollbarTheme(
+                  data: ShellMetrics.rowsScrollbar,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      ShellMetrics.sidebarInset,
+                      0,
+                      ShellMetrics.sidebarInset,
+                      ShellMetrics.sidebarListClearance,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final group in widget.groups) ...[
+                          if (group.label case final label?)
+                            _GroupLabel(label)
+                          else
+                            const SizedBox(height: ShellMetrics.sidebarInset),
+                          for (final row in group.rows)
+                            _PanelRow(
+                              key: ValueKey(row.identifier),
+                              row: row,
+                              isSelected: _isSelected(row),
+                              isMarked: row.identifier == marked,
+                              isRinged: isRinged && row.identifier == marked,
+                              onTap: () => _click(row),
+                            ),
+                        ],
+                        if (widget.note case final note?) _ColumnNote(note),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1036,10 +1144,9 @@ class _PanelRowState extends State<_PanelRow> {
     final row = widget.row;
     final radius = BorderRadius.circular(ShellMetrics.sidebarRowRadius);
     final isSelected = widget.isSelected;
+    final scaler = MediaQuery.textScalerOf(context);
     // Beside it a German word of the larger sizes would be broken.
-    final hasGlyph =
-        MediaQuery.textScalerOf(context).scale(1) <
-        RowMetrics.compactLeadingTextScale;
+    final hasGlyph = scaler.scale(1) < RowMetrics.compactLeadingTextScale;
     return MergeSemantics(
       child: Semantics(
         identifier: row.identifier,
@@ -1068,9 +1175,13 @@ class _PanelRowState extends State<_PanelRow> {
                   minHeight: ShellMetrics.sidebarRowHeight,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
+                  // With the text, or a label of two lines would read as two
+                  // rows at the larger sizes.
+                  padding: EdgeInsets.symmetric(
                     horizontal: ShellMetrics.sidebarRowPadding,
-                    vertical: ShellMetrics.settingsRowVerticalInset,
+                    vertical: scaler.scale(
+                      ShellMetrics.settingsRowVerticalInset,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -1089,6 +1200,7 @@ class _PanelRowState extends State<_PanelRow> {
                           row.label,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontSize: ShellMetrics.sidebarLabelSize,
+                            height: ShellMetrics.settingsRowLineHeight,
                             fontWeight: isSelected
                                 ? ShellMetrics.sidebarSelectedLabelWeight
                                 : null,
@@ -1223,51 +1335,113 @@ class _PaneHeaderState extends State<PaneHeader> {
     );
   }
 
+  /// The way back and the title in [width]. The title comes first: the label
+  /// has what it leaves, never less than the shell's bars would give it, and
+  /// where that much cuts the title the chevron stands alone, whose tooltip
+  /// and semantics keep the words.
   Widget _names(
     BuildContext context,
     SeatedToolbar? seated,
     String title,
     double width,
   ) {
-    final name = AppBarHeading(
-      identifier: widget.identifier,
-      child: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: AppBarMetrics.titleFontSize,
-          fontWeight: AppBarMetrics.titleFontWeight,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
-      ),
+    final style = TextStyle(
+      fontSize: AppBarMetrics.titleFontSize,
+      fontWeight: AppBarMetrics.titleFontWeight,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
+    final titleWidth = _widthOf(
+      context,
+      title,
+      DefaultTextStyle.of(context).style.merge(style),
     );
     final back = seated?.back;
+    final double start;
+    var label = 0.0;
     if (back == null) {
-      return Row(
-        children: [
-          const SizedBox(width: ShellMetrics.paneTitleInset),
-          Flexible(child: name),
-        ],
+      start = ShellMetrics.paneTitleInset;
+    } else {
+      final room = width - ShellMetrics.backInset;
+      final least = ShellBackButton.labelWidthOf(
+        context,
+        back.title,
+        room: room,
       );
+      final left =
+          room -
+          ShellBackButton.widthWith(0) -
+          ShellMetrics.backGap -
+          ShellMetrics.backTitleGap -
+          titleWidth;
+      if (least > 0 && least <= left) {
+        label = math.min(_backLabelWidth(context, back.title!), left);
+      }
+      start =
+          ShellMetrics.backInset +
+          ShellBackButton.widthWith(label) +
+          ShellMetrics.backTitleGap;
     }
+    final text = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final name = AppBarHeading(
+      identifier: widget.identifier,
+      // The text says itself whole to a screen reader, cut or not.
+      child: titleWidth <= width - start
+          ? text
+          : Tooltip(message: title, excludeFromSemantics: true, child: text),
+    );
     return Row(
       children: [
-        const SizedBox(width: ShellMetrics.backInset),
-        ShellBackButton(
-          column: ShellColumn.detail,
-          identifier: SemanticsIds.settingsPaneBack,
-          title: back.title,
-          labelWidth: ShellBackButton.labelWidthOf(
-            context,
-            back.title,
-            room: width - ShellMetrics.backInset,
+        if (back == null)
+          const SizedBox(width: ShellMetrics.paneTitleInset)
+        else ...[
+          const SizedBox(width: ShellMetrics.backInset),
+          ShellBackButton(
+            column: ShellColumn.detail,
+            identifier: SemanticsIds.settingsPaneBack,
+            title: back.title,
+            labelWidth: label,
           ),
-        ),
-        const SizedBox(width: ShellMetrics.backTitleGap),
+          const SizedBox(width: ShellMetrics.backTitleGap),
+        ],
         Flexible(child: name),
       ],
     );
+  }
+
+  /// How wide [title] is whole in the way back, which [ShellBackButton] says
+  /// only up to what the shell's bars give it.
+  static double _backLabelWidth(BuildContext context, String title) => _widthOf(
+    context,
+    title,
+    Theme.of(context).textTheme.bodyMedium!.copyWith(
+      inherit: false,
+      fontSize: ShellMetrics.backLabelSize,
+      fontWeight: FontWeight.w400,
+    ),
+  );
+
+  /// How wide [text] is on one line of this bar, whose text scale is clamped
+  /// already.
+  static double _widthOf(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: MediaQuery.boldTextOf(context)
+            ? style.copyWith(fontWeight: FontWeight.bold)
+            : style,
+      ),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+    return width;
   }
 }
 

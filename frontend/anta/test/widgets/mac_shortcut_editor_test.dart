@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/nav_destination.dart';
@@ -20,6 +21,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/mac_window.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/widgets/markdown_bar.dart';
+import 'package:anta/widgets/split_panel.dart';
 
 import '../goldens/support/golden_fonts.dart';
 import 'support/editor_settings_harness.dart';
@@ -727,6 +729,33 @@ void main() {
         tops.add(tester.getTopLeft(text).dy);
       }
       expect(tops, hasLength(isStacked ? 3 : 1));
+      await leave(tester);
+    });
+  }
+
+  for (final (surface, textScale) in const [
+    (Size(1280, 800), 1.3),
+    (Size(700, 480), 1.0),
+  ]) {
+    testWidgets('its German title is whole at ${surface.width} and '
+        '$textScale', (tester) async {
+      await editor.pump(
+        tester,
+        surface: surface,
+        locale: const Locale('de'),
+        textScale: textScale,
+      );
+      await editor.openShortcut(tester);
+      final title = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(PaneHeader),
+            matching: find.text(AppLocalizationsDe().editShortcut),
+          ),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(title.didExceedMaxLines, isFalse);
       await leave(tester);
     });
   }

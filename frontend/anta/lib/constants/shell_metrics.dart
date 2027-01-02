@@ -468,4 +468,8 @@ abstract final class ShellMetrics {
   /// What stays clear around a button that has the keys, for its focus line
   /// is drawn outside it.
   static const double onboardingFocusClearance = 8;
+
+  /// The label of a row in a panel's column. [settingsRowVerticalInset] and its
+  /// like grow with the text, so that a label of two lines stays one row.
+  static const double settingsRowLineHeight = 1.2;
 }
