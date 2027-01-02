@@ -48,6 +48,10 @@ Future<CounterFormResult?> showCounterFormDialog(
     return (start: start, step: step);
   }
 
+  // What a counter is called, or empty while the form has no name for it:
+  // Save used to close the form then, and keep nothing (K28).
+  String name() => nameController.text.trim();
+
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -120,6 +124,7 @@ Future<CounterFormResult?> showCounterFormDialog(
                     border: const OutlineInputBorder(),
                   ),
                   autofocus: true,
+                  onChanged: (_) => setDialogState(() {}),
                 ),
                 const SizedBox(height: 12),
                 numberField(startController, l10n.startValue, startError, [
@@ -165,9 +170,10 @@ Future<CounterFormResult?> showCounterFormDialog(
               child: Text(l10n.cancel),
             ),
             FilledButton(
-              onPressed: startError == null && stepError == null
+              onPressed:
+                  name().isNotEmpty && startError == null && stepError == null
                   ? () {
-                      if (numbers() == null) {
+                      if (name().isEmpty || numbers() == null) {
                         setDialogState(() {});
                         return;
                       }
@@ -182,12 +188,11 @@ Future<CounterFormResult?> showCounterFormDialog(
     ),
   );
 
-  final name = nameController.text.trim();
   final saved = numbers();
-  if (result != true || name.isEmpty || saved == null) return null;
+  if (result != true || name().isEmpty || saved == null) return null;
 
   return CounterFormResult(
-    name: name,
+    name: name(),
     startValue: saved.start,
     step: saved.step,
     scope: scope,

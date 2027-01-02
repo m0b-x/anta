@@ -81,6 +81,36 @@ void main() {
     expect(answers, isEmpty, reason: 'the form is still open');
   });
 
+  for (final text in ['', '   ']) {
+    testWidgets('"$text" as the name holds Save', (tester) async {
+      await open(tester);
+      expect(saveEnabled(tester), isFalse, reason: 'a new form has no name');
+
+      await type(tester, 'Counter Name', 'Sets');
+      expect(saveEnabled(tester), isTrue);
+
+      await type(tester, 'Counter Name', text);
+      expect(saveEnabled(tester), isFalse);
+      await save(tester);
+      expect(answers, isEmpty, reason: 'the form is still open');
+    });
+  }
+
+  testWidgets('a name emptied between its last frame and the Save tap keeps '
+      'the form open', (tester) async {
+    await open(tester);
+    await type(tester, 'Counter Name', 'Sets');
+    await tester.showKeyboard(field('Counter Name'));
+    tester.testTextInput.updateEditingValue(TextEditingValue.empty);
+
+    // No pump: Save is still drawn enabled from the frame before.
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(answers, isEmpty, reason: 'the form is still open');
+    expect(saveEnabled(tester), isFalse);
+  });
+
   for (final (label, text) in [
     ('Start Value', '-'),
     ('Start Value', ''),
