@@ -1,6 +1,6 @@
 # ANTA for macOS — W8, Counters, Charts and Categories (2026-12-28)
 
-**Status: BUILD, slices 1 and 2 landed, reviewed and answered (`8e740ea0`), slice 6 landed (`1a5971ee`) and reviewed twice, its answers next in two passes (K39, K40), slice 4 building, slice 3 next — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); the stream goes into `main` after the editor's (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
+**Status: BUILD, slices 1 and 2 landed, reviewed and answered (`8e740ea0`), slice 6 landed (`1a5971ee`) and reviewed twice, its answers building in two passes (K39, K40), slice 4 landed (`90fe448e`) and in its two reviews, slice 3 building — issue #39, branch `feature/39-macos-counters-charts`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); the stream goes into `main` after the editor's (program §6).** Program: `docs/macos-program.md`, row W8, P15 and P19. Visual spec: `docs/macos-counters-charts-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
