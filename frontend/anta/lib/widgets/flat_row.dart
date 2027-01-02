@@ -129,6 +129,7 @@ class FlatRowNode extends StatefulWidget {
     required this.flat,
     required this.identifier,
     required this.isSelected,
+    this.isButton = true,
     required this.child,
   });
 
@@ -137,6 +138,10 @@ class FlatRowNode extends StatefulWidget {
 
   /// Picked, or the open note's.
   final bool isSelected;
+
+  /// Whether a click on the row opens something; not of one that only takes the
+  /// keys.
+  final bool isButton;
 
   final Widget child;
 
@@ -181,7 +186,7 @@ class _FlatRowNodeState extends State<FlatRowNode> {
       builder: (context, child) => Semantics(
         container: true,
         identifier: widget.identifier,
-        button: true,
+        button: widget.isButton,
         selected: widget.isSelected,
         focusable: rings.onFocusAsked != null,
         focused: rings.hasKeys(id),

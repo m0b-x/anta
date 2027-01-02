@@ -814,6 +814,7 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
 
   void _move(String id, {required int by}) {
     if (_placeBy(id, by: by) case (:final from, :final to)?) {
+      _rows.follow(id);
       _values.add(CounterPerNoteReorder(oldIndex: from, newIndex: to));
     }
   }

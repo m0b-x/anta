@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_theme.dart';
@@ -50,6 +51,7 @@ class CounterRowsController {
       },
       onCount: onCount,
     );
+    _draft.addListener(AppCommands.instance.refresh);
   }
 
   final RingedRows rings = RingedRows();
@@ -58,6 +60,41 @@ class CounterRowsController {
 
   final ValueNotifier<String?> _asked = ValueNotifier(null);
   final ValueDraft _draft;
+
+  /// The rows as they were built last.
+  List<String> _ids = const [];
+
+  /// The row that goes to another place, and the order it is in until then.
+  ({String id, List<String> from})? _moving;
+  bool _isDisposed = false;
+
+  void _update(List<String> ids) {
+    keys.update(ids, hasMore: false);
+    _ids = ids;
+    final moving = _moving;
+    if (moving == null || listEquals(ids, moving.from)) return;
+    _moving = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isDisposed && rings.hasKeys(moving.id)) keys.reveal(() {});
+    });
+  }
+
+  /// Keeps the row [id], which has the keys, in view as it goes to another
+  /// place: out of it no key would act on the row. To be called as the move is
+  /// asked for; the rows stand otherwise once the store has answered.
+  void follow(String id) => _moving = (id: id, from: _ids);
+
+  /// Gives the keys to the row [id], which the page has just now, and brings it
+  /// into view: a list puts what is new at its end. A value that is typed by
+  /// then keeps them.
+  void bringIn(String id) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      if (_isDisposed || _draft.isTyping || !_ids.contains(id)) return;
+      keys
+        ..cameTo(id)
+        ..reveal(() {});
+    })
+    ..scheduleFrame();
 
   /// Has the value of the row [id] typed, by a key or a menu, once the row is
   /// in view.
@@ -74,25 +111,38 @@ class CounterRowsController {
   void keepTyped() => _draft.keep();
 
   /// What the menu bar does to the row that shows the ring of the keys: Delete
-  /// what ⌘⌫ does, and Rename what the page has for it.
+  /// what ⌘⌫ does, and Rename what the page has for it. Neither while a value
+  /// is typed: the field has the keys then, and the row's ring with them.
   Map<AppCommandId, AppCommandBinding> answers({
     ValueChanged<String>? onRename,
-  }) => {
-    if (onRename != null)
-      AppCommandId.rename: AppCommandBinding(
-        isEnabled: () => keys.marked != null,
+  }) {
+    bool isEnabled() => keys.marked != null && !_draft.isTyping;
+    return {
+      if (onRename != null)
+        AppCommandId.rename: AppCommandBinding(
+          isEnabled: isEnabled,
+          invoke: () {
+            if (_isUnseen) return;
+            if (keys.marked case final id?) onRename(id);
+          },
+        ),
+      AppCommandId.delete: AppCommandBinding(
+        isEnabled: isEnabled,
         invoke: () {
-          if (keys.marked case final id?) onRename(id);
+          if (!_isUnseen) keys.delete();
         },
       ),
-    AppCommandId.delete: AppCommandBinding(
-      isEnabled: () => keys.marked != null,
-      invoke: keys.delete,
-    ),
-  };
+    };
+  }
+
+  /// Whether the window is closed or in the Dock. Nobody sees the row then, and
+  /// the command only has the window back.
+  static bool get _isUnseen =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden;
 
   /// Stores the number that is typed, which needs the page's bloc still.
   void dispose() {
+    _isDisposed = true;
     _draft.dispose();
     _asked.dispose();
     keys.dispose();
@@ -175,8 +225,7 @@ class CounterRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ids = [for (final row in rows) row.id];
-    controller.keys.update(ids, hasMore: false);
+    controller._update([for (final row in rows) row.id]);
     return ListColumnBody(
       keys: controller.keys,
       child: CustomScrollView(
@@ -249,6 +298,7 @@ class _CounterFlatRow extends StatelessWidget {
       flat: flat,
       identifier: SemanticsIds.counterRow(id),
       isSelected: false,
+      isButton: row.onOpen != null,
       child: ContentRowShell(
         position: switch (index) {
           0 when nextId == null => RowGroupPosition.single,
@@ -269,6 +319,7 @@ class _CounterFlatRow extends StatelessWidget {
         child: InkWell(
           focusColor: Colors.transparent,
           canRequestFocus: false,
+          excludeFromSemantics: row.onOpen == null,
           onTap: () => keys.click(id, row.onOpen ?? () {}),
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -286,7 +337,17 @@ class _CounterFlatRow extends StatelessWidget {
                     color: colorScheme.onSurfaceVariant,
                   ),
                   SizedBox(width: RowMetrics.gap),
-                  Expanded(child: _buildText(colorScheme)),
+                  // The row's own number to a screen reader, beside the
+                  // stepper's: the keys count on the row.
+                  Expanded(
+                    child: Semantics(
+                      value: switch (row.value?.value) {
+                        final value? => '$value',
+                        null => null,
+                      },
+                      child: _buildText(colorScheme),
+                    ),
+                  ),
                   SizedBox(width: RowMetrics.gap),
                   _buildValue(colorScheme),
                   const SizedBox(width: CounterMetrics.menuGap),
@@ -377,7 +438,8 @@ class _CounterFlatRow extends StatelessWidget {
         value.onStep(by);
       },
       onSet: value.onSet,
-      onLeft: () => keys.cameTo(row.id),
+      onLeft: ({required byKey}) =>
+          byKey ? keys.cameByKey(row.id) : keys.cameTo(row.id),
     );
   }
 
@@ -398,7 +460,10 @@ class _CounterFlatRow extends StatelessWidget {
           icon: Icon(Icons.more_vert, size: RowMetrics.glyphSize),
           tooltip: AppLocalizations.of(context)!.options,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
-          onPressed: () => onMenu(row.id, anchor: anchor),
+          onPressed: () {
+            controller.keys.cameTo(row.id);
+            onMenu(row.id, anchor: anchor);
+          },
         ),
       ),
     ),
@@ -422,9 +487,10 @@ class _CounterFlatRow extends StatelessWidget {
 }
 
 /// Opens [items] as the menu of the row [id] of [controller], under [anchor] or
-/// at the pointer, and rings the row for as long as it is open. Completes with
-/// what was chosen once the row has the keys back, null for nothing and where
-/// [page] is gone.
+/// at the pointer, and rings the row for as long as it is open. The row has the
+/// keys before, whichever way it was asked for, so that they are on it again as
+/// this completes with what was chosen: null for nothing and where [page] is
+/// gone.
 Future<T?> showCounterRowMenu<T>(
   BuildContext page, {
   required CounterRowsController controller,

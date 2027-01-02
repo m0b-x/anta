@@ -54,6 +54,10 @@ class ValueDraft extends ChangeNotifier {
   VoidCallback? _leaveRegistry;
   VoidCallback? _leaveSeat;
 
+  /// Whether a value is being typed, in view or not, with the keys or without:
+  /// for what would act on a row while one is.
+  bool get isTyping => _typed != null;
+
   bool _isOf(String id) => _typed?.id == id;
 
   /// Whether the value is being typed in the box that is at [position].
@@ -236,8 +240,8 @@ class ValueStepper extends StatefulWidget {
   final Future<void> Function(int value) onSet;
 
   /// The value is typed no more, by a key or a click that left the keys to
-  /// nobody: they are the row's again.
-  final VoidCallback? onLeft;
+  /// nobody: they are the row's again, which shows its ring after a key.
+  final void Function({required bool byKey})? onLeft;
 
   @override
   State<ValueStepper> createState() => _ValueStepperState();
@@ -327,15 +331,15 @@ class _ValueStepperState extends State<ValueStepper> {
     _field.requestFocus();
   }
 
-  void _leaveToRow() {
+  void _leaveToRow({bool byKey = true}) {
     if (!_isTyping) return;
     unawaited(_draft._leave());
-    widget.onLeft?.call();
+    widget.onLeft?.call(byKey: byKey);
   }
 
   void _giveUp() {
     _draft._giveUp();
-    widget.onLeft?.call();
+    widget.onLeft?.call(byKey: true);
   }
 
   /// The keys went elsewhere. Not where they left with the whole app, which has
@@ -367,7 +371,7 @@ class _ValueStepperState extends State<ValueStepper> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final isRead = widget.value != null;
-    return Row(
+    final stepper = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _button(
@@ -384,6 +388,13 @@ class _ValueStepperState extends State<ValueStepper> {
           onPressed: isRead ? () => widget.onStep(1) : null,
         ),
       ],
+    );
+    // While it is off a click on it is still none on the row beneath.
+    return GestureDetector(
+      behavior: isRead ? null : HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: isRead ? null : () {},
+      child: stepper,
     );
   }
 
@@ -407,6 +418,18 @@ class _ValueStepperState extends State<ValueStepper> {
       ),
     );
   }
+
+  /// Every number of so many digits is one the store can hold.
+  static const int _maxDigits = 18;
+
+  /// Takes nothing that would make the number longer than that, rather than a
+  /// part of it: a number that is cut is another one.
+  static final TextInputFormatter _holdsLength =
+      TextInputFormatter.withFunction(
+        (before, after) => after.text.replaceFirst('-', '').length > _maxDigits
+            ? before
+            : after,
+      );
 
   static Color _hoverOf(ColorScheme colorScheme) =>
       colorScheme.onSurface.withValues(alpha: CounterMetrics.hoverWash);
@@ -522,9 +545,10 @@ class _ValueStepperState extends State<ValueStepper> {
                     ),
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
+                      _holdsLength,
                     ],
                     decoration: const InputDecoration.collapsed(hintText: null),
-                    onTapOutside: (_) => _leaveToRow(),
+                    onTapOutside: (_) => _leaveToRow(byKey: false),
                     onSubmitted: (_) => _leaveToRow(),
                   ),
                 ),

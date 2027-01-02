@@ -268,6 +268,15 @@ class ListKeys {
     _show();
   }
 
+  /// [cameTo] by a key that was pressed in the row itself, as the Return that
+  /// leaves a field there: the row shows the ring, for [onCount] to count it
+  /// with the next press, and the list stays where it is. Which keys those are
+  /// is not seen here, where they are the field's.
+  void cameByKey(String id) {
+    _isKeyed = true;
+    cameTo(id);
+  }
+
   /// The row [id] was clicked, which has it [open] unless the click picks.
   void click(String id, VoidCallback open) {
     final keyboard = HardwareKeyboard.instance;

@@ -315,8 +315,9 @@ class _AsksAtQuitState extends State<_AsksAtQuit> {
 }
 
 /// On the Mac, has Return in a field of [child] save, and ⌘↩ anywhere in it;
-/// with the keys on nothing Return does too. A button keeps its own, and a
-/// repeat is of the key that opened the form.
+/// with the keys on nothing Return does too. A button keeps its own, a repeat
+/// is of the key that opened the form, and while an input method composes the
+/// Return is that method's.
 class _ReturnSaves extends StatelessWidget {
   const _ReturnSaves({required this.onSave, required this.child});
 
@@ -336,14 +337,22 @@ class _ReturnSaves extends StatelessWidget {
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!isReturn || event is KeyUpEvent) return KeyEventResult.ignored;
-    final isInField =
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorStateOfType<EditableTextState>() !=
-        null;
-    if (!isInField && !HardwareKeyboard.instance.isMetaPressed) {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    final composing = field?.textEditingValue.composing ?? TextRange.empty;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final hasOther =
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed;
+    if (field == null && (hasOther || !keyboard.isMetaPressed)) {
       return KeyEventResult.ignored;
     }
-    if (event is KeyDownEvent) onSave();
+    // Handled with another modifier too: the field would give up the keys.
+    if (event is KeyDownEvent && !hasOther) onSave();
     return KeyEventResult.handled;
   }
 }

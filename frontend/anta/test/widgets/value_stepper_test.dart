@@ -100,7 +100,7 @@ void main() {
                     await storing?.future;
                     stored.add(value);
                   },
-                  onLeft: row.requestFocus,
+                  onLeft: ({required byKey}) => row.requestFocus(),
                 ),
               ),
             ),

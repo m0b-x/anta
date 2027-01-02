@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
 import 'package:anta/bloc/counter_per_note/counter_per_note_bloc.dart';
 import 'package:anta/bloc/counter_per_note/counter_per_note_event.dart';
+import 'package:anta/bloc/counter_per_note/counter_per_note_state.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -29,12 +31,15 @@ import 'package:anta/widgets/value_stepper.dart';
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
@@ -48,6 +53,7 @@ import 'support/shell_harness.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
+  late Directory files;
   late AppDatabase db;
   late _HeldCounters held;
   late CounterService service;
@@ -63,6 +69,20 @@ void main() {
   setUpAll(() async {
     await loadGoldenFonts();
     await loadMacFontStandIn();
+    // For the app's own service alone ([openNavigator]), whose database is a
+    // file: every other is in memory.
+    files = await Directory.systemTemp.createTemp('anta_mac_counters');
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => files.path,
+        );
+  });
+
+  tearDownAll(() async {
+    await (await AppDatabase.getInstance()).close();
+    await files.delete(recursive: true);
   });
 
   setUp(() async {
@@ -342,6 +362,50 @@ void main() {
       flat.flat.id,
   ];
 
+  RingedRows ringsOf(WidgetTester tester) =>
+      tester.widget<FlatRowNode>(find.byType(FlatRowNode).first).flat.rings;
+
+  /// Whether all of the row [id] is in what the list shows.
+  bool isInView(WidgetTester tester, String id) {
+    if (row(id).evaluate().isEmpty) return false;
+    final list = tester.getRect(find.byType(CustomScrollView));
+    final box = tester.getRect(row(id));
+    return box.top >= list.top && box.bottom <= list.bottom;
+  }
+
+  /// Whether the [text] of one line is drawn with an ellipsis.
+  bool isCut(WidgetTester tester, Finder text) => tester
+      .renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      )
+      .didExceedMaxLines;
+
+  /// Counters under those of the set-up, for a list longer than its window.
+  Future<List<String>> addMany(WidgetTester tester, int count) async =>
+      (await tester.runAsync(
+        () async => [
+          for (var i = 0; i < count; i++)
+            await service.addCounter(name: 'Counter $i'),
+        ],
+      ))!;
+
+  /// Has `AppNavigator` open Values per Note, which waits for the app's own
+  /// service: without one no click opens the page, whatever it was on.
+  Future<void> openNavigator(WidgetTester tester) =>
+      tester.runAsync(CounterService.getInstance);
+
+  /// A click on the name of the row [id] opens Values per Note, which says that
+  /// one that opened nothing was not heard by the row.
+  Future<void> expectNameOpens(
+    WidgetTester tester,
+    String id,
+    String name,
+  ) async {
+    await tester.tap(inRow(id, find.text(name)));
+    await settle(tester);
+    expect(find.byType(CounterPerNotePage), findsOneWidget);
+  }
+
   group('Counters of no note', () {
     testPage('shows a shared value, and of a counter per note its chevron '
         'alone', (tester) async {
@@ -442,6 +506,7 @@ void main() {
     testPage('a click on a shared row takes the keys and opens nothing', (
       tester,
     ) async {
+      await openNavigator(tester);
       await pumpCounters(tester);
       await tester.tap(inRow(sets, find.text('Sets')));
       await settle(tester);
@@ -452,6 +517,7 @@ void main() {
       expectValue(sets, 4);
       await press(tester, LogicalKeyboardKey.equal);
       expectValue(sets, 6);
+      await expectNameOpens(tester, reps, 'Reps');
     });
 
     testPage('a typed value, and a + clicked right after it, add up', (
@@ -1088,7 +1154,9 @@ void main() {
 
       await tester.tap(find.text(l10n.counterRetry));
       await settle(tester);
-      expect(tester.widget<TextField>(fieldOf(log)).controller!.text, '33');
+      final field = tester.widget<TextField>(fieldOf(log));
+      expect(field.controller!.text, '33');
+      expect(field.focusNode!.hasFocus, isFalse, reason: 'it takes no keys');
       await flush(tester);
       expect(await stored(tester, reps, noteId: log), 9);
       await press(tester, LogicalKeyboardKey.enter);
@@ -1213,6 +1281,7 @@ void main() {
       for (final (what, leave) in <(String, WidgetTesterCallback)>[
         ('a click', (tester) => tester.tapAt(const Offset(1000, 700))),
         ('Tab', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.tab)),
+        ('Return', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.enter)),
       ]) {
         testPage('is stored by $what', (tester) async {
           await typeAndLeave(tester);
@@ -1224,6 +1293,17 @@ void main() {
           expect(unsaved.hasUnwritten, isFalse);
         });
       }
+
+      testPage('is neither stored nor given up by Esc', (tester) async {
+        await typeAndLeave(tester);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(unsaved.hasUnwritten, isTrue, reason: 'typed still');
+        await flush(tester);
+        expect(await stored(tester, sets), 4);
+        await press(tester, LogicalKeyboardKey.tab);
+        await flush(tester);
+        expect(await stored(tester, sets), 55);
+      });
 
       testPage('is there as the row comes back, which takes the keys from '
           'nobody, and is stored by a click still', (tester) async {
@@ -1258,6 +1338,7 @@ void main() {
     for (final (what, x) in [('before', 8.0), ('after', -8.0)]) {
       testPage('takes a press in its box $what the number, and the row none of '
           'it', (tester) async {
+        await openNavigator(tester);
         await pumpCounters(tester, noteId: log);
         await type(tester, reps, '7');
         final less = tester.getRect(
@@ -1269,7 +1350,7 @@ void main() {
         await tester.tapAt(
           Offset(x > 0 ? less.right + x : more.left + x, less.center.dy),
         );
-        await settle(tester, rounds: 3);
+        await settle(tester);
         expect(find.byType(CounterPerNotePage), findsNothing);
         expect(fieldOf(reps), findsOneWidget);
         final field = tester.widget<TextField>(fieldOf(reps));
@@ -1280,6 +1361,7 @@ void main() {
               .having((s) => s.isCollapsed, 'collapsed', isTrue)
               .having((s) => s.baseOffset, 'caret', x > 0 ? 0 : 1),
         );
+        await expectNameOpens(tester, reps, 'Reps');
       });
     }
   });
@@ -1476,9 +1558,7 @@ void main() {
       await tester.pump();
       await press(tester, LogicalKeyboardKey.enter);
       expectValue(plan, 30);
-      // No ring yet, as after any click: the first press shows it.
-      await press(tester, LogicalKeyboardKey.minus);
-      expectValue(plan, 30);
+      // Return has the ring on the row, so the first press counts.
       await press(tester, LogicalKeyboardKey.minus);
       expectValue(plan, 29);
       await flush(tester);
@@ -1629,38 +1709,537 @@ void main() {
     });
   });
 
-  for (final (locale, strings) in [
-    (const Locale('de'), 'de'),
-    (const Locale('ro'), 'ro'),
-  ]) {
-    for (final (theme, name) in [
-      (AppTheme.light, 'light'),
-      (AppTheme.dark, 'dark'),
+  group('The keys', () {
+    bool hasKeys(WidgetTester tester, String id) => ringsOf(tester).hasKeys(id);
+    bool isRinged(WidgetTester tester, String id) =>
+        ringsOf(tester).isRinged(id);
+
+    for (final (key, value) in [
+      (LogicalKeyboardKey.enter, 20),
+      (LogicalKeyboardKey.tab, 20),
+      (LogicalKeyboardKey.escape, 4),
     ]) {
-      testPage('$strings at a zoom of 2.0 in the smallest window, $name: both '
-          'pages fit', (tester) async {
-        final errors = await layoutErrorsDuring(() async {
-          await pumpValues(
-            tester,
-            noteId: log,
-            surface: const Size(700, 480),
-            theme: theme(),
-            locale: locale,
-            textScale: 2,
-          );
-          final itsWords = await AppLocalizations.delegate.load(locale);
-          expect(find.text(itsWords.counterPerNoteValues), findsOneWidget);
-          await tester.tap(
-            inRow(log, find.byTooltip(itsWords.counterSetValue)),
-          );
-          await tester.pump();
-          unawaited(AppNavigator.goBack());
-          await settle(tester);
-          expectValue(laps, 7);
-        });
-        expect([for (final e in errors) e.exceptionAsString()], isEmpty);
+      testPage('${key.keyLabel} out of a field a click opened shows the ring, '
+          'and the first + counts', (tester) async {
+        await pumpCounters(tester);
+        await type(tester, sets, '20');
+        await press(tester, key);
+        expectValue(sets, value);
+        expect(isRinged(tester, sets), isTrue);
+        await press(tester, LogicalKeyboardKey.equal);
+        expectValue(sets, value + 2);
       });
     }
+
+    testPage('a click out of a field shows no ring', (tester) async {
+      await pumpCounters(tester);
+      await type(tester, sets, '20');
+      await tester.tapAt(const Offset(1000, 700));
+      await settle(tester, rounds: 3);
+      expectValue(sets, 20);
+      expect(hasKeys(tester, sets), isTrue);
+      expect(isRinged(tester, sets), isFalse);
+    });
+
+    testPage(
+      'a field left by Return leaves the list where it was scrolled to',
+      (tester) async {
+        final many = await addMany(tester, 40);
+        await pumpCounters(tester);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+        await settle(tester, rounds: 3);
+        final id = many.firstWhere(
+          (id) => isInView(tester, id) && tester.getCenter(row(id)).dy > 400,
+        );
+        final at = tester.getTopLeft(row(id));
+        await type(tester, id, '20');
+        await press(tester, LogicalKeyboardKey.enter);
+        expectValue(id, 20);
+        expect(isRinged(tester, id), isTrue);
+        expect(tester.getTopLeft(row(id)), at);
+      },
+    );
+
+    group('of the menu bar', () {
+      bool isOn(AppCommandId id) =>
+          AppCommands.instance.bindingOf(id)?.isEnabled() ?? false;
+      const both = [AppCommandId.rename, AppCommandId.delete];
+
+      testPage('leave a row alone while its value is typed, and are on again '
+          'after it', (tester) async {
+        await pumpCounters(tester);
+        await press(tester, LogicalKeyboardKey.home);
+        await press(tester, LogicalKeyboardKey.enter);
+        tester.testTextInput.enterText('15');
+        await tester.pump();
+        for (final id in both) {
+          expect(isOn(id), isFalse, reason: '$id');
+          AppCommands.instance.invoke(id);
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(fieldOf(laps), findsOneWidget);
+
+        await press(tester, LogicalKeyboardKey.enter);
+        expectValue(laps, 15);
+        expect([for (final id in both) isOn(id)], [true, true]);
+      });
+
+      testPage('hear of a field that opens and closes', (tester) async {
+        await pumpCounters(tester);
+        await press(tester, LogicalKeyboardKey.home);
+        final heard = <bool>[];
+        void hear() => heard.add(isOn(AppCommandId.delete));
+        AppCommands.instance.addListener(hear);
+        addTearDown(() => AppCommands.instance.removeListener(hear));
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(heard.last, isFalse);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(heard.last, isTrue);
+      });
+
+      for (final id in both) {
+        testPage('${id.name} only brings back a closed window', (tester) async {
+          await pumpCounters(tester);
+          await press(tester, LogicalKeyboardKey.home);
+          tester.binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          expect(isOn(id), isTrue);
+          AppCommands.instance.invoke(id);
+          tester.binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await settle(tester);
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(isRinged(tester, laps), isTrue);
+          AppCommands.instance.invoke(id);
+          await settle(tester);
+          expect(find.byType(AlertDialog), findsOneWidget);
+        });
+      }
+    });
+
+    testPage('come to the row whose ⋮ is pressed, and go with it', (
+      tester,
+    ) async {
+      await pumpCounters(tester);
+      await press(tester, LogicalKeyboardKey.home);
+      expect(hasKeys(tester, laps), isTrue);
+      await choose(tester, sets, l10n.vocabularyMoveDown);
+      expect(order(tester), [laps, reps, sets]);
+      expect(hasKeys(tester, sets), isTrue);
+      // The first press after a click shows the ring.
+      await press(tester, LogicalKeyboardKey.equal);
+      await press(tester, LogicalKeyboardKey.equal);
+      expectValue(sets, 6);
+      expectValue(laps, 7);
+    });
+
+    testPage('⋮ gives them back to the list by Shift+Tab, and Tab takes them '
+        'out of the rows', (tester) async {
+      bool isIn(Finder what) => find
+          .ancestor(
+            of: find.byElementPredicate(
+              (e) => e == FocusManager.instance.primaryFocus?.context,
+            ),
+            matching: what,
+          )
+          .evaluate()
+          .isNotEmpty;
+      await pumpCounters(tester);
+      await press(tester, LogicalKeyboardKey.home);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(isIn(row(sets)), isTrue);
+      await press(
+        tester,
+        LogicalKeyboardKey.tab,
+        held: LogicalKeyboardKey.shiftLeft,
+      );
+      expect(isIn(row(sets)), isFalse);
+      expect(isRinged(tester, sets), isTrue);
+
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(isIn(row(sets)), isTrue);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(isIn(find.byType(FlatRowNode)), isFalse);
+      expect(hasKeys(tester, sets), isFalse);
+    });
+
+    /// The row [id] of [ids] is in view with them, and the one on either side
+    /// of it is whole too, as after a step of the arrows.
+    void expectShownWithNext(WidgetTester tester, List<String> ids, String id) {
+      final at = ids.indexOf(id);
+      for (final near in [at - 1, at, at + 1]) {
+        if (near < 0 || near >= ids.length) continue;
+        expect(
+          isInView(tester, ids[near]),
+          isTrue,
+          reason: 'row $near, by the moved one at $at',
+        );
+      }
+      expect(hasKeys(tester, id), isTrue);
+    }
+
+    testPage('a counter moved down step by step past the fold stays in view '
+        'with them', (tester) async {
+      await addMany(tester, 30);
+      await pumpCounters(tester, surface: const Size(1280, 480));
+      await press(tester, LogicalKeyboardKey.home);
+      for (var i = 0; i < 12; i++) {
+        await press(
+          tester,
+          LogicalKeyboardKey.enter,
+          held: LogicalKeyboardKey.controlLeft,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.vocabularyMoveDown));
+        await tester.pumpAndSettle();
+        await settle(tester, rounds: 4);
+        final ids = [for (final counter in service.counters) counter.id];
+        expect(ids.indexOf(laps), i + 1);
+        expectShownWithNext(tester, ids, laps);
+      }
+      expect(isInView(tester, sets), isFalse, reason: 'it went past the fold');
+      await press(tester, LogicalKeyboardKey.equal);
+      await press(tester, LogicalKeyboardKey.equal);
+      expectValue(laps, 8);
+    });
+
+    testPage('a note moved up past the top of the list does too', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (var i = 0; i < 20; i++) {
+          final note = await db.noteDao.createNote(
+            folderId: 'f',
+            title: 'Day $i',
+          );
+          await service.setValueForNote(reps, i, noteId: note.id);
+        }
+        await service.flush();
+      });
+      await pumpValues(tester, surface: const Size(1280, 480));
+      await press(tester, LogicalKeyboardKey.end);
+      final id = order(tester).lastWhere(ringsOf(tester).isRinged);
+      for (var i = 0; i < 12; i++) {
+        await choose(tester, id, l10n.vocabularyMoveUp);
+        final values =
+            tester
+                    .element(find.byType(ValueStepper).first)
+                    .read<CounterPerNoteBloc>()
+                    .state
+                as CounterPerNoteLoaded;
+        final ids = [for (final entry in values.entries) entry.note.id];
+        expect(ids.indexOf(id), 20 - i);
+        expectShownWithNext(tester, ids, id);
+      }
+    });
+
+    for (final (what, count) in [('a long list', 40), ('no list at all', 0)]) {
+      testPage('a counter added to $what is in view with them', (tester) async {
+        if (count == 0) {
+          await tester.runAsync(() async {
+            for (final id in [laps, sets, reps]) {
+              await service.deleteCounter(id);
+            }
+          });
+        }
+        await addMany(tester, count);
+        await pumpCounters(tester);
+        await tester.tap(find.bySemanticsIdentifier(SemanticsIds.counterAdd));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'Swims');
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await settle(tester);
+        final swims = service.counters.last;
+        expect(swims.name, 'Swims');
+        expect(isInView(tester, swims.id), isTrue);
+        expect(hasKeys(tester, swims.id), isTrue);
+      });
+    }
+  });
+
+  testPage(
+    'the longest number, at a zoom of 2.0 in the smallest window, leaves '
+    'the name its room, shown and typed',
+    (tester) async {
+      final errors = await layoutErrorsDuring(() async {
+        await pumpCounters(tester, surface: const Size(700, 480), textScale: 2);
+        final name = inRow(sets, find.text('Sets'));
+        final short = tester.getRect(name);
+        final more = tester.getRect(
+          inRow(sets, find.byIcon(Icons.add_rounded)),
+        );
+        final longest = '-${'9' * 18}';
+        await type(tester, sets, longest);
+        await tester.enterText(fieldOf(sets), '${longest}9');
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(fieldOf(sets)).controller!.text,
+          longest,
+        );
+        for (final isTyped in [true, false]) {
+          if (!isTyped) await press(tester, LogicalKeyboardKey.enter);
+          expect(tester.getRect(name), short, reason: 'typed: $isTyped');
+          expect(
+            tester.getRect(inRow(sets, find.byIcon(Icons.add_rounded))),
+            more,
+            reason: 'typed: $isTyped',
+          );
+        }
+        expectValue(sets, int.parse(longest));
+        await flush(tester);
+        expect(await stored(tester, sets), int.parse(longest));
+      });
+      expect([for (final e in errors) e.exceptionAsString()], isEmpty);
+    },
+  );
+
+  testPage('a click on the value of a note that is not read yet opens nothing, '
+      'and one on its name does', (tester) async {
+    await openNavigator(tester);
+    await tester.runAsync(service.reload);
+    await loseValues(tester);
+    await pumpCounters(tester, noteId: log, loadsNote: false);
+    final stepper = tester.getRect(inRow(reps, find.byType(ValueStepper)));
+    for (final at in [
+      stepper.centerLeft + const Offset(14, 0),
+      stepper.center,
+      stepper.centerRight - const Offset(14, 0),
+    ]) {
+      await tester.tapAt(at);
+      await settle(tester);
+      expect(find.byType(CounterPerNotePage), findsNothing);
+    }
+    await tester.tapAt(stepper.center, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(menuLabels(tester), contains(l10n.counterManageNoteValues));
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await loseValues(tester, back: true);
+    await expectNameOpens(tester, reps, 'Reps');
+  });
+
+  group('A screen reader', () {
+    SemanticsNode node(WidgetTester tester, String id) => tester.getSemantics(
+      find.bySemanticsIdentifier(SemanticsIds.counterRow(id)),
+    );
+
+    testPage('has the number with the row, and the next as the keys count it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpCounters(tester, noteId: log);
+      await press(tester, LogicalKeyboardKey.home);
+      expect(node(tester, laps), isSemantics(value: '7', isFocused: true));
+      expect(node(tester, laps).label, startsWith('Laps'));
+      await press(tester, LogicalKeyboardKey.equal);
+      expect(node(tester, laps), isSemantics(value: '8', isFocused: true));
+      expect(node(tester, reps), isSemantics(value: '9'));
+      handle.dispose();
+    });
+
+    testPage('has no number of a row that shows none', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpCounters(tester);
+      expect(node(tester, reps), isSemantics(value: ''));
+      handle.dispose();
+    });
+
+    testPage('finds a button where a click opens something alone', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpCounters(tester, noteId: log);
+      expect(
+        node(tester, sets),
+        isSemantics(isButton: false, hasTapAction: false, isFocusable: true),
+      );
+      expect(
+        node(tester, reps),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      handle.dispose();
+    });
+  });
+
+  group('A row is as the spec draws it', () {
+    /// All of it but the line under it.
+    Rect inkOf(WidgetTester tester, String id) =>
+        tester.getRect(inRow(id, find.byType(InkWell)).first);
+    Rect iconIn(WidgetTester tester, String id, IconData icon) =>
+        tester.getRect(inRow(id, find.byIcon(icon)));
+
+    for (final (zoom, ofTwoLines, ofOne) in [
+      (1.0, 50.0, 40.0),
+      (1.3, 56.0, 40.0),
+      (2.0, 81.0, 46.0),
+    ]) {
+      testPage('at a zoom of $zoom: $ofTwoLines and $ofOne high, in a column '
+          'of 640 under the title', (tester) async {
+        /// The spec's zoomed heights are the least, and hang on the letters.
+        void expectHeight(String id, double height) {
+          final ink = inkOf(tester, id);
+          expect(
+            ink.height,
+            inInclusiveRange(height, zoom == 1 ? height : height + 3),
+          );
+          for (final part in [
+            inRow(id, find.byType(Text)),
+            menuButton(id),
+            inRow(id, find.byType(FlatRowHandle)),
+          ]) {
+            for (var i = 0; i < part.evaluate().length; i++) {
+              final box = tester.getRect(part.at(i));
+              expect(ink.expandToInclude(box), ink, reason: '$box in $ink');
+            }
+          }
+        }
+
+        await pumpValues(tester, noteId: log, textScale: zoom);
+        expectHeight(log, ofOne);
+        unawaited(AppNavigator.goBack());
+        await settle(tester);
+        for (final id in [laps, sets, reps]) {
+          expectHeight(id, ofTwoLines);
+        }
+        final page = tester.getRect(find.byType(CustomScrollView));
+        final title = tester.getRect(find.text(l10n.countersCount(3)));
+        expect(iconIn(tester, laps, Icons.public_rounded).left, title.left);
+        expect(title.left, page.left + 22);
+        expect(inkOf(tester, laps).left, page.left + 12);
+        expect(inkOf(tester, laps).right, page.left + 640 - 12);
+      });
+    }
+
+    testPage('its + stands still while the number grows, and its − up to '
+        '99,999', (tester) async {
+      await pumpCounters(tester);
+      final row = inkOf(tester, sets);
+      final more = iconIn(tester, sets, Icons.add_rounded);
+      final less = iconIn(tester, sets, Icons.remove_rounded);
+      for (final value in [99998, 999998, 999999999998]) {
+        await type(tester, sets, '${value - 2}');
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.tap(inRow(sets, find.byIcon(Icons.add_rounded)));
+        await settle(tester, rounds: 3);
+        expectValue(sets, value);
+        expect(iconIn(tester, sets, Icons.add_rounded), more, reason: '$value');
+        expect(
+          iconIn(tester, sets, Icons.remove_rounded).left,
+          value < 100000 ? less.left : lessThan(less.left),
+          reason: '$value',
+        );
+        expect(inkOf(tester, sets), row);
+      }
+    });
+
+    testPage('its chevron stands under the + of the others', (tester) async {
+      await pumpCounters(tester);
+      expect(
+        iconIn(tester, reps, Icons.chevron_right).center.dx,
+        iconIn(tester, sets, Icons.add_rounded).center.dx,
+      );
+    });
+
+    testPage('a name that is cut has the whole of it in its tooltip, and one '
+        'that is not has none', (tester) async {
+      const long =
+          'Push-ups, sit-ups and squats of every morning before breakfast, and '
+          'those of the evening with them';
+      final id = (await tester.runAsync(
+        () => service.addCounter(name: long, startValue: 12345),
+      ))!;
+      await pumpCounters(tester);
+      expect(isCut(tester, inRow(id, find.text(long))), isTrue);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      for (final (name, times) in [(long, 2), ('Sets', 1)]) {
+        await mouse.moveTo(tester.getCenter(find.text(name)));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(name), findsNWidgets(times));
+      }
+    });
+  });
+
+  for (final (locale, zoom, theme, name) in [
+    (const Locale('en'), 2.0, AppTheme.light, 'light'),
+    (const Locale('de'), 1.3, AppTheme.dark, 'dark'),
+    for (final locale in const [Locale('de'), Locale('ro')]) ...[
+      (locale, 2.0, AppTheme.light, 'light'),
+      (locale, 2.0, AppTheme.dark, 'dark'),
+    ],
+  ]) {
+    testPage('$locale at a zoom of $zoom in the smallest window, $name: every '
+        'name and number of both pages is there whole', (tester) async {
+      await tester.runAsync(() async {
+        await service.setGlobalValue(laps, 12345);
+        await service.setGlobalValue(sets, -98765);
+        await service.setValueForNote(reps, 54321, noteId: log);
+        await service.flush();
+      });
+
+      /// What the page says at its top, and in the rows the name and the number
+      /// of each, whole and clear of each other.
+      void expectWhole(List<String> ofBar, Map<String, (String, int)> rows) {
+        for (final text in ofBar) {
+          expect(isCut(tester, find.text(text)), isFalse, reason: text);
+        }
+        for (final MapEntry(key: id, value: (name, value)) in rows.entries) {
+          final itsName = inRow(id, find.text(name));
+          final itsValue = inRow(id, find.text('$value'));
+          expect(isCut(tester, itsName), isFalse, reason: name);
+          final number = tester.renderObject<RenderParagraph>(
+            find.descendant(of: itsValue, matching: find.byType(RichText)),
+          );
+          expect(
+            number.size.width,
+            greaterThanOrEqualTo(number.getMaxIntrinsicWidth(double.infinity)),
+            reason: '$value',
+          );
+          final less = tester.getRect(
+            inRow(id, find.byIcon(Icons.remove_rounded)),
+          );
+          final more = tester.getRect(
+            inRow(id, find.byIcon(Icons.add_rounded)),
+          );
+          expect(tester.getRect(itsName).right, lessThan(less.left));
+          expect(tester.getRect(itsValue).left, greaterThan(less.right));
+          expect(tester.getRect(itsValue).right, lessThan(more.left));
+        }
+      }
+
+      final errors = await layoutErrorsDuring(() async {
+        await pumpValues(
+          tester,
+          noteId: log,
+          surface: const Size(700, 480),
+          theme: theme(),
+          locale: locale,
+          textScale: zoom,
+        );
+        final itsWords = await AppLocalizations.delegate.load(locale);
+        expectWhole(
+          ['Reps', itsWords.counterPerNoteValues],
+          {log: ('Log', 54321), plan: ('Plan', 3)},
+        );
+        await tester.tap(inRow(log, find.byTooltip(itsWords.counterSetValue)));
+        await tester.pump();
+        unawaited(AppNavigator.goBack());
+        await settle(tester);
+        expectWhole(
+          [itsWords.countersCount(3)],
+          {laps: ('Laps', 12345), sets: ('Sets', -98765)},
+        );
+      });
+      expect([for (final e in errors) e.exceptionAsString()], isEmpty);
+    });
   }
 }
 

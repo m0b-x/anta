@@ -372,6 +372,55 @@ void main() {
       });
     }
 
+    for (final (name, held) in [
+      ('⌃↩', LogicalKeyboardKey.controlLeft),
+      ('⌥↩', LogicalKeyboardKey.altLeft),
+      ('⇧↩', LogicalKeyboardKey.shiftLeft),
+    ]) {
+      testWidgets('$name in a field does nothing', (tester) async {
+        await openMac(tester);
+        await type(tester, 'Counter Name', 'Sets');
+        final holder = FocusManager.instance.primaryFocus;
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+        ]) {
+          await tester.sendKeyDownEvent(held);
+          expect(await tester.sendKeyEvent(key), isTrue, reason: 'and no beep');
+          await tester.sendKeyUpEvent(held);
+          await tester.pumpAndSettle();
+        }
+        expect(answers, isEmpty);
+        expect(find.text('Add Counter'), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus, holder);
+      });
+    }
+
+    testWidgets('a Return while an input method composes is the method\'s, and '
+        'the next one saves', (tester) async {
+      await openMac(tester);
+      final name = tester.widget<TextField>(field('Counter Name')).controller!;
+      for (final command in [false, true]) {
+        name.value = const TextEditingValue(
+          text: 'せっと',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 0, end: 3),
+        );
+        await tester.pump();
+        if (command) await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isFalse);
+        if (command) await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+        expect(answers, isEmpty);
+      }
+
+      name.value = name.value.copyWith(composing: TextRange.empty);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(answers.single?.name, 'せっと');
+    });
+
     testWidgets('⌘↩ saves with the keys on a button, and Return there is the '
         "button's", (tester) async {
       await openMac(tester, existing: laps);
@@ -516,21 +565,72 @@ void main() {
       );
     });
 
-    for (final (locale, theme) in [
-      (const Locale('de'), AppTheme.light),
-      (const Locale('ro'), AppTheme.dark),
+    for (final (locale, zoom, theme) in [
+      (const Locale('en'), 2.0, AppTheme.light),
+      (const Locale('de'), 1.3, AppTheme.dark),
+      (const Locale('de'), 2.0, AppTheme.light),
+      (const Locale('ro'), 2.0, AppTheme.dark),
     ]) {
-      testWidgets('in $locale at a zoom of 2.0 it fits the smallest window', (
-        tester,
-      ) async {
+      testWidgets('in $locale at a zoom of $zoom it fits the smallest window, '
+          'its words and numbers whole', (tester) async {
         await openMac(
           tester,
+          existing: laps.copyWith(startValue: -1234567, step: 12345),
           surface: const Size(700, 480),
           locale: locale,
-          textScale: 2,
+          textScale: zoom,
           theme: theme(),
         );
         expect(tester.takeException(), isNull);
+        final l10n = await AppLocalizations.delegate.load(locale);
+        final form = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        const window = Rect.fromLTWH(0, 0, 700, 480);
+        expect(window.expandToInclude(form), window);
+        for (final (label, number) in [
+          (l10n.counterName, null),
+          (l10n.startValue, '-1234567'),
+          (l10n.step, '12345'),
+          (l10n.global, null),
+          (l10n.perNote, null),
+          (l10n.cancel, null),
+          (l10n.save, null),
+        ]) {
+          final words = find.text(label);
+          await tester.ensureVisible(words);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(of: words, matching: find.byType(RichText)),
+                )
+                .didExceedMaxLines,
+            isFalse,
+            reason: label,
+          );
+          expect(
+            form.expandToInclude(tester.getRect(words)),
+            form,
+            reason: label,
+          );
+          if (number == null) continue;
+          final editable = tester
+              .state<EditableTextState>(
+                find.descendant(
+                  of: field(label),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .renderEditable;
+          expect(editable.maxScrollExtent, 0, reason: '$label: $number');
+          expect(editable.plainText, number);
+        }
       });
     }
   });

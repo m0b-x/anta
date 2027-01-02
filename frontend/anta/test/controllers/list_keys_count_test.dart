@@ -170,6 +170,29 @@ void main() {
     },
   );
 
+  testWidgets('count at once on a row that a key pressed in it gave them, and '
+      'the list stays where it is', (tester) async {
+    await pump(tester, isRinged: false);
+    scroll.jumpTo(430);
+    await tester.pump();
+    // As a field in the row takes them, by a click.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    await press(tester, LogicalKeyboardKey.enter);
+    keys.cameByKey('c9');
+    await tester.pump();
+    expect(rings.isRinged('c9'), isTrue);
+    expect(scroll.offset, 430);
+    await press(tester, LogicalKeyboardKey.equal);
+    expect(counted, [('c9', 1)]);
+
+    // The pointer takes the ring away again.
+    await tester.tapAt(const Offset(10, 110));
+    await tester.pump();
+    expect(rings.isRinged('c9'), isFalse);
+  });
+
   for (final (what, isRinged, offset) in [
     ('on a row out of view', true, 400.0),
     ('on a row without its ring', false, 0.0),

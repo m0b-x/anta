@@ -295,7 +295,32 @@ class _CounterManagementPageState extends State<CounterManagementPage>
         done: done,
       ),
     );
-    waitedForByQuit(done.future).ignore();
+    final stored = waitedForByQuit(done.future);
+    _rows == null
+        ? stored.ignore()
+        : unawaited(_bringInAdded(result.name, stored));
+  }
+
+  /// On the Mac, has the counter [name] that was just sent to the store in view
+  /// with the keys once it is [stored]. The one of that name that was not there
+  /// before, for a pull can bring others meanwhile.
+  Future<void> _bringInAdded(String name, Future<bool> stored) async {
+    List<Counter> counters() => switch (_counters.state) {
+      CounterLoaded(:final counters) => counters,
+      _ => const [],
+    };
+    final known = {for (final counter in counters()) counter.id};
+    try {
+      await stored;
+    } catch (_) {
+      // The bloc has logged it.
+      return;
+    }
+    if (!mounted || !(PageSeat.of(context)?.isShown ?? true)) return;
+    final added = counters()
+        .where((counter) => counter.name == name && !known.contains(counter.id))
+        .lastOrNull;
+    if (added != null) _rows!.bringIn(added.id);
   }
 
   /// Does [action] to [counter], with the phone's questions and messages.
@@ -581,6 +606,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
 
   void _move(String id, {required int by}) {
     if (_placeBy(id, by: by) case (:final from, :final to)?) {
+      _rows!.follow(id);
       _counters.add(ReorderCounters(oldIndex: from, newIndex: to));
     }
   }
