@@ -1,6 +1,6 @@
 # ANTA for macOS — W9, Settings, the guides and the wording (2026-12-28)
 
-**Status: BUILD, slices 3, 1, 2, 4 and 5 landed and reviewed (`39afb375`), slice 4's answers landed (`3c463c20`), slice 5's building with its whole run, slices 6 and 7 next — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
+**Status: BUILD, slices 3, 1, 2, 4 and 5 landed, reviewed and answered (`00f25b6c`, the whole suite green on it), slices 6 and 7 next — issue #37, branch `feature/37-macos-settings`, cut on 2027-01-01 from the rehearsal of the notes, the editor and the Calendar page (`deb0a569`); it goes into `main` after those three (program §6).** Program: `docs/macos-program.md`, row W9, P14, P18 and P22. Visual spec: `docs/macos-settings-spec.md`.
 
 Contents: §1 How to run this · §2 Why · §3 Decisions · §4 The spec · §5 Behaviour · §6 Facts from the tree · §7 Slices · §8 Definition of done · §9 Open and deferred
 
@@ -75,6 +75,7 @@ G1 to G19 are the `designer`'s options (2026-12-26), taken by the lead under P26
 | G51 | While a search narrows Appearance, its preview is not drawn | At 700 × 480 the row found lay under the fold |
 | G52 | Slice 5's other choices stand: Language and Theme are panes of the hub's own place and are never stored; matches are not marked in the column's labels; Developer options keeps a field of its own; Alert settings is found by its permission and category words until the Alerts stream drops those rows; ↓ or ↩ in an empty field goes to the selected row; an unknown pane asked for is General | |
 | G53 | A choice is as wide as its words after all: the stock control stands in a box of that width (no style takes the floor of 64 from a segment, a narrower box does; supersedes G39's second sentence). A choice whose labels wrap has corners of 12 in place of the stadium. In a guide's stage the group's label and the segments keep the phone's 48, while heights and text sizes follow the Mac's numbers as they did; a row there keeps the focus line | A label of three lines touched the stadium's curve; the numbers answer once for the whole app, not per stage |
+| G54 | Three choices of slice 5's answers stand: Esc in a pane's own empty field (Developer options) leaves the field first, as in the column's; when the selected row is filtered away, the first row found shows the ring after a click too; the Editor's and Databases' row titles are listed by hand, and no scan guards them until slice 6 puts the Editor's pages into it | One rule for Esc in every field of the panel; nothing else says where the keys are; those two pages are off the kit |
 
 ## 4. The spec
 
@@ -149,3 +150,4 @@ Each slice: the gate (`verify` §0), its proofs, its review answered. At the clo
 13. **Developer options shows two fields with one hint**, the column's and its own (which the spec keeps): its own needs words of its own, with the stream's strings.
 14. **Alert settings' caption names permissions**: when the Alerts stream drops that row on the Mac, the caption needs a Mac form as well as the search's words.
 15. **No picture shows Appearance's preview**: it draws the current week, so its pictures are taken with the preview scrolled out.
+16. **Sync & sharing's rows are found from the column as they read signed out**: the name of a pairing, a failure and the items held back are not among its words. The Sync stream's, with point 12.
