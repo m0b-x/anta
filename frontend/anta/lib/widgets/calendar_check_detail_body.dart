@@ -8,6 +8,7 @@ import '../constants/calendar_check_metrics.dart';
 import '../constants/report_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_check.dart';
 import '../models/calendar_check_report.dart';
@@ -18,6 +19,7 @@ import '../utils/report_labels.dart';
 import 'calendar_check_list_row.dart' show CheckStateGlyph;
 import 'calendar_check_rule_row.dart';
 import 'calendar_check_year_list.dart';
+import 'card_columns.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart' show reportCaptionStyleOf;
 import 'report_detail_cues.dart' show reportDetailHint;
@@ -35,6 +37,11 @@ import 'report_group_stack.dart' show EndSlackSliver;
 /// The geometry is `ReportDetailScroll`'s — the groups inset from the
 /// page's edges, padded above the larger of the keyboard and the system
 /// inset — under the page's own container id.
+///
+/// On the Mac a check with a year stands in two columns of the one scroll
+/// where the body fits two ([SliverCardColumns]): the year's periods at the
+/// end, all else before them. Anything else is one column at every width, in
+/// the phone's order.
 class CalendarCheckDetailBody extends StatefulWidget {
   const CalendarCheckDetailBody({
     super.key,
@@ -138,12 +145,13 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
 
   /// The year the body draws, null where it draws none.
   static CheckHistoryYear? _yearOf(CheckDetailState state) =>
-      state is CheckDetailShown &&
-          state.block == null &&
-          !state.kind.isOnce &&
-          (state.now != null || state.ended)
-      ? state.year
-      : null;
+      state is CheckDetailShown && _hasYear(state) ? state.year : null;
+
+  /// Whether the body of [state] has a year, read already or still to come.
+  static bool _hasYear(CheckDetailShown state) =>
+      state.block == null &&
+      !state.kind.isOnce &&
+      (state.now != null || state.ended);
 
   @override
   void initState() {
@@ -207,8 +215,24 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final state = widget.state;
+        final body = constraints.maxWidth;
+        final mac = MacLayout.active;
+        final side = mac ? SliverCardColumns.sideInset : RowMetrics.groupInset;
+        final columns = !mac
+            ? null
+            : state is CheckDetailShown &&
+                  _hasYear(state) &&
+                  SliverCardColumns.fitsTwo(body)
+            ? 2
+            : 1;
         final slivers = switch (state) {
-          CheckDetailShown() => _shown(context, l10n, state, constraints),
+          CheckDetailShown() => _shown(
+            context,
+            l10n,
+            state,
+            columns == null ? body : _columnPage(body, columns),
+            columns,
+          ),
           _ => [
             if (_loadingCue)
               SliverToBoxAdapter(
@@ -226,8 +250,8 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
           slivers: [
             SliverPadding(
               padding: EdgeInsets.only(
-                left: RowMetrics.groupInset,
-                right: RowMetrics.groupInset,
+                left: side,
+                right: side,
                 top: FormMetrics.bodyTop,
                 bottom: FormMetrics.bodyBottom + widget.bottomClearance,
               ),
@@ -244,15 +268,31 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     );
   }
 
+  /// The phone's page whose groups are as wide as one of the [columns] of a
+  /// [body] this wide is, for what measures by the page: as
+  /// [RenderSliverCardColumns] lays a column out.
+  static double _columnPage(double body, int columns) {
+    final inner = body - 2 * SliverCardColumns.sideInset;
+    final column = columns == 2
+        ? math.min(
+            ((inner - SliverCardColumns.columnGap) / 2).floorToDouble(),
+            SliverCardColumns.maxColumnWidth,
+          )
+        : math.min(inner.floorToDouble(), SliverCardColumns.maxSingleWidth);
+    return column + 2 * RowMetrics.groupInset;
+  }
+
+  /// The body of a check that was read, in a page [width] wide or, on the
+  /// Mac, in [columns] as wide as that page's groups.
   List<Widget> _shown(
     BuildContext context,
     AppLocalizations l10n,
     CheckDetailShown state,
-    BoxConstraints constraints,
+    double width,
+    int? columns,
   ) {
     final block = state.block;
     final now = state.now;
-    final width = constraints.maxWidth;
     final once = state.kind.isOnce;
     final List<Widget> before;
     if (block != null) {
@@ -283,7 +323,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
     }
     final year = state.year;
     final open = widget.onOpenPeriod;
-    final drawsYear = block == null && !once && (now != null || state.ended);
+    final drawsYear = _hasYear(state);
     final drawn = drawsYear && year != null
         ? _yearList.slivers(
             context,
@@ -301,6 +341,7 @@ class _CalendarCheckDetailBodyState extends State<CalendarCheckDetailBody> {
         : null;
     return [
       CheckReadingDim(
+        columns: columns,
         reading: state.reading,
         before: before,
         nav: drawsYear && state.hasYearNav

@@ -25,6 +25,7 @@ import 'calendar_check_detail_body.dart' show CheckDetailHeading;
 import 'calendar_check_list_row.dart'
     show CalendarCheckListRow, CheckStateGlyph;
 import 'calendar_check_year_strip.dart';
+import 'card_columns.dart';
 import 'form_rows.dart';
 import 'report_category_group.dart'
     show ReportTagCaptions, reportCaptionLines, reportCaptionStyleOf;
@@ -36,6 +37,10 @@ import 'report_detail_cues.dart';
 /// [ReportMetrics.refoldDimDelay] and take no taps, and un-dim at once when
 /// it lands. The [nav] stays live at full ink, so a second step is never
 /// absorbed — the bloc retargets it. One timer for the whole body.
+///
+/// On the Mac the slivers are columns of cards ([columns]): with two, [label]
+/// and [below] are the end one. A read changes neither their number nor what
+/// stands in them, so nothing moves to another parent there either.
 class CheckReadingDim extends StatefulWidget {
   const CheckReadingDim({
     super.key,
@@ -45,7 +50,12 @@ class CheckReadingDim extends StatefulWidget {
     this.after = const [],
     this.label,
     this.below = const [],
+    this.columns,
   });
+
+  /// The columns of the Mac's body, 1 or 2; null is the phone's one, which is
+  /// as wide as the page.
+  final int? columns;
 
   /// [CheckDetailShown.reading].
   final bool reading;
@@ -108,15 +118,23 @@ class _CheckReadingDimState extends State<CheckReadingDim> {
   );
 
   @override
-  Widget build(BuildContext context) => SliverMainAxisGroup(
-    slivers: [
+  Widget build(BuildContext context) {
+    final start = [
       _dimmed(widget.before),
       if (widget.nav case final nav?) SliverToBoxAdapter(child: nav),
       _dimmed(widget.after),
-      ?widget.label,
-      _dimmed(widget.below),
-    ],
-  );
+    ];
+    final end = [?widget.label, _dimmed(widget.below)];
+    final columns = widget.columns;
+    if (columns == 2) {
+      return SliverCardColumns(
+        start: SliverMainAxisGroup(slivers: start),
+        end: SliverMainAxisGroup(slivers: end),
+      );
+    }
+    final one = SliverMainAxisGroup(slivers: [...start, ...end]);
+    return columns == null ? one : SliverCardColumns(start: one);
+  }
 }
 
 /// A check's page's year nav (§3.4): the year shown, ◄ back to the year of
