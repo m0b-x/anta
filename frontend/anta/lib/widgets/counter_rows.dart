@@ -29,7 +29,8 @@ class CounterRowsController {
     required void Function(String id, Offset at) onMenu,
     required ValueChanged<String> onDelete,
     required void Function(String id, int by) onCount,
-  }) {
+    required ValueGetter<bool> canStore,
+  }) : _draft = ValueDraft(canStore: canStore) {
     keys = ListKeys(
       rings: rings,
       scroll: scroll,
@@ -48,14 +49,15 @@ class CounterRowsController {
   final ScrollController scroll = ScrollController();
   late final ListKeys keys;
 
-  final ValueNotifier<String?> _typed = ValueNotifier(null);
+  final ValueNotifier<String?> _asked = ValueNotifier(null);
+  final ValueDraft _draft;
 
   /// Has the value of the row [id] typed, by a key or a menu, once the row is
   /// in view.
   void edit(String id) {
     keys.cameTo(id);
     keys.reveal(
-      () => _typed
+      () => _asked
         ..value = id
         ..value = null,
     );
@@ -79,8 +81,10 @@ class CounterRowsController {
     ),
   };
 
+  /// Stores the number that is typed, which needs the page's bloc still.
   void dispose() {
-    _typed.dispose();
+    _draft.dispose();
+    _asked.dispose();
     keys.dispose();
     scroll.dispose();
     rings.dispose();
@@ -163,6 +167,10 @@ class CounterRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final ids = [for (final row in rows) row.id];
     controller.keys.update(ids, hasMore: false);
+    controller._draft.keepTo({
+      for (final row in rows)
+        if (row.value != null) row.id,
+    });
     return ListColumnBody(
       keys: controller.keys,
       child: CustomScrollView(
@@ -351,7 +359,8 @@ class _CounterFlatRow extends StatelessWidget {
     final keys = controller.keys;
     return ValueStepper(
       id: row.id,
-      asked: controller._typed,
+      draft: controller._draft,
+      asked: controller._asked,
       name: row.title,
       value: value.value,
       step: value.step,

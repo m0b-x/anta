@@ -14,6 +14,114 @@ import '../services/page_seat.dart';
 import '../services/unsaved_work_registry.dart';
 import 'automation_id.dart';
 
+/// The value that is being typed on a page of [ValueStepper]s, one at a time.
+///
+/// The page's and not the row's: a list that can be put in order builds a row
+/// anew when one above it comes or goes, and the number typed so far is to be
+/// typed on there, not stored by a row that leaves.
+class ValueDraft extends ChangeNotifier {
+  ValueDraft({required this.canStore});
+
+  /// Whether the page has its values now. While it does not, a quit cannot have
+  /// the number stored, and has to ask.
+  final ValueGetter<bool> canStore;
+
+  final TextEditingController _text = TextEditingController();
+  ({String id, int before, Future<void> Function(int value) onSet})? _typed;
+  VoidCallback? _leaveRegistry;
+  VoidCallback? _leaveSeat;
+
+  bool _isOf(String id) => _typed?.id == id;
+
+  /// The number to store; null where what was typed is no whole number, or the
+  /// one that was there: the value may be another by now, by a sync, and a
+  /// number nobody typed is not to be put over it.
+  int? get _number {
+    final typed = int.tryParse(_text.text.trim());
+    return typed == _typed?.before ? null : typed;
+  }
+
+  /// Begins with [value], the one of [id], the number selected. [onSet] is what
+  /// stores another, and [seat] the page's.
+  void _open(
+    String id,
+    int value, {
+    required Future<void> Function(int value) onSet,
+    required PageSeat? seat,
+  }) {
+    unawaited(_store());
+    _typed = (id: id, before: value, onSet: onSet);
+    _text.value = TextEditingValue(
+      text: '$value',
+      selection: TextSelection(baseOffset: 0, extentOffset: '$value'.length),
+    );
+    if (GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
+      _leaveRegistry = GetIt.I<UnsavedWorkRegistry>().registerHolder(
+        () => canStore() ? _leave() : Future.value(),
+        isWritten: () => _typed == null || _number == null,
+        onlyAtQuit: true,
+      );
+    }
+    // The page is left once the number is counted, for the one beneath reads
+    // its values as it is shown again. A guard that is taken back while it is
+    // asked would be a yes at once.
+    _leaveSeat = seat?.guard(
+      isClean: () => _typed == null,
+      ask: (_) async {
+        final release = _leaveSeat;
+        _leaveSeat = null;
+        await _leave();
+        release?.call();
+        return true;
+      },
+    );
+    notifyListeners();
+  }
+
+  /// Ends the typing and stores the number, where there is one.
+  Future<void> _store() {
+    final typed = _typed;
+    if (typed == null) return Future.value();
+    final number = _number;
+    _end();
+    return number == null ? Future.value() : typed.onSet(number);
+  }
+
+  Future<void> _leave() {
+    final stored = _store();
+    notifyListeners();
+    return stored;
+  }
+
+  void _giveUp() {
+    _end();
+    notifyListeners();
+  }
+
+  void _end() {
+    _typed = null;
+    _leaveRegistry?.call();
+    _leaveRegistry = null;
+    _leaveSeat?.call();
+    _leaveSeat = null;
+  }
+
+  /// The page shows the values of [ids] now: what was typed for another goes
+  /// with it. To be called as the page builds, so nobody is told, and nobody
+  /// has to be: no row shows it.
+  void keepTo(Set<String> ids) {
+    if (_typed case final typed? when !ids.contains(typed.id)) _end();
+  }
+
+  /// Stores the number: a page can go without having been asked.
+  @override
+  void dispose() {
+    unawaited(_store());
+    _text.dispose();
+    super.dispose();
+  }
+}
+
 /// −, a counter's value and +, on the Mac: the value is typed where it stands,
 /// in place of the phone's dialog (K3 of `docs/macos-counters-charts.md`).
 ///
@@ -23,6 +131,7 @@ class ValueStepper extends StatefulWidget {
   const ValueStepper({
     super.key,
     required this.id,
+    required this.draft,
     this.asked,
     required this.name,
     required this.value,
@@ -34,6 +143,9 @@ class ValueStepper extends StatefulWidget {
 
   /// Tells this one's `SemanticsIds` from those of the other rows.
   final String id;
+
+  /// Holds what is typed here, or in another of the page's.
+  final ValueDraft draft;
 
   /// Opens the value to be typed as it takes this one's [id], for what asks by
   /// a key or by a menu of the row.
@@ -53,8 +165,9 @@ class ValueStepper extends StatefulWidget {
   final ValueChanged<int> onStep;
 
   /// Stores a typed number, and completes once it is counted, for a quit waits
-  /// for it. Called as this leaves the tree too, with its page or before it, so
-  /// it must ask no context of either.
+  /// for it. It is the one that was here as the typing began which is called,
+  /// and as the page leaves the tree too, so it must ask no context in the turn
+  /// it is called in.
   final Future<void> Function(int value) onSet;
 
   /// The value is typed no more, by a key or a click that left the keys to
@@ -66,112 +179,83 @@ class ValueStepper extends StatefulWidget {
 }
 
 class _ValueStepperState extends State<ValueStepper> {
-  final TextEditingController _text = TextEditingController();
   late final FocusNode _field = FocusNode(
     debugLabel: 'Counter value',
     onKeyEvent: _onKey,
   );
 
-  /// The value that stood in the field as it opened; null while nothing is
-  /// typed.
-  int? _before;
-  VoidCallback? _leaveRegistry;
-  VoidCallback? _leaveSeat;
-
-  bool get _isTyping => _before != null;
+  ValueDraft get _draft => widget.draft;
+  bool get _isTyping => _draft._isOf(widget.id);
 
   @override
   void initState() {
     super.initState();
     _field.addListener(_onFocus);
+    _draft.addListener(_onDraft);
     widget.asked?.addListener(_onAsked);
+    if (_isTyping) _typeOn();
   }
 
   @override
   void didUpdateWidget(ValueStepper oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (identical(oldWidget.asked, widget.asked)) return;
-    oldWidget.asked?.removeListener(_onAsked);
-    widget.asked?.addListener(_onAsked);
+    if (!identical(oldWidget.draft, _draft)) {
+      oldWidget.draft.removeListener(_onDraft);
+      _draft.addListener(_onDraft);
+    }
+    if (!identical(oldWidget.asked, widget.asked)) {
+      oldWidget.asked?.removeListener(_onAsked);
+      widget.asked?.addListener(_onAsked);
+    }
   }
 
-  /// A page that is left by a key, or a row that goes with it, takes the field
-  /// along without a click elsewhere.
+  /// Stores nothing: the row may be built anew, and is typed in again then.
   @override
   void dispose() {
-    unawaited(_store());
     widget.asked?.removeListener(_onAsked);
+    _draft.removeListener(_onDraft);
     _field.dispose();
-    _text.dispose();
     super.dispose();
   }
+
+  void _onDraft() => setState(() {});
+
+  /// Takes the keys to a field that was open before this was built. By the
+  /// field's own door, which leaves the caret where it was; and once the one
+  /// before it is gone, which gives the keys away as it goes.
+  void _typeOn() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && _isTyping) _editable?.requestKeyboard();
+  });
+
+  EditableTextState? get _editable =>
+      _field.context?.findAncestorStateOfType<EditableTextState>();
 
   void _onAsked() {
     if (widget.asked?.value == widget.id) _edit();
   }
 
-  /// Opens the value to be typed over, with the number selected.
+  /// Opens the value to be typed over.
   void _edit() {
     final value = widget.value;
     if (value == null || _isTyping) return;
-    _text.value = TextEditingValue(
-      text: '$value',
-      selection: TextSelection(baseOffset: 0, extentOffset: '$value'.length),
-    );
-    setState(() => _before = value);
-    if (GetIt.I.isRegistered<UnsavedWorkRegistry>()) {
-      _leaveRegistry = GetIt.I<UnsavedWorkRegistry>().registerHolder(
-        _leave,
-        isWritten: () => !_isTyping,
-      );
-    }
-    // The page is left once the number is counted, for the one beneath reads
-    // its values as it is shown again. A guard that is taken back while it is
-    // asked would be a yes at once.
-    _leaveSeat = PageSeat.of(context)?.guard(
-      isClean: () => !_isTyping,
-      ask: (_) async {
-        final release = _leaveSeat;
-        _leaveSeat = null;
-        await _leave();
-        release?.call();
-        return true;
-      },
+    _draft._open(
+      widget.id,
+      value,
+      onSet: widget.onSet,
+      seat: PageSeat.of(context),
     );
     _field.requestFocus();
   }
 
-  /// Ends the typing and stores what was typed, or nothing where that is no
-  /// whole number, or the one that was there: the value may be another by now,
-  /// by a sync, and a number nobody typed is not to be put over it.
-  Future<void> _store() {
-    final before = _before;
-    if (before == null) return Future.value();
-    _before = null;
-    _leaveRegistry?.call();
-    _leaveRegistry = null;
-    _leaveSeat?.call();
-    _leaveSeat = null;
-    final typed = int.tryParse(_text.text.trim());
-    if (typed == null || typed == before) return Future.value();
-    return widget.onSet(typed);
-  }
-
-  Future<void> _leave() {
-    final stored = _store();
-    if (mounted) setState(() {});
-    return stored;
-  }
-
   void _leaveToRow() {
     if (!_isTyping) return;
-    unawaited(_leave());
+    unawaited(_draft._leave());
     widget.onLeft?.call();
   }
 
   void _giveUp() {
-    _text.clear();
-    _leaveToRow();
+    _draft._giveUp();
+    widget.onLeft?.call();
   }
 
   /// The keys went elsewhere. Not where they left with the whole app, which has
@@ -179,7 +263,9 @@ class _ValueStepperState extends State<ValueStepper> {
   void _onFocus() {
     final state = WidgetsBinding.instance.lifecycleState;
     final isInFront = state == null || state == AppLifecycleState.resumed;
-    if (!_field.hasFocus && _isTyping && isInFront) unawaited(_leave());
+    if (!_field.hasFocus && _isTyping && isInFront) {
+      unawaited(_draft._leave());
+    }
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -315,9 +401,19 @@ class _ValueStepperState extends State<ValueStepper> {
     );
   }
 
+  /// A press beside the number, in its box all the same.
+  void _onBoxPress(TapUpDetails details) {
+    _editable
+      ?..renderEditable.selectPositionAt(
+        from: details.globalPosition,
+        cause: SelectionChangedCause.tap,
+      )
+      ..requestKeyboard();
+  }
+
   Widget _buildField(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
+    final box = DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: _radius,
@@ -339,7 +435,7 @@ class _ValueStepperState extends State<ValueStepper> {
                 child: Semantics(
                   label: widget.name,
                   child: TextField(
-                    controller: _text,
+                    controller: _draft._text,
                     focusNode: _field,
                     textAlign: TextAlign.center,
                     style: _styleOf(colorScheme),
@@ -357,6 +453,19 @@ class _ValueStepperState extends State<ValueStepper> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+    // All of it is the field to a press, which else would be one outside, and
+    // the row's beneath.
+    return TextFieldTapRegion(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.text,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTapUp: _onBoxPress,
+          child: box,
         ),
       ),
     );

@@ -260,7 +260,11 @@ Future<void> _resetAll(BuildContext context) async {
   if (!confirmed || !context.mounted || _saysRescoped(context, asked)) return;
   final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(CounterPerNoteResetAll(done: done));
-  await _reportOutcome(context, done.future, l10n.counterResetAllSuccess);
+  await _reportOutcome(
+    context,
+    waitedForByQuit(done.future),
+    l10n.counterResetAllSuccess,
+  );
 }
 
 /// Resets the value of one note once that is confirmed, [context] being of
@@ -284,7 +288,11 @@ Future<void> _resetNote(
   context.read<CounterPerNoteBloc>().add(
     CounterPerNoteReset(noteId: noteId, done: done),
   );
-  await _reportOutcome(context, done.future, l10n.counterResetSuccess);
+  await _reportOutcome(
+    context,
+    waitedForByQuit(done.future),
+    l10n.counterResetSuccess,
+  );
 }
 
 /// Takes a note from the counter with its value, as [_resetNote].
@@ -621,6 +629,7 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
     onMenu: (id, at) => _openMenu(id, at: at),
     onDelete: (id) => _act(id, _NoteValueAction.remove),
     onCount: _step,
+    canStore: () => _values.state is CounterPerNoteLoaded,
   );
 
   @override
@@ -715,7 +724,8 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
                           value: value,
                           step: counter.step,
                           onStep: (by) => _step(note.id, by),
-                          onSet: (value) => _setValue(note.id, value),
+                          onSet: (value) =>
+                              _setValue(note.id, value, counter.scope),
                         ),
                       ),
                   ],
@@ -740,21 +750,30 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
     );
   }
 
-  /// Stores a typed [value] of the note [id], where it has one still. Says a
-  /// failure, for a typed number is then gone from the screen.
-  Future<void> _setValue(String id, int value) async {
-    if (_entryOf(id) == null) return;
+  /// Stores a [value] typed for the note [id], the counter's scope being
+  /// [asked] then. Nothing where the note has none any more; says it where it
+  /// could not be stored otherwise, for a typed number is then gone from the
+  /// screen.
+  Future<void> _setValue(String id, int value, CounterScope asked) async {
+    final now = _scopeOf(_values.state);
+    if (now != null && _entryOf(id) == null) return;
     final done = Completer<bool>();
-    _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
-    try {
-      await waitedForByQuit(done.future);
-    } catch (_) {
-      if (!mounted) return;
-      CustomSnackbar.showError(
-        context,
-        AppLocalizations.of(context)!.categoryChangeFailed,
-      );
+    if (now != null && now != asked) {
+      done.complete(false);
+    } else {
+      _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
     }
+    var isSet = false;
+    try {
+      isSet = await waitedForByQuit(done.future);
+    } catch (_) {
+      // The bloc has logged it.
+    }
+    if (isSet || !mounted) return;
+    CustomSnackbar.showError(
+      context,
+      AppLocalizations.of(context)!.categoryChangeFailed,
+    );
   }
 
   ({int from, int to})? _placeBy(String id, {required int by}) => stepInGroup(

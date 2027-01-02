@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:anta/bloc/counter/counter_bloc.dart';
+import 'package:anta/bloc/counter_per_note/counter_per_note_bloc.dart';
+import 'package:anta/bloc/counter_per_note/counter_per_note_event.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
@@ -12,14 +15,19 @@ import 'package:anta/pages/counter_management_page.dart';
 import 'package:anta/pages/counter_per_note_page.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_commands.dart';
+import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/content_rows.dart';
 import 'package:anta/widgets/flat_row.dart';
 import 'package:anta/widgets/form_menu_item.dart';
 import 'package:anta/widgets/value_stepper.dart';
+import 'package:drift/drift.dart'
+    show QueryExecutor, QueryInterceptor, Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +47,7 @@ void main() {
   final l10n = AppLocalizationsEn();
 
   late AppDatabase db;
+  late _HeldCounters held;
   late CounterService service;
   late CounterBloc bloc;
   late UnsavedWorkRegistry unsaved;
@@ -55,7 +64,7 @@ void main() {
 
   setUp(() async {
     SettingsService.reset();
-    db = await openTestDatabase();
+    db = await openTestDatabase(interceptor: held = _HeldCounters());
     SettingsService.forTesting(db);
     service = await CounterService.forTesting(db);
     log = (await db.noteDao.createNote(folderId: 'f', title: 'Log')).id;
@@ -103,13 +112,14 @@ void main() {
   Future<void> pumpCounters(
     WidgetTester tester, {
     String? noteId,
+    bool loadsNote = true,
     Size surface = const Size(1280, 800),
     ThemeData? theme,
     Locale locale = const Locale('en'),
     double textScale = 1,
   }) async {
     useMacLayout(tester, surface: surface);
-    bloc.add(LoadCounters(noteId: noteId));
+    bloc.add(LoadCounters(noteId: loadsNote ? noteId : null));
     await tester.pumpWidget(
       shell.app(
         theme: theme,
@@ -174,6 +184,7 @@ void main() {
         try {
           await body(tester);
         } finally {
+          held.release();
           await tester.pumpWidget(const SizedBox.shrink());
           await flush(tester);
         }
@@ -240,6 +251,51 @@ void main() {
     String counter, {
     String noteId = '',
   }) => tester.runAsync<int?>(() => db.counterDao.getValue(counter, noteId));
+
+  /// A quit's flush under way, in the page's own time; whether it is over.
+  ValueGetter<bool> quitting() {
+    var isOver = false;
+    unawaited(unsaved.flushAll(isQuit: true).then((_) => isOver = true));
+    return () => isOver;
+  }
+
+  /// What another device did to the counters, and this page shows.
+  Future<void> pulled(
+    WidgetTester tester,
+    Future<void> Function() change,
+  ) async {
+    await tester.runAsync(change);
+    // As in [flush]: it can stand behind what the page's clock has begun.
+    var isRead = false;
+    await tester.runAsync(() async {
+      unawaited(service.reload().then((_) => isRead = true));
+    });
+    for (var i = 0; i < 100 && !isRead; i++) {
+      await settle(tester, rounds: 1);
+    }
+    expect(isRead, isTrue);
+    await settle(tester);
+  }
+
+  Future<void> rescope(String counter, CounterScope scope) =>
+      db.counterDao.updateCounter(
+        CountersCompanion(id: Value(counter), scope: Value(scope.name)),
+      );
+
+  /// Has every read of the values fail, and puts them [back].
+  Future<void> loseValues(WidgetTester tester, {bool back = false}) =>
+      tester.runAsync(
+        () => db.customStatement(
+          back
+              ? 'ALTER TABLE away RENAME TO counter_values'
+              : 'ALTER TABLE counter_values RENAME TO away',
+        ),
+      );
+
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.sheetConfirm));
+    await settle(tester);
+  }
 
   List<String> order(WidgetTester tester) => [
     for (final flat in tester.widgetList<FlatRowNode>(find.byType(FlatRowNode)))
@@ -578,6 +634,82 @@ void main() {
       expect(await stored(tester, sets), 62);
     });
 
+    /// The other device of the same person, which had this one's value of
+    /// [sets] as the last sync left it.
+    late AppDatabase other;
+
+    Future<void> ship(AppDatabase from, AppDatabase to) async {
+      final rows = await from.counterDao.getValuesByKeysIncludingDeleted([
+        (counterId: sets, noteId: ''),
+      ]);
+      await to.counterDao.mergeRemoteCounterValue(rows.single);
+    }
+
+    /// Counts [by] there and has the result come in here.
+    Future<void> countThere(WidgetTester tester, int by) =>
+        pulled(tester, () async {
+          await other.counterDao.applyCount(sets, '', delta: by, startValue: 1);
+          await ship(other, db);
+        });
+
+    setUp(() async {
+      final warns = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warns,
+      );
+      other = AppDatabase.forTesting(
+        NativeDatabase.memory(),
+        deviceId: 'other-device',
+      );
+      await ship(db, other);
+    });
+    tearDown(() => other.close());
+
+    testPage('by its own taps: Esc shows both counted', (tester) async {
+      await pumpCounters(tester);
+      await tester.tap(more(sets));
+      await flush(tester);
+      await type(tester, sets, '20');
+      await countThere(tester, 6);
+      await press(tester, LogicalKeyboardKey.escape);
+      expectValue(sets, 12);
+      await flush(tester);
+      expect(await stored(tester, sets), 12);
+    });
+
+    testPage('by its own taps: the typed number is over them on both', (
+      tester,
+    ) async {
+      await pumpCounters(tester);
+      await type(tester, sets, '20');
+      await countThere(tester, 6);
+      await press(tester, LogicalKeyboardKey.enter);
+      await flush(tester);
+      expect(await stored(tester, sets), 20);
+
+      // A tap made there before the set arrived is under it, as a set is.
+      await countThere(tester, 1);
+      expectValue(sets, 20);
+      await tester.runAsync(() => ship(db, other));
+      expect(
+        await tester.runAsync(() => other.counterDao.getValue(sets, '')),
+        20,
+      );
+    });
+
+    testPage('by its own taps: + adds to them', (tester) async {
+      await pumpCounters(tester);
+      await countThere(tester, 6);
+      expectValue(sets, 10);
+      await tester.tap(more(sets));
+      await settle(tester);
+      await countThere(tester, 1);
+      expectValue(sets, 13);
+      await flush(tester);
+      expect(await stored(tester, sets), 13);
+    });
+
     testPage('a counter that is gone takes what was typed with it', (
       tester,
     ) async {
@@ -599,23 +731,358 @@ void main() {
     await pumpCounters(tester, noteId: log);
     await type(tester, reps, '12');
     expect(unsaved.hasUnwritten, isTrue);
-    await tester.runAsync(unsaved.flushAll);
-    await flush(tester);
+    final isOver = quitting();
+    await settle(tester, rounds: 4);
+    expect(isOver(), isTrue);
     expect(await stored(tester, reps, noteId: log), 12);
     expect(unsaved.hasUnwritten, isFalse);
   });
 
-  testPage('a quit right after the Return waits for the number to be counted', (
-    tester,
-  ) async {
+  testPage('a window that hides leaves a half-typed value in its field, and '
+      'the quit after it writes it', (tester) async {
+    await pumpCounters(tester, noteId: log);
+    await type(tester, reps, '1');
+    var isHidden = false;
+    unawaited(unsaved.flushAll().then((_) => isHidden = true));
+    await settle(tester, rounds: 3);
+    expect(isHidden, isTrue);
+    expect(fieldOf(reps), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    await flush(tester);
+    expect(await stored(tester, reps, noteId: log), 9);
+
+    quitting();
+    await settle(tester, rounds: 4);
+    expect(await stored(tester, reps, noteId: log), 1);
+    expect(fieldOf(reps), findsNothing);
+  });
+
+  testPage('a quit right after the Return waits until the table has the '
+      'number, and no longer', (tester) async {
     await pumpCounters(tester, noteId: log);
     await type(tester, reps, '12');
+    held.gate = Completer();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(unsaved.hasUnwritten, isTrue);
-    await tester.runAsync(unsaved.flushAll);
-    expect((bloc.state as CounterLoaded).counterValues[reps], 12);
+    final isOver = quitting();
     await settle(tester);
+    expect((bloc.state as CounterLoaded).counterValues[reps], 12);
+    expect(isOver(), isFalse);
+    expect(unsaved.hasUnwritten, isTrue);
+
+    held.release();
+    // Well within what a quit gives a write that never ends.
+    await settle(tester, rounds: 4);
+    expect(isOver(), isTrue);
+    expect(await stored(tester, reps, noteId: log), 12);
     expect(unsaved.hasUnwritten, isFalse);
+  });
+
+  testPage('a quit asks where the table refused what was counted, and not once '
+      'it has it', (tester) async {
+    await pumpCounters(tester);
+    await tester.runAsync(
+      () => db.customStatement(
+        'CREATE TRIGGER refuse BEFORE UPDATE ON counter_values '
+        "BEGIN SELECT RAISE(ABORT, 'no'); END",
+      ),
+    );
+    var asked = 0;
+    Future<AppExitResponse?> quit() async {
+      AppExitResponse? answer;
+      unawaited(
+        flushBeforeAppExit(
+          unsavedWork: unsaved,
+          afterwards: [service.flush],
+          guard: QuitGuard(),
+          quitAnyway: () async {
+            asked++;
+            return false;
+          },
+        ).then((response) => answer = response),
+      );
+      await settle(tester);
+      return answer;
+    }
+
+    await type(tester, sets, '40');
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.tap(more(laps));
+    await settle(tester);
+    expect(await quit(), AppExitResponse.cancel);
+    expect(asked, 1);
+    expectValue(sets, 40);
+    expect(await stored(tester, sets), 4);
+
+    await tester.runAsync(() => db.customStatement('DROP TRIGGER refuse'));
+    expect(await quit(), AppExitResponse.exit);
+    expect(asked, 1);
+    expect(await stored(tester, sets), 40);
+    expect(await stored(tester, laps), 8);
+  });
+
+  group('A quit waits for', () {
+    /// The writes are held from before [act] until a quit has begun.
+    Future<void> quitDuring(
+      WidgetTester tester,
+      Future<void> Function() act,
+    ) async {
+      held.gate = Completer();
+      await act();
+      await settle(tester, rounds: 3);
+      final isOver = quitting();
+      await settle(tester, rounds: 3);
+      expect(isOver(), isFalse);
+      expect(unsaved.hasUnwritten, isTrue);
+      held.release();
+      await settle(tester, rounds: 6);
+      expect(isOver(), isTrue);
+      expect(unsaved.hasUnwritten, isFalse);
+    }
+
+    testPage('Reset', (tester) async {
+      await pumpCounters(tester);
+      await choose(tester, sets, l10n.resetCounter);
+      await quitDuring(tester, () => confirm(tester));
+      expect(await stored(tester, sets), 1);
+    });
+
+    testPage('Reset All, over every note of it', (tester) async {
+      // No note's values in memory: each is read before it is reset.
+      await tester.runAsync(service.reload);
+      await pumpValues(tester);
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.counterNotesReset),
+      );
+      await tester.pumpAndSettle();
+      await quitDuring(tester, () => confirm(tester));
+      expect(await stored(tester, reps, noteId: log), 2);
+      expect(await stored(tester, reps, noteId: plan), 2);
+    });
+
+    testPage('the reset of a note', (tester) async {
+      await tester.runAsync(service.reload);
+      await pumpValues(tester);
+      await choose(tester, log, l10n.resetCounter);
+      await quitDuring(tester, () => confirm(tester));
+      expect(await stored(tester, reps, noteId: log), 2);
+    });
+
+    testPage('Delete', (tester) async {
+      await pumpCounters(tester);
+      await choose(tester, sets, l10n.deleteCounter);
+      await quitDuring(tester, () => confirm(tester));
+      final left = await tester.runAsync(db.counterDao.getAllCounters);
+      expect([for (final row in left!) row.id], [laps, reps]);
+    });
+
+    testPage('Save of a new counter', (tester) async {
+      await pumpCounters(tester);
+      await tester.tap(find.bySemanticsIdentifier(SemanticsIds.counterAdd));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Swims');
+      await tester.pump();
+      await quitDuring(tester, () => tester.tap(find.text(l10n.save)));
+      final all = await tester.runAsync(db.counterDao.getAllCounters);
+      expect([for (final row in all!) row.name], contains('Swims'));
+    });
+
+    testPage('Save of an edit', (tester) async {
+      await pumpCounters(tester);
+      await choose(tester, sets, l10n.editCounter);
+      await tester.enterText(find.byType(TextField).first, 'Rounds');
+      await tester.pump();
+      await quitDuring(tester, () => tester.tap(find.text(l10n.save)));
+      final all = await tester.runAsync(db.counterDao.getAllCounters);
+      expect([for (final row in all!) row.name], contains('Rounds'));
+    });
+  });
+
+  group('A value half typed', () {
+    /// The field of [sets] as it was left, its keys and its caret too.
+    Future<void> expectTypedOn(WidgetTester tester) async {
+      expect(fieldOf(sets), findsOneWidget);
+      final field = tester.widget<TextField>(fieldOf(sets));
+      expect(field.controller!.text, '2');
+      expect(
+        field.controller!.selection,
+        const TextSelection.collapsed(offset: 1),
+      );
+      expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      await flush(tester);
+      expect(await stored(tester, sets), 4);
+
+      tester.testTextInput.enterText('25');
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.enter);
+      expectValue(sets, 25);
+      await flush(tester);
+      expect(await stored(tester, sets), 25);
+    }
+
+    testPage('is typed on when a counter above it goes', (tester) async {
+      await pumpCounters(tester);
+      await type(tester, sets, '2');
+      await pulled(tester, () => db.counterDao.deleteCounter(laps));
+      expect(order(tester), [sets, reps]);
+      await expectTypedOn(tester);
+    });
+
+    testPage('is typed on when a counter is pinned above it', (tester) async {
+      await pumpCounters(tester);
+      await type(tester, sets, '2');
+      await pulled(tester, () => db.counterDao.setCounterPinned(reps, true));
+      expect(order(tester), [reps, laps, sets]);
+      await expectTypedOn(tester);
+    });
+
+    testPage('outlives a refresh that fails, is no one\'s to write '
+        'meanwhile, and is there with the rows', (tester) async {
+      await pumpValues(tester);
+      final values = tester
+          .element(find.byType(ValueStepper).first)
+          .read<CounterPerNoteBloc>();
+      await type(tester, log, '33');
+      await loseValues(tester);
+      values.add(const CounterPerNoteRefreshed());
+      await settle(tester);
+      expect(find.text(l10n.counterLoadError), findsOneWidget);
+      expect(row(log), findsNothing);
+      await loseValues(tester, back: true);
+
+      quitting();
+      await settle(tester, rounds: 3);
+      expect(unsaved.hasUnwritten, isTrue, reason: 'a quit has to ask');
+
+      await tester.tap(find.text(l10n.counterRetry));
+      await settle(tester);
+      expect(tester.widget<TextField>(fieldOf(log)).controller!.text, '33');
+      await flush(tester);
+      expect(await stored(tester, reps, noteId: log), 9);
+      await press(tester, LogicalKeyboardKey.enter);
+      expectValue(log, 33);
+      await flush(tester);
+      expect(await stored(tester, reps, noteId: log), 33);
+    });
+
+    testPage('is written as its page goes', (tester) async {
+      await pumpCounters(tester, noteId: log);
+      await type(tester, reps, '33');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await flush(tester);
+      expect(await stored(tester, reps, noteId: log), 33);
+    });
+
+    for (final (what, x) in [('before', 8.0), ('after', -8.0)]) {
+      testPage('takes a press in its box $what the number, and the row none of '
+          'it', (tester) async {
+        await pumpCounters(tester, noteId: log);
+        await type(tester, reps, '7');
+        final less = tester.getRect(
+          inRow(reps, find.byTooltip(l10n.counterSubtractStep(1))),
+        );
+        final more = tester.getRect(
+          inRow(reps, find.byTooltip(l10n.counterAddStep(1))),
+        );
+        await tester.tapAt(
+          Offset(x > 0 ? less.right + x : more.left + x, less.center.dy),
+        );
+        await settle(tester, rounds: 3);
+        expect(find.byType(CounterPerNotePage), findsNothing);
+        expect(fieldOf(reps), findsOneWidget);
+        final field = tester.widget<TextField>(fieldOf(reps));
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        expect(
+          field.controller!.selection,
+          isA<TextSelection>()
+              .having((s) => s.isCollapsed, 'collapsed', isTrue)
+              .having((s) => s.baseOffset, 'caret', x > 0 ? 0 : 1),
+        );
+      });
+    }
+  });
+
+  group('A scope that changed', () {
+    testPage('by Edit shows the value there at once, and a number typed over '
+        'it that was the old one is written', (tester) async {
+      await pumpCounters(tester, noteId: log);
+      expectValue(sets, 4);
+      await choose(tester, sets, l10n.editCounter);
+      await tester.tap(find.text(l10n.perNote));
+      await tester.pump();
+      await tester.tap(find.text(l10n.save));
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expectValue(sets, 1);
+
+      await type(tester, sets, '4');
+      await press(tester, LogicalKeyboardKey.enter);
+      await flush(tester);
+      expect(await stored(tester, sets, noteId: log), 4);
+    });
+
+    testPage('by a pull while Reset asks leaves the value of no note alone', (
+      tester,
+    ) async {
+      await pumpCounters(tester);
+      await choose(tester, sets, l10n.resetCounter);
+      await pulled(tester, () => rescope(sets, CounterScope.perNote));
+      await confirm(tester);
+      await flush(tester);
+      expect(await stored(tester, sets), 4);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      expect(find.text(l10n.counterResetSuccess), findsNothing);
+    });
+
+    testPage('by a pull while a note\'s value is typed does not write it for '
+        'everyone', (tester) async {
+      await pumpCounters(tester, noteId: log);
+      await type(tester, reps, '12');
+      await pulled(tester, () => rescope(reps, CounterScope.global));
+      await press(tester, LogicalKeyboardKey.enter);
+      await flush(tester);
+      expect(await stored(tester, reps), 2);
+      expect(await stored(tester, reps, noteId: log), 9);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+    });
+
+    testPage('under Values per Note writes neither a number nor a Reset All '
+        'for everyone', (tester) async {
+      await pumpValues(tester);
+      await type(tester, log, '12');
+      await pulled(tester, () => rescope(reps, CounterScope.global));
+      await press(tester, LogicalKeyboardKey.enter);
+      await pulled(tester, () => rescope(reps, CounterScope.perNote));
+      await pulled(tester, () => db.counterDao.upsertValue(reps, '', 5));
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.counterNotesReset),
+      );
+      await tester.pumpAndSettle();
+      await pulled(tester, () => rescope(reps, CounterScope.global));
+      await confirm(tester);
+      await flush(tester);
+      expect(await stored(tester, reps), 5);
+      expect(await stored(tester, reps, noteId: log), 9);
+    });
+  });
+
+  testPage('a note\'s values that could not be read are blank, and read as the '
+      'app is in front again', (tester) async {
+    await tester.runAsync(service.reload);
+    await loseValues(tester);
+    await pumpCounters(tester, noteId: log, loadsNote: false);
+    expect((bloc.state as CounterLoaded).loadedNoteId, log);
+    expect(valueOf(reps), findsNothing);
+    expect(inRow(reps, find.text('2')), findsNothing, reason: 'its start');
+    await loseValues(tester, back: true);
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expectValue(reps, 9);
+    await tester.tap(more(reps));
+    await settle(tester);
+    expectValue(reps, 10);
   });
 
   group('Values per Note', () {
@@ -762,5 +1229,52 @@ void main() {
         expect([for (final e in errors) e.exceptionAsString()], isEmpty);
       });
     }
+  }
+}
+
+/// Holds every statement about counters while it has a [gate], as a database
+/// that is busy would.
+class _HeldCounters extends QueryInterceptor {
+  Completer<void>? gate;
+
+  void release() {
+    gate?.complete();
+    gate = null;
+  }
+
+  Future<void> _wait(String statement) async {
+    if (gate case final gate? when statement.contains('counter')) {
+      await gate.future;
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await _wait(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await _wait(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await _wait(statement);
+    return super.runUpdate(executor, statement, args);
   }
 }

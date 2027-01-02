@@ -15,12 +15,15 @@ import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
 
 /// What a [ValueStepper] does with what is typed in it: written by Return, Tab,
-/// a click elsewhere, the page that leaves and a quit, and by nothing else.
+/// a click elsewhere, the page that leaves and a quit, and by nothing else — not
+/// by a window that hides, and not by a row that is built anew.
 void main() {
   final l10n = AppLocalizationsEn();
 
   late FocusNode row;
   late ValueNotifier<String?> asked;
+  late ValueDraft draft;
+  late bool canStore;
   late UnsavedWorkRegistry unsaved;
   late List<int> stored;
   late List<int> steps;
@@ -36,6 +39,8 @@ void main() {
   setUp(() {
     row = FocusNode(debugLabel: 'row');
     asked = ValueNotifier(null);
+    canStore = true;
+    draft = ValueDraft(canStore: () => canStore);
     stored = [];
     steps = [];
     storing = null;
@@ -44,6 +49,7 @@ void main() {
   });
 
   tearDown(() async {
+    draft.dispose();
     await GetIt.I.unregister<UnsavedWorkRegistry>();
     row.dispose();
     asked.dispose();
@@ -54,6 +60,7 @@ void main() {
     int? value = 7,
     int step = 2,
     double textScale = 1,
+    Key? key,
   }) => tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light(),
@@ -74,7 +81,9 @@ void main() {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: ValueStepper(
+                  key: key,
                   id: 'a',
+                  draft: draft,
                   asked: asked,
                   name: 'Sets',
                   value: value,
@@ -294,15 +303,96 @@ void main() {
     expect(find.text('30'), findsOneWidget);
   });
 
-  testMac('it leaves the tree with a number typed, and that is stored', (
+  testMac(
+    'built anew with a number typed, it is typed on where the caret was',
+    (tester) async {
+      await pump(tester, key: const ValueKey(1));
+      await type(tester, '123');
+      tester.widget<TextField>(field).controller!.selection =
+          const TextSelection.collapsed(offset: 1);
+      await pump(tester, key: const ValueKey(2));
+      await tester.pump();
+
+      expect(stored, isEmpty);
+      final text = tester.widget<TextField>(field);
+      expect(text.focusNode!.hasPrimaryFocus, isTrue);
+      expect(text.controller!.text, '123');
+      expect(
+        text.controller!.selection,
+        const TextSelection.collapsed(offset: 1),
+      );
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(stored, [123]);
+    },
+  );
+
+  testMac('out of the tree it keeps the number typed, which the page stores as '
+      'it goes', (tester) async {
+    await pump(tester);
+    await type(tester, '12');
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(stored, isEmpty);
+
+    final page = draft;
+    draft = ValueDraft(canStore: () => canStore);
+    page.dispose();
+    await tester.pump();
+    expect(stored, [12]);
+    expect(unsaved.hasUnwritten, isFalse);
+  });
+
+  testMac('a window that hides leaves it as it is', (tester) async {
+    await pump(tester);
+    await type(tester, '12');
+    await unsaved.flushAll();
+    await tester.pump();
+    expect(stored, isEmpty);
+    expect(field, findsOneWidget);
+  });
+
+  testMac('a quit has to ask while the page has no values to store it in', (
     tester,
   ) async {
     await pump(tester);
     await type(tester, '12');
-    await tester.pumpWidget(const SizedBox.shrink());
+    canStore = false;
+    await unsaved.flushAll(isQuit: true);
+    await tester.pump();
+    expect(stored, isEmpty);
+    expect(unsaved.hasUnwritten, isTrue);
+    expect(field, findsOneWidget);
 
-    expect(stored, [12]);
+    await tester.enterText(field, '7');
+    expect(unsaved.hasUnwritten, isFalse, reason: 'it is the one there was');
   });
+
+  for (final (what, x, caret) in [('before', 4.0, 0), ('after', -4.0, 2)]) {
+    testMac('a press in its box $what the number places the caret', (
+      tester,
+    ) async {
+      await pump(tester, value: 12);
+      final box = tester.getRect(value);
+      await tester.tap(value);
+      await tester.pump();
+      await tester.tapAt(
+        Offset(x > 0 ? box.left + x : box.right + x, box.top + 1),
+      );
+      await tester.pump();
+
+      expect(stored, isEmpty);
+      expect(
+        tester.widget<TextField>(field).controller!.selection,
+        isA<TextSelection>()
+            .having((s) => s.isCollapsed, 'collapsed', isTrue)
+            .having((s) => s.baseOffset, 'caret', caret),
+      );
+      expect(
+        tester.widget<TextField>(field).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+    });
+  }
 
   testMac('a quit has it stored, and waits until it is', (tester) async {
     await pump(tester);
@@ -312,7 +402,7 @@ void main() {
 
     storing = Completer();
     var isFlushed = false;
-    unawaited(unsaved.flushAll().then((_) => isFlushed = true));
+    unawaited(unsaved.flushAll(isQuit: true).then((_) => isFlushed = true));
     await tester.pump();
     expect(isFlushed, isFalse);
 

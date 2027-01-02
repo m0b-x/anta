@@ -48,6 +48,9 @@ class _CounterManagementPageState extends State<CounterManagementPage>
   /// The Mac's rows; null on the phone, which draws cards.
   CounterRowsController? _rows;
 
+  /// On the Mac, tells the page that the app is in front again.
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
@@ -57,7 +60,9 @@ class _CounterManagementPageState extends State<CounterManagementPage>
         onMenu: (id, at) => _openMenu(id, at: at),
         onDelete: (id) => _actOn(id, _CounterAction.delete),
         onCount: _step,
+        canStore: () => _counters.state is CounterLoaded,
       );
+      _lifecycle = AppLifecycleListener(onResume: _askUnreadAgain);
     }
     _nameNoteToCounters(_counters.state);
   }
@@ -77,6 +82,21 @@ class _CounterManagementPageState extends State<CounterManagementPage>
       return;
     }
     context.read<CounterBloc>().add(SetNoteContext(noteId: widget.noteId));
+  }
+
+  /// Reads the values of this page's note once more where they could not be
+  /// read: the bloc is at that note already, so nothing else asks.
+  void _askUnreadAgain() {
+    final state = _counters.state;
+    if (state is! CounterLoaded ||
+        state.loadedNoteId != widget.noteId ||
+        !(PageSeat.of(context)?.isShown ?? true)) {
+      return;
+    }
+    final isUnread = state.counters.any(
+      (counter) => _hasValue(counter) && _valueRead(counter, state) == null,
+    );
+    if (isUnread) _counters.add(RefreshCounters(noteId: widget.noteId));
   }
 
   /// Whether the page has a value of [counter] to show and change. Without a
@@ -135,6 +155,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
   @override
   void dispose() {
     AppNavigator.unlisten(this);
+    _lifecycle?.dispose();
     _rows?.dispose();
     super.dispose();
   }
@@ -262,14 +283,17 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     final result = await AppDialogs.counterForm(context);
     if (result == null || !context.mounted) return;
 
+    final done = Completer<bool>();
     bloc.add(
       AddCounter(
         name: result.name,
         startValue: result.startValue,
         step: result.step,
         scope: result.scope,
+        done: done,
       ),
     );
+    waitedForByQuit(done.future).ignore();
   }
 
   /// Does [action] to [counter], with the phone's questions and messages.
@@ -294,6 +318,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
       case _CounterAction.edit:
         final result = await AppDialogs.counterForm(context, existing: counter);
         if (result == null || !isThere()) return;
+        final done = Completer<bool>();
         _counters.add(
           UpdateCounter(
             counter: counter.copyWith(
@@ -303,8 +328,10 @@ class _CounterManagementPageState extends State<CounterManagementPage>
               scope: result.scope,
             ),
             previous: counter,
+            done: done,
           ),
         );
+        waitedForByQuit(done.future).ignore();
 
       case _CounterAction.reset:
         final confirmed = await AppDialogs.confirm(
@@ -328,7 +355,11 @@ class _CounterManagementPageState extends State<CounterManagementPage>
             done: done,
           ),
         );
-        await _report(done.future, l10n.counterResetSuccess, l10n);
+        await _report(
+          waitedForByQuit(done.future),
+          l10n.counterResetSuccess,
+          l10n,
+        );
 
       case _CounterAction.moveUp:
         _move(counter.id, by: -1);
@@ -347,7 +378,11 @@ class _CounterManagementPageState extends State<CounterManagementPage>
         if (!confirmed || !isThere()) return;
         final done = Completer<bool>();
         _counters.add(DeleteCounter(counterId: counter.id, done: done));
-        await _report(done.future, l10n.counterDeleteSuccess, l10n);
+        await _report(
+          waitedForByQuit(done.future),
+          l10n.counterDeleteSuccess,
+          l10n,
+        );
     }
   }
 
@@ -453,7 +488,7 @@ class _CounterManagementPageState extends State<CounterManagementPage>
               value: _valueRead(counter, state),
               step: counter.step,
               onStep: (by) => _step(counter.id, by),
-              onSet: (value) => _setValue(counter.id, value),
+              onSet: (value) => _setValue(counter, value),
             )
           : null,
       onOpen: isGlobal
@@ -495,30 +530,37 @@ class _CounterManagementPageState extends State<CounterManagementPage>
     );
   }
 
-  /// Stores a typed [value], under this page's note, where the counter is there
-  /// still and has a value here. Says a failure, for a typed number is then
-  /// gone from the screen.
-  Future<void> _setValue(String id, int value) async {
-    final counter = _counterOf(id);
-    if (counter == null || !_hasValue(counter)) return;
+  /// Stores a [value] typed for [counter] as it was then, under this page's
+  /// note. Nothing where the counter is gone; says it where it could not be
+  /// stored otherwise, for a typed number is then gone from the screen.
+  Future<void> _setValue(Counter counter, int value) async {
+    if (_counters.state is CounterLoaded && _counterOf(counter.id) == null) {
+      return;
+    }
     final done = Completer<bool>();
-    _counters.add(
-      SetCounterValue(
-        counterId: id,
-        value: value,
-        noteId: widget.noteId,
-        done: done,
-      ),
-    );
-    try {
-      await waitedForByQuit(done.future);
-    } catch (_) {
-      if (!mounted) return;
-      CustomSnackbar.showError(
-        context,
-        AppLocalizations.of(context)!.categoryChangeFailed,
+    if (_isRescoped(counter)) {
+      done.complete(false);
+    } else {
+      _counters.add(
+        SetCounterValue(
+          counterId: counter.id,
+          value: value,
+          noteId: widget.noteId,
+          done: done,
+        ),
       );
     }
+    var isSet = false;
+    try {
+      isSet = await waitedForByQuit(done.future);
+    } catch (_) {
+      // The bloc has logged it.
+    }
+    if (isSet || !mounted) return;
+    CustomSnackbar.showError(
+      context,
+      AppLocalizations.of(context)!.categoryChangeFailed,
+    );
   }
 
   /// The place the counter [id] has one step [by] of it, null where that is no
