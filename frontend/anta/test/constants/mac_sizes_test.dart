@@ -253,6 +253,12 @@ final List<_Size> _sizes = [
     10.0,
   ),
   (
+    'FormMetrics.settingsChoiceVerticalPadding',
+    () => FormMetrics.settingsChoiceVerticalPadding,
+    0.0,
+    5.0,
+  ),
+  (
     'FormMetrics.settingsChoiceGlyphSize',
     () => FormMetrics.settingsChoiceGlyphSize,
     18.0,
@@ -299,6 +305,12 @@ final List<_Size> _sizes = [
     () => FormMetrics.switchTrackMargin,
     4.0,
     3.0,
+  ),
+  (
+    'RowMetrics.sectionLabelTopPadding',
+    () => RowMetrics.sectionLabelTopPadding,
+    0.0,
+    14.0,
   ),
   (
     'RowMetrics.sectionChevronSize',

@@ -123,6 +123,34 @@ enum SettingsSectionStyle {
   compact,
 }
 
+/// Under it the kit's switches, choices, sliders and group labels have the
+/// phone's form on the Mac too: a guide's stage is a picture of the phone
+/// (G42 of `docs/macos-settings.md`).
+class SettingsPhoneForm extends InheritedWidget {
+  const SettingsPhoneForm._({required super.child});
+
+  /// [child] so marked, on the Mac layout; [child] itself off it, where the
+  /// kit has no other form.
+  static Widget wrap({required Widget child}) =>
+      MacLayout.active ? SettingsPhoneForm._(child: child) : child;
+
+  static bool _isPhone(BuildContext context) =>
+      !MacLayout.active ||
+      context.dependOnInheritedWidgetOfExactType<SettingsPhoneForm>() != null;
+
+  /// The one of the two that a row takes where it stands. Off the Mac it is
+  /// [phone] with nothing round it.
+  static Widget _choose({
+    required Widget Function() phone,
+    required Widget Function() mac,
+  }) => MacLayout.active
+      ? Builder(builder: (context) => _isPhone(context) ? phone() : mac())
+      : phone();
+
+  @override
+  bool updateShouldNotify(SettingsPhoneForm oldWidget) => false;
+}
+
 /// Renders settings sections as the browser draws its lists — `rowGroup`
 /// groups under the browser's section header on the page ground — filtered
 /// by [query].
@@ -492,14 +520,21 @@ class SettingsSectionCard extends StatelessWidget {
         ),
       ),
     );
-    const labelPadding = EdgeInsetsDirectional.only(
+    final isPhone = SettingsPhoneForm._isPhone(context);
+    final chevronSize = isPhone
+        ? RowMetrics.phoneSectionChevronSize
+        : RowMetrics.sectionChevronSize;
+    final labelPadding = EdgeInsetsDirectional.only(
       start: RowMetrics.sectionLabelInset,
+      top: isPhone ? 0 : RowMetrics.sectionLabelTopPadding,
       bottom: RowMetrics.sectionLabelBottomPadding,
     );
 
     Widget box(Widget child) => Container(
       constraints: BoxConstraints(
-        minHeight: RowMetrics.singleLineMinHeight,
+        minHeight: isPhone
+            ? RowMetrics.phoneSingleLineMinHeight
+            : RowMetrics.singleLineMinHeight,
       ),
       alignment: AlignmentDirectional.bottomStart,
       padding: labelPadding,
@@ -510,7 +545,7 @@ class SettingsSectionCard extends StatelessWidget {
     if (toggle == null) {
       // The chevron's height without its width, so a label that cannot fold
       // sits on the line a folding one does.
-      final chevronLine = SizedBox(height: RowMetrics.sectionChevronSize);
+      final chevronLine = SizedBox(height: chevronSize);
       final hasStatus =
           section.id == null &&
           (section.trailing != null || section.trailingTemplates.isNotEmpty);
@@ -623,7 +658,7 @@ class SettingsSectionCard extends StatelessWidget {
                       curve: Curves.easeOutCubic,
                       child: Icon(
                         Icons.expand_more_rounded,
-                        size: RowMetrics.sectionChevronSize,
+                        size: chevronSize,
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -759,12 +794,26 @@ class HighlightedText extends StatelessWidget {
     }
 
     final colorScheme = Theme.of(context).colorScheme;
-    final highlight = TextStyle(
-      backgroundColor: colorScheme.primaryContainer,
-      color: colorScheme.onPrimaryContainer,
-      fontWeight: FontWeight.w700,
+    return Text.rich(
+      TextSpan(
+        children: _pieces(
+          _markStyle.copyWith(
+            backgroundColor: colorScheme.primaryContainer,
+            color: colorScheme.onPrimaryContainer,
+          ),
+        ),
+      ),
+      style: style,
+      maxLines: maxLines,
+      overflow: overflow,
     );
+  }
 
+  /// What a mark does to the width of its text.
+  static const TextStyle _markStyle = TextStyle(fontWeight: FontWeight.w700);
+
+  /// [text] in its marked and its plain runs.
+  List<TextSpan> _pieces(TextStyle highlight) {
     final children = <TextSpan>[];
     var cursor = 0;
     for (final span in spans) {
@@ -782,13 +831,7 @@ class HighlightedText extends StatelessWidget {
     if (cursor < text.length) {
       children.add(TextSpan(text: text.substring(cursor)));
     }
-
-    return Text.rich(
-      TextSpan(children: children),
-      style: style,
-      maxLines: maxLines,
-      overflow: overflow,
-    );
+    return children;
   }
 }
 
@@ -1101,19 +1144,36 @@ Widget settingsSwitchRow({
   required ValueChanged<bool>? onChanged,
   bool? dense,
   EdgeInsetsDirectional? contentPadding,
+}) => SettingsPhoneForm._choose(
+  phone: () => SwitchListTile(
+    title: title,
+    subtitle: subtitle,
+    secondary: secondary,
+    value: value,
+    onChanged: onChanged,
+    dense: dense,
+    contentPadding: contentPadding,
+  ),
+  mac: () => _macSwitchRow(
+    title: title,
+    subtitle: subtitle,
+    secondary: secondary,
+    value: value,
+    onChanged: onChanged,
+    dense: dense,
+    inset: contentPadding ?? FormMetrics.settingsRowPadding,
+  ),
+);
+
+Widget _macSwitchRow({
+  required Widget title,
+  required Widget? subtitle,
+  required Widget? secondary,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+  required bool? dense,
+  required EdgeInsetsDirectional inset,
 }) {
-  if (!MacLayout.active) {
-    return SwitchListTile(
-      title: title,
-      subtitle: subtitle,
-      secondary: secondary,
-      value: value,
-      onChanged: onChanged,
-      dense: dense,
-      contentPadding: contentPadding,
-    );
-  }
-  final inset = contentPadding ?? FormMetrics.settingsRowPadding;
   return MergeSemantics(
     child: ListTile(
       leading: secondary,
@@ -1186,6 +1246,15 @@ class _ControlRow extends StatelessWidget {
       drawn.$1,
       drawn.$2 ?? const TextStyle(),
     );
+    // What a search marks is drawn bolder, and so wider, than the rest.
+    if (text is HighlightedText && text.spans.isNotEmpty) {
+      painter
+        ..text = TextSpan(
+          style: painter.text!.style,
+          children: text._pieces(HighlightedText._markStyle),
+        )
+        ..layout();
+    }
     final width = read(painter);
     painter.dispose();
     return width;
@@ -1284,19 +1353,39 @@ Widget settingsChoiceRow<T extends Object>({
   EdgeInsetsGeometry? padding,
   Map<T, IconData>? icons,
   Map<T, String>? identifiers,
+}) => SettingsPhoneForm._choose(
+  phone: () => _phoneChoiceRow(
+    title: title,
+    description: description,
+    value: value,
+    labels: labels,
+    onChanged: enabled ? onChanged : null,
+    padding: padding,
+    icons: icons,
+    identifiers: identifiers,
+  ),
+  mac: () => _MacChoiceRow<T>(
+    title: title,
+    description: description,
+    value: value,
+    labels: labels,
+    onChanged: enabled ? onChanged : null,
+    padding: padding,
+    icons: icons,
+    identifiers: identifiers,
+  ),
+);
+
+Widget _phoneChoiceRow<T extends Object>({
+  required Widget title,
+  required Widget? description,
+  required T value,
+  required Map<T, String> labels,
+  required ValueChanged<T>? onChanged,
+  required EdgeInsetsGeometry? padding,
+  required Map<T, IconData>? icons,
+  required Map<T, String>? identifiers,
 }) {
-  if (MacLayout.active) {
-    return _MacChoiceRow<T>(
-      title: title,
-      description: description,
-      value: value,
-      labels: labels,
-      onChanged: enabled ? onChanged : null,
-      padding: padding,
-      icons: icons,
-      identifiers: identifiers,
-    );
-  }
   return Padding(
     padding: padding ?? FormMetrics.settingsControlRowPadding,
     child: Column(
@@ -1332,7 +1421,7 @@ Widget settingsChoiceRow<T extends Object>({
                             Radius.circular(FormMetrics.menuRadius),
                           ),
                         ),
-                ),
+                ).merge(MacLayout.active ? _phoneSegmentSize : null),
                 showSelectedIcon: false,
                 segments: [
                   for (final entry in labels.entries)
@@ -1345,9 +1434,9 @@ Widget settingsChoiceRow<T extends Object>({
                     ),
                 ],
                 selected: {value},
-                onSelectionChanged: enabled
-                    ? (selection) => onChanged(selection.first)
-                    : null,
+                onSelectionChanged: onChanged == null
+                    ? null
+                    : (selection) => onChanged(selection.first),
               ),
             );
           },
@@ -1356,6 +1445,13 @@ Widget settingsChoiceRow<T extends Object>({
     ),
   );
 }
+
+/// What a segment would take from the Mac's theme, as the phone's has it: for
+/// the phone's form on the Mac.
+const ButtonStyle _phoneSegmentSize = ButtonStyle(
+  visualDensity: VisualDensity.standard,
+  tapTargetSize: MaterialTapTargetSize.padded,
+);
 
 /// [settingsChoiceRow] on the Mac.
 class _MacChoiceRow<T extends Object> extends StatelessWidget {
@@ -1445,24 +1541,29 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
               _iconExtent,
           style,
         );
-    const stacked = BorderRadius.all(Radius.circular(FormMetrics.menuRadius));
+    // Where the labels wrap a stadium's curve would run into an end one.
+    const corners = BorderRadius.all(Radius.circular(FormMetrics.menuRadius));
     final button = FocusRing(
       within: true,
-      borderRadius: isHorizontal ? const BorderRadius.all(_stadium) : stacked,
+      borderRadius: isWhole ? const BorderRadius.all(_stadium) : corners,
       child: SegmentedButton<T>(
         direction: isHorizontal ? Axis.horizontal : Axis.vertical,
         style:
             settingsSegmentedStyle(
               Theme.of(context).colorScheme,
-              shape: isHorizontal
+              shape: isWhole
                   ? null
-                  : const RoundedRectangleBorder(borderRadius: stacked),
+                  : const RoundedRectangleBorder(borderRadius: corners),
             ).copyWith(
               visualDensity: FormMetrics.settingsChoiceDensity,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               padding: WidgetStatePropertyAll(
                 EdgeInsets.symmetric(
                   horizontal: FormMetrics.settingsChoicePadding,
+                  // The density is taken off this as well as off the height.
+                  vertical:
+                      FormMetrics.settingsChoiceVerticalPadding -
+                      FormMetrics.settingsChoiceDensity.baseSizeAdjustment.dy,
                 ),
               ),
               textStyle: WidgetStatePropertyAll(style),
@@ -1478,7 +1579,9 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
             : (selection) => onChanged!(selection.first),
       ),
     );
-    return isWhole ? button : SizedBox(width: double.infinity, child: button);
+    // A box either way: a segment lost the keys where the slot's widget
+    // changed its type.
+    return SizedBox(width: isWhole ? null : double.infinity, child: button);
   }
 
   @override
@@ -1693,16 +1796,28 @@ Widget settingsSliderLayout({
   required Widget? description,
   required Widget? caption,
   required Widget slider,
+}) => SettingsPhoneForm._choose(
+  phone: () => Padding(
+    padding: FormMetrics.settingsControlRowPadding,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [title, ?caption, slider],
+    ),
+  ),
+  mac: () => _macSliderLayout(
+    title: title,
+    description: description,
+    caption: caption,
+    slider: slider,
+  ),
+);
+
+Widget _macSliderLayout({
+  required Widget title,
+  required Widget? description,
+  required Widget? caption,
+  required Widget slider,
 }) {
-  if (!MacLayout.active) {
-    return Padding(
-      padding: FormMetrics.settingsControlRowPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [title, ?caption, slider],
-      ),
-    );
-  }
   return FocusRing(
     // A slider's keys are a node of their own round its focus.
     within: true,

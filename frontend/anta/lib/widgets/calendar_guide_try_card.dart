@@ -318,6 +318,7 @@ class CalendarGuideTryCard extends StatelessWidget {
             : BorderRadius.circular(GuideMetrics.stageRadius);
         final reading = demo.reading;
         final above = demo.buildAboveStage(context);
+        final stage = SettingsPhoneForm.wrap(child: demo.buildStage(context));
         final ink = colorScheme.onSurfaceVariant;
         final disabledInk = ink.withValues(alpha: FormMetrics.disabledOpacity);
         return Padding(
@@ -427,7 +428,7 @@ class CalendarGuideTryCard extends StatelessWidget {
                                 border: border,
                                 borderRadius: radius,
                               ),
-                              child: demo.buildStage(context),
+                              child: stage,
                             )
                           : Padding(
                               padding: EdgeInsets.fromLTRB(
@@ -438,7 +439,7 @@ class CalendarGuideTryCard extends StatelessWidget {
                                 fullBleed ? 0 : GuideMetrics.stagePadding,
                                 GuideMetrics.stagePadding,
                               ),
-                              child: demo.buildStage(context),
+                              child: stage,
                             ),
                     ),
                   ),
