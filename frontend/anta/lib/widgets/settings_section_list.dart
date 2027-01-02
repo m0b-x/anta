@@ -1483,11 +1483,8 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
       : FormMetrics.settingsChoiceGlyphSize +
             FormMetrics.settingsChoiceGlyphGap;
 
-  /// Material's least width of a segment, which no style of a segmented button
-  /// reaches.
-  static const double _minSegment = 64;
-
-  /// As wide as the widest label makes every segment.
+  /// As wide as the widest label makes every segment, each on whole pixels: a
+  /// label in a hair less than it needs takes a second line.
   double _width(BuildContext context, TextStyle? style) {
     var widest = 0.0;
     for (final label in labels.values) {
@@ -1500,13 +1497,11 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
       painter.dispose();
     }
     return labels.length *
-        math.max(
-          _minSegment,
-          widest +
-              2 * FormMetrics.settingsChoicePadding +
-              _iconExtent +
-              _wordFitTolerance,
-        );
+        (widest +
+                2 * FormMetrics.settingsChoicePadding +
+                _iconExtent +
+                _wordFitTolerance)
+            .ceilToDouble();
   }
 
   /// A glyph goes in the label, not in the segment's `icon`, beside which
@@ -1528,9 +1523,10 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
   Widget _control(
     BuildContext context,
     TextStyle? style, {
-    required bool isWhole,
+    required double width,
     required double room,
   }) {
+    final isWhole = width <= room;
     final isHorizontal =
         isWhole ||
         _wordsFit(
@@ -1579,9 +1575,11 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
             : (selection) => onChanged!(selection.first),
       ),
     );
-    // A box either way: a segment lost the keys where the slot's widget
+    // Its own width is set, not left to the button: Material's segment is 64
+    // at least, which no style reaches, but takes its share of a smaller box.
+    // And a box either way: a segment lost the keys where the slot's widget
     // changed its type.
-    return SizedBox(width: isWhole ? null : double.infinity, child: button);
+    return SizedBox(width: isWhole ? width : double.infinity, child: button);
   }
 
   @override
@@ -1595,8 +1593,7 @@ class _MacChoiceRow<T extends Object> extends StatelessWidget {
       description: description,
       padding: padding,
       controlWidth: width,
-      control: (room) =>
-          _control(context, style, isWhole: width <= room, room: room),
+      control: (room) => _control(context, style, width: width, room: room),
     );
   }
 }

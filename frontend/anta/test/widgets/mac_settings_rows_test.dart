@@ -11,7 +11,9 @@ import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/share_settings.dart';
+import 'package:anta/models/vocabulary_match_options.dart';
 import 'package:anta/utils/settings_search.dart';
+import 'package:anta/utils/vocabulary_trigger.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_section_list.dart';
 import 'package:anta/widgets/share_settings_sections.dart';
@@ -386,11 +388,93 @@ void main() {
           button.size!.width,
       ];
       expect(segments.toSet(), hasLength(1));
-      // The longest and 10 at either side of it.
-      expect(
-        segments.first,
-        closeTo(tester.getSize(find.text(longest)).width + 20, 0.01),
-      );
+      // The longest and 10 at either side of it, on whole pixels.
+      final least = tester.getSize(find.text(longest)).width + 20;
+      expect(segments.first, inInclusiveRange(least, least + 1.5));
+      expect(segments.first % 1, 0);
+    }, variant: mac);
+
+    testWidgets('of one character a segment stands beside its title, and is '
+        'clicked over the whole of its height', (tester) async {
+      for (final (title, labels) in [
+        (
+          AppLocalizationsEn().vocabularyTriggerLabel,
+          VocabularyTrigger.availableTriggers,
+        ),
+        (
+          AppLocalizationsEn().vocabularyShownCount,
+          [for (final count in VocabularyMatchOptions.limitChoices) '$count'],
+        ),
+      ]) {
+        await pump(tester, [choiceRow(title: title, labels: labels.asMap())]);
+        final box = tester.getRect(choice);
+        final row = tester.getRect(card);
+        expect((box.height, box.center.dy), (28, row.center.dy));
+        expect(row.right - box.right, 12);
+        expect(box.width, lessThan(labels.length * 64));
+        for (var i = 1; i < labels.length; i++) {
+          final segment = tester.getRect(find.byType(TextButton).at(i));
+          expect((segment.top, segment.bottom), (box.top, box.bottom));
+          for (final at in [
+            segment.topLeft + const Offset(1, 1),
+            segment.bottomRight - const Offset(1, 1),
+          ]) {
+            // The corners of the last one are the outline's.
+            if (i == labels.length - 1 && at.dx > segment.center.dx) continue;
+            await tester.tapAt(at);
+            expect(writes.removeLast(), i);
+          }
+        }
+      }
+    }, variant: mac);
+
+    testWidgets('never cuts or wraps a label at its own width, in any language '
+        'at 1.0 and at 1.3', (tester) async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final (title, labels, icons) in _choices(
+          lookupAppLocalizations(locale),
+        )) {
+          for (final scale in [1.0, 1.3]) {
+            await pump(
+              tester,
+              [
+                choiceRow(
+                  title: title,
+                  labels: labels.asMap(),
+                  icons: icons?.asMap(),
+                ),
+              ],
+              textScale: scale,
+              // Room for each at the row's end: it is as wide there as it is
+              // under its text.
+              width: 1200,
+            );
+            expect(
+              tester.getRect(choice).right,
+              tester.getRect(card).right - 12,
+            );
+            for (final label in labels) {
+              final text = tester.renderObject<RenderParagraph>(
+                find.descendant(of: choice, matching: find.text(label)),
+              );
+              final reason = '$locale $scale $label';
+              expect(text.didExceedMaxLines, isFalse, reason: reason);
+              expect(
+                text.size.width,
+                greaterThanOrEqualTo(
+                  text.getMaxIntrinsicWidth(double.infinity),
+                ),
+                reason: reason,
+              );
+              expect(
+                text.size.height,
+                text.getMaxIntrinsicHeight(double.infinity),
+                reason: reason,
+              );
+            }
+          }
+        }
+      }
     }, variant: mac);
 
     // Where the control was taken to be narrower than it is drawn, the title
@@ -1063,4 +1147,87 @@ void main() {
       expect(tester.getRect(label).top, 0);
     }, variant: mac);
   });
+}
+
+/// Every choice of the settings pages: its title, its words and their glyphs.
+List<(String, List<String>, List<IconData>?)> _choices(AppLocalizations l10n) {
+  final cells = [
+    l10n.calendarCellStyleSolid,
+    l10n.calendarCellStyleFade,
+    l10n.calendarCellStyleOutline,
+  ];
+  return [
+    (
+      l10n.calendarTodayStyleTitle,
+      [l10n.todayStyleTonal, l10n.todayStyleRing, l10n.todayStyleFilled],
+      null,
+    ),
+    (l10n.calendarCellStyleLight, cells, null),
+    (l10n.calendarCellStyleDark, cells, null),
+    (
+      l10n.calendarTintConflictTitle,
+      [
+        l10n.calendarTintConflictEvent,
+        l10n.calendarTintConflictFasting,
+        l10n.calendarTintConflictBoth,
+      ],
+      null,
+    ),
+    (
+      l10n.calendarMarkerStyleTitle,
+      [l10n.markerStyleBars, l10n.markerStyleDots],
+      const [Icons.view_agenda_outlined, Icons.more_horiz_rounded],
+    ),
+    (
+      l10n.calendarMissedDisplayTitle,
+      [l10n.calendarMissedDisplayFaded, l10n.calendarMissedDisplayHidden],
+      const [Icons.opacity_rounded, Icons.visibility_off_outlined],
+    ),
+    (
+      l10n.calendarDayRailStyleTitle,
+      [l10n.dayRailStyleNone, l10n.dayRailStyleLine, l10n.dayRailStyleDot],
+      null,
+    ),
+    (
+      l10n.calendarDayRailBasePositionTitle,
+      [l10n.dayRailBasePositionTop, l10n.dayRailBasePositionBottom],
+      null,
+    ),
+    (
+      l10n.restoreLocation,
+      [
+        l10n.restoreLocationOff,
+        l10n.restoreLocationNotes,
+        l10n.restoreLocationEverything,
+      ],
+      null,
+    ),
+    (l10n.labelStyle, [l10n.labelStyleDot, l10n.labelStyleStripe], null),
+    (l10n.vocabularyTriggerLabel, VocabularyTrigger.availableTriggers, null),
+    (
+      l10n.vocabularyShownCount,
+      [for (final count in VocabularyMatchOptions.limitChoices) '$count'],
+      null,
+    ),
+    (
+      l10n.vocabularyMatching,
+      [
+        l10n.vocabularyMatchingStarts,
+        l10n.vocabularyMatchingSmart,
+        l10n.vocabularyMatchingLoose,
+      ],
+      null,
+    ),
+    (
+      l10n.vocabularyOrder,
+      [l10n.vocabularyOrderListed, l10n.vocabularyOrderMostUsed],
+      null,
+    ),
+    (
+      l10n.shareEventLook,
+      [l10n.shareLookOutlined, l10n.shareLookAvatar, l10n.shareLookPlain],
+      null,
+    ),
+    (l10n.shareNoteLook, [l10n.shareLookAvatar, l10n.shareLookPlain], null),
+  ];
 }
