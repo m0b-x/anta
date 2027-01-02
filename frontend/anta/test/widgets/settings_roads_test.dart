@@ -5,6 +5,7 @@ import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/folder.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/partner_look.dart';
+import 'package:anta/pages/calendar_guide_page.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/folder_storage_service.dart';
@@ -14,6 +15,7 @@ import 'package:anta/services/shell_controller.dart';
 import 'package:anta/services/text_zoom.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_wide_commands.dart';
+import 'package:anta/widgets/guide_panel.dart';
 import 'package:anta/widgets/settings_panel.dart';
 import 'package:anta/widgets/shared_event_sheet.dart';
 import 'package:anta/widgets/split_panel.dart';
@@ -73,6 +75,7 @@ void main() {
           return null;
         });
     SettingsPanelRoute.forgetLastLeft();
+    GuidePanelRoute.forgetLastLeft();
     shell = ShellHarness();
     held = Held();
     searched = [];
@@ -94,6 +97,8 @@ void main() {
 
   SettingsPanelRoute panel() =>
       shell.routes.pushed.whereType<SettingsPanelRoute>().single;
+  GuidePanelRoute guides() =>
+      shell.routes.pushed.whereType<GuidePanelRoute>().last;
   BuildContext at(WidgetTester tester, String page) =>
       tester.element(find.text('page $page'));
   List<String?> listed(ShellColumn column) => [
@@ -142,10 +147,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openOver(WidgetTester tester, {Widget? page}) async {
-    unawaited(
-      shell.open(overWindowPlace, page: page ?? const StubPage('over')),
-    );
+  Future<void> openOver(
+    WidgetTester tester, {
+    NavDestination place = overWindowPlace,
+  }) async {
+    unawaited(shell.open(place, page: const StubPage('over')));
     await tester.pumpAndSettle();
   }
 
@@ -484,12 +490,19 @@ void main() {
   group('the platform\'s tap while Settings are open', () {
     for (final MapEntry(key: name, value: (place, go, isServed, opensOver))
         in fromPlatform.entries) {
-      for (final isCovered in [false, true]) {
-        final where = isCovered ? ', from under a page over the panel' : '';
+      for (final (over, where) in const [
+        (null, ''),
+        (overWindowPlace, ', from under a page over the panel'),
+        (
+          NavDestination(NavDestinationKind.calendarGuide),
+          ', from under the guides over the panel',
+        ),
+      ]) {
+        final isCovered = over != null;
         testWidgets('$name$where: with a clean pane its page is served at '
             'once', (tester) async {
           await openSettings(tester, beneath: [place]);
-          if (isCovered) await openOver(tester);
+          if (over != null) await openOver(tester, place: over);
           final pushed = shell.routes.pushed.length;
 
           unawaited(go());
@@ -497,13 +510,14 @@ void main() {
           expect(panel().isActive, isFalse);
           expect(isServed(), isTrue);
           expect(shell.controller.isInFront, isTrue);
+          expect(find.text('page over', skipOffstage: false), findsNothing);
           expect(shell.routes.pushed, hasLength(pushed), reason: 'no second');
         });
 
         testWidgets('$name$where: a no keeps the panel and serves nothing, a '
             'yes lets go', (tester) async {
           await openSettings(tester, beneath: [place]);
-          if (isCovered) await openOver(tester);
+          if (over != null) await openOver(tester, place: over);
           held.isDirty = true;
           final top = isCovered ? 'page over' : 'page of settings';
 
@@ -535,7 +549,7 @@ void main() {
           tester,
         ) async {
           await openSettings(tester, beneath: [place], isInStep: true);
-          if (isCovered) await openOver(tester);
+          if (over != null) await openOver(tester, place: over);
           final pushed = shell.routes.pushed.length;
           unawaited(go());
           await tester.pumpAndSettle();
@@ -709,26 +723,121 @@ void main() {
         'opens over both', (tester) async {
       await openSettings(tester);
       await openSheet(tester, 'of settings');
-      unawaited(
-        shell.navigator.push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(
-              arguments: NavDestination(NavDestinationKind.syncGuide),
-            ),
-            builder: (_) => const StubPage('guide'),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await openGuide(tester);
       ask(tester, 'guide');
       await tester.pumpAndSettle();
       expect(find.text('page calendar settings'), findsOneWidget);
       expect(panel().pages.section, _editor);
-      shell.navigator
-        ..pop()
-        ..pop();
+      shell.navigator.pop();
+      guides().close();
       await tester.pumpAndSettle();
       expect(find.text('typed in a sheet'), findsOneWidget);
+      expect(panel().isCurrent, isFalse);
+    });
+
+    testWidgets('closing it leads back to the pane as it was, which is asked '
+        'nothing', (tester) async {
+      await openSettings(tester);
+      held.isDirty = true;
+      await openGuide(tester, atTopic: true);
+      expect(shell.routes.pushed.whereType<GuidePanelRoute>(), hasLength(1));
+      expect(find.text('page topic').hitTestable(), findsOneWidget);
+      guides().close();
+      await tester.pumpAndSettle();
+      expect((held.asked, held.isDirty), (0, true));
+      expect(find.text('page of settings').hitTestable(), findsOneWidget);
+    });
+  });
+
+  testWidgets('a second tap while the pane under a guide is asked takes the '
+      'first one\'s place', (tester) async {
+    await openSettings(tester, beneath: const [calendarPlace]);
+    await openOver(
+      tester,
+      place: const NavDestination(NavDestinationKind.calendarGuide),
+    );
+    held.isDirty = true;
+    unawaited(AppNavigator.toCalendarOccurrence(day: _day, eventId: 'e1'));
+    await tester.pumpAndSettle();
+    unawaited(AppNavigator.toCalendarOccurrence(day: _day, eventId: 'e2'));
+    await tester.pumpAndSettle();
+    await answer(tester, mayGo: true);
+    expect(held.asked, 1);
+    expect(AppNavigator.pendingCalendarOccurrence.value?.eventId, 'e2');
+    expect((panel().isActive, guides().isActive), (false, false));
+  });
+
+  group('Settings over a guide', () {
+    Future<void> openGuides(WidgetTester tester) async {
+      await shell.pump(tester);
+      unawaited(shell.open(calendarPlace));
+      unawaited(AppNavigator.toGuideHub(at(tester, 'root')));
+      await tester.pumpAndSettle();
+      unawaited(shell.open(_editor, page: HoldingPage(held)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('closing them leads back to the guide', (tester) async {
+      await openGuides(tester);
+      expect(panel().isCurrent, isTrue);
+      panel().close();
+      await tester.pumpAndSettle();
+      expect(guides().isCurrent, isTrue);
+    });
+
+    testWidgets('a guide asked for from there lies over them, closing it '
+        'leads back to the pane, and a page of Settings asked for from it '
+        'closes that one alone', (tester) async {
+      await openGuides(tester);
+      final beneath = guides();
+      const sync = NavDestination(NavDestinationKind.syncGuide);
+      Future<void> openSecond() async {
+        unawaited(
+          AppNavigator.push<void>(
+            at(tester, 'of settings'),
+            const StubPage('second'),
+            destination: sync,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(guides().pages.section, sync);
+        expect(guides().isCurrent, isTrue);
+      }
+
+      await openSecond();
+      guides().close();
+      await tester.pumpAndSettle();
+      expect(find.text('page of settings').hitTestable(), findsOneWidget);
+
+      await openSecond();
+      unawaited(
+        AppNavigator.push<void>(
+          at(tester, 'second'),
+          const StubPage('calendar settings'),
+          destination: _calendarSettings,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('page calendar settings').hitTestable(), findsOneWidget);
+      expect(beneath.isActive, isTrue);
+    });
+
+    testWidgets('the platform\'s tap asks the pane once: a no keeps both, a '
+        'yes lets both go', (tester) async {
+      await openGuides(tester);
+      held.isDirty = true;
+      unawaited(AppNavigator.toCalendarOccurrence(day: _day, eventId: 'e1'));
+      await tester.pumpAndSettle();
+      await answer(tester, mayGo: false);
+      expect((panel().isCurrent, guides().isActive), (true, true));
+
+      unawaited(AppNavigator.toCalendarOccurrence(day: _day, eventId: 'e1'));
+      await tester.pumpAndSettle();
+      await answer(tester, mayGo: true);
+      expect(held.asked, 2);
+      expect((panel().isActive, guides().isActive), (false, false));
+      expect(shell.controller.isInFront, isTrue);
+      expect(AppNavigator.pendingCalendarOccurrence.value?.eventId, 'e1');
     });
   });
 
@@ -767,44 +876,47 @@ void main() {
     expect(find.text('page of settings').hitTestable(), findsOneWidget);
   });
 
-  testWidgets(
-    'a menu command is on with Settings in front where it does '
-    'something, and off otherwise; so it is with the guides\' hub over them',
-    (tester) async {
-      await openSettings(tester);
-      addTearDown(
-        AppCommands.instance.publishBase(
-          appWideCommands(window: MacWindow.instance, zoom: TextZoom.instance),
-        ),
-      );
-      Set<AppCommandId> enabled() => {
-        for (final MapEntry(key: id, value: binding)
-            in AppCommands.instance.read().entries)
-          if (binding.read().isEnabled) id,
-      };
-      const always = {
-        AppCommandId.about,
-        AppCommandId.closeWindow,
-        AppCommandId.showWindow,
-        AppCommandId.zoomIn,
-        AppCommandId.zoomOut,
-        AppCommandId.actualSize,
-      };
-      expect(enabled(), {...always, AppCommandId.howToUse});
-      expect(listed(ShellColumn.list), ['allNotes']);
-      expect(find.bySemanticsIdentifier(SemanticsIds.settingsPanel), findsOne);
+  testWidgets('a menu command is on with Settings in front where it does '
+      'something, and off otherwise; so it is with the guides over them', (
+    tester,
+  ) async {
+    await openSettings(tester);
+    addTearDown(
+      AppCommands.instance.publishBase(
+        appWideCommands(window: MacWindow.instance, zoom: TextZoom.instance),
+      ),
+    );
+    Set<AppCommandId> enabled() => {
+      for (final MapEntry(key: id, value: binding)
+          in AppCommands.instance.read().entries)
+        if (binding.read().isEnabled) id,
+    };
+    const always = {
+      AppCommandId.about,
+      AppCommandId.closeWindow,
+      AppCommandId.showWindow,
+      AppCommandId.zoomIn,
+      AppCommandId.zoomOut,
+      AppCommandId.actualSize,
+    };
+    expect(enabled(), {...always, AppCommandId.howToUse});
+    expect(listed(ShellColumn.list), ['allNotes']);
+    expect(find.bySemanticsIdentifier(SemanticsIds.settingsPanel), findsOne);
 
-      unawaited(
-        shell.open(
-          const NavDestination(NavDestinationKind.guideHub),
-          page: const StubPage('hub'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(enabled(), {...always, AppCommandId.goBack});
-      shell.navigator.pop();
-      await tester.pumpAndSettle();
-      expect(enabled(), contains(AppCommandId.howToUse));
-    },
-  );
+    unawaited(AppNavigator.toGuideHub(at(tester, 'of settings')));
+    await tester.pumpAndSettle();
+    expect(enabled(), always, reason: 'a guide has nothing to go back to');
+    unawaited(
+      AppNavigator.push<void>(
+        tester.element(find.byType(CalendarGuidePage)),
+        const StubPage('topic'),
+        kind: UnstampedPage.guideTopic,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enabled(), {...always, AppCommandId.goBack});
+    guides().close();
+    await tester.pumpAndSettle();
+    expect(enabled(), contains(AppCommandId.howToUse));
+  });
 }

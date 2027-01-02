@@ -359,6 +359,10 @@ abstract final class ShellMetrics {
   static const double settingsPanelHeight = 560;
   static const double settingsColumnWidth = 220;
 
+  /// The guides' panel is as high as the window lets it be, up to this: a
+  /// guide's stage is taller than a pane of Settings.
+  static const double guidePanelMaxHeight = 860;
+
   /// The least a panel wider than [panelWidth] keeps from the window's sides.
   static const double panelSideMargin = 24;
 
@@ -379,6 +383,10 @@ abstract final class ShellMetrics {
     sidebarInset,
     2,
   );
+
+  /// Around the line under that column's rows, whose text starts where their
+  /// glyphs do.
+  static const EdgeInsets panelNoteInsets = EdgeInsets.fromLTRB(8, 12, 8, 0);
 
   /// Around what a pane begins with where no group's label is over it, whose
   /// own box is the air under the header elsewhere.

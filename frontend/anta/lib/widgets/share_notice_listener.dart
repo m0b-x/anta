@@ -453,14 +453,14 @@ class _ShareNoticeListenerState extends State<ShareNoticeListener>
   /// which a notice must never discard, so it waits, as it waits under a
   /// dialog or a menu and while an alert is in front.
   ///
-  /// With a sheet over one of the Mac's panels it has no View (G36 of
-  /// `docs/macos-settings.md`): that leads into the Settings panel, which is
+  /// With a sheet over one of the Mac's panels, and under another of them or
+  /// not, it has no View (G36 of `docs/macos-settings.md`): that leads into the Settings panel, which is
   /// not to be moved from beneath a sheet that a page of it opened. It closes
   /// nothing then, so a draft does not make it wait.
   _Road? _road() {
     if (widget.alertInFront()) return null;
     final routes = ShareNoticeListener.routes.live;
-    final panel = routes.lastIndexWhere((route) => route is SplitPanelRoute);
+    final panel = routes.indexWhere((route) => route is SplitPanelRoute);
     final hasView =
         panel < 0 ||
         routes.skip(panel + 1).every((route) => route is PageRoute);

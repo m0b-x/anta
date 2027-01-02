@@ -63,8 +63,8 @@ class SplitPanelRow {
   final List<String> keywords;
 }
 
-/// Rows of the column under one label.
-typedef SplitPanelGroup = ({String label, List<SplitPanelRow> rows});
+/// Rows of the column under one label; null for a column that is one group.
+typedef SplitPanelGroup = ({String? label, List<SplitPanelRow> rows});
 
 /// The search field over the column.
 typedef SplitPanelSearch = ({String hint, String identifier});
@@ -99,6 +99,12 @@ abstract class SplitPanelRoute extends PageRoute<void> {
   List<SplitPanelGroup> groups(AppLocalizations l10n);
 
   Listenable get rowsChange;
+
+  /// A line under the rows, for what is so of all of them; null for none.
+  String? note(AppLocalizations l10n) => null;
+
+  /// The panel's height where the window has the room for it.
+  double get height => ShellMetrics.settingsPanelHeight;
 
   /// The field whose words say which rows the column lists, and narrow the
   /// pages of the pane that read them ([PaneSearch]); null for a panel without
@@ -408,7 +414,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
     final height = math.max(
       0.0,
       math.min(
-        ShellMetrics.settingsPanelHeight,
+        widget.route.height,
         window.height - ShellMetrics.panelWindowMargin,
       ),
     );
@@ -545,6 +551,7 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                   key: _rows,
                   node: _columnKeys,
                   groups: _foundIn(groups, _query.value),
+                  note: widget.route.note(l10n),
                   isSearch: _query.value.isNotEmpty,
                   selected: _controller.section,
                   onPick: _pick,
@@ -576,7 +583,9 @@ class _SplitPanelState extends State<SplitPanel> with RouteAware {
                           title: row.label,
                           description: row.caption,
                           keywords: row.keywords,
-                          sectionMatched: matchesSettingsQuery(query, [label]),
+                          sectionMatched:
+                              label != null &&
+                              matchesSettingsQuery(query, [label]),
                         ) !=
                         null ||
                     (row.place?.isSamePlaceAs(shown) ?? false))
@@ -692,6 +701,7 @@ class _PanelColumn extends StatefulWidget {
     super.key,
     required this.node,
     required this.groups,
+    required this.note,
     required this.isSearch,
     required this.selected,
     required this.onPick,
@@ -703,6 +713,9 @@ class _PanelColumn extends StatefulWidget {
   /// nothing.
   final List<SplitPanelGroup> groups;
   final bool isSearch;
+
+  /// [SplitPanelRoute.note].
+  final String? note;
   final NavDestination? selected;
   final ValueChanged<SplitPanelRow> onPick;
 
@@ -852,7 +865,10 @@ class _PanelColumnState extends State<_PanelColumn> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final group in widget.groups) ...[
-                      _GroupLabel(group.label),
+                      if (group.label case final label?)
+                        _GroupLabel(label)
+                      else
+                        const SizedBox(height: ShellMetrics.sidebarInset),
                       for (final row in group.rows)
                         _PanelRow(
                           key: ValueKey(row.identifier),
@@ -863,6 +879,7 @@ class _PanelColumnState extends State<_PanelColumn> {
                           onTap: () => _click(row),
                         ),
                     ],
+                    if (widget.note case final note?) _ColumnNote(note),
                   ],
                 ),
               ),
@@ -893,6 +910,30 @@ class _GroupLabel extends StatelessWidget {
             letterSpacing: 0,
             color: theme.colorScheme.onSurfaceVariant,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line under the rows.
+class _ColumnNote extends StatelessWidget {
+  const _ColumnNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: ShellMetrics.panelNoteInsets,
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontSize: ShellMetrics.sidebarSectionLabelSize,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
