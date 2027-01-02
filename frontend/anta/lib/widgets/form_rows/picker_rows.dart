@@ -128,6 +128,11 @@ class FormPickerRow extends FormDividedRow {
   /// — the palette's rows.
   final Widget? handle;
 
+  /// Whether the Mac's screen reader hears that the row is a button; the phone's
+  /// hears a tap. False where the tap flips a switch beside it: one node has one
+  /// role there, and the switch would lose its own.
+  final bool isButton;
+
   final double? _dividerIndent;
 
   const FormPickerRow({
@@ -164,6 +169,7 @@ class FormPickerRow extends FormDividedRow {
     this.valueMaxLines = FormMetrics.valueMaxLines,
     this.enabled = true,
     this.handle,
+    this.isButton = true,
     double? dividerIndent,
   }) : assert(onTap == null || onOpen == null, 'a row has one tap'),
        assert(
@@ -191,7 +197,9 @@ class FormPickerRow extends FormDividedRow {
           : FormMetrics.dividerIndentGlyph);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _OpenerRow(builder: _buildRow);
+
+  Widget _buildRow(BuildContext context) {
     final button = trailingButton;
     final avatar = leading;
     final styledCaption = captionSpan;
@@ -333,10 +341,15 @@ class FormPickerRow extends FormDividedRow {
           );
     return _KeptWell(
       builder: (key) {
-        Widget well = FocusRing(
-          key: key,
-          child: InkWell(onTap: tap, child: body),
-        );
+        Widget well = _RowWell(key: key, onTap: tap, child: body);
+        if (MacLayout.active &&
+            isButton &&
+            tap != null &&
+            headingLevel == null) {
+          // A tap is no role there, and a row that opens something read as
+          // plain text. A heading stays one, for the same reason as a switch.
+          well = Semantics(button: true, child: well);
+        }
         if (semanticsLabel != null) {
           well = Semantics(
             label: semanticsLabel,
@@ -488,7 +501,9 @@ class FormPickerSwitchRow extends FormDividedRow {
       : FormMetrics.dividerIndentGlyph;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _OpenerRow(builder: _buildRow);
+
+  Widget _buildRow(BuildContext context) {
     final changed = enabled ? onChanged : null;
     final open = _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus);
     final oneNode = open == null;
@@ -505,6 +520,7 @@ class FormPickerSwitchRow extends FormDividedRow {
       captionMaxLines: captionMaxLines,
       identifier: oneNode ? null : identifier,
       showChevron: false,
+      isButton: !oneNode,
       onTap: tap,
     );
     if (!enabled) {

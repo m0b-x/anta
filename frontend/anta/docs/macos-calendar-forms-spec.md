@@ -108,6 +108,8 @@ The 320 ms wait and the scroll of the field to the middle are the phone's keyboa
 
 ## 6. The pickers
 
+Where this section and the rows F41, F45, F49 and F51 of `docs/macos-calendar-forms.md` §3 differ, the plan is what was built.
+
 **The picker cell** (new, `lib/widgets/picker_cell.dart`, metrics in **`PickerMetrics`**, `lib/constants/picker_metrics.dart`): one day or one month of a small grid. The date picker and month and year use it here; Overview, Charts and the day list open the same two pickers.
 
 | State | Ground | Text, 13, clamped |

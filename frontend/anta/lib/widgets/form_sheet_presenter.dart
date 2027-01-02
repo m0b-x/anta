@@ -199,9 +199,13 @@ Future<T?> _showPanel<T>(
     FormPanelRoute<T>(
       builder: builder,
       fills: kind._fillsCard,
-      barrierColor: Theme.of(
-        context,
-      ).colorScheme.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
+      // Over a panel that one's is the dimming: a second would darken the
+      // window again for a card in the same place.
+      barrierColor: topRouteOf(navigator) is FormPanelRoute
+          ? Colors.transparent
+          : Theme.of(context).colorScheme.scrim.withValues(
+              alpha: ShellMetrics.panelScrimOpacity,
+            ),
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       capturedThemes: InheritedTheme.capture(
         from: context,
@@ -211,12 +215,42 @@ Future<T?> _showPanel<T>(
   );
 }
 
+/// Lets a press act once however long it is held, whatever it opens or closes:
+/// the window itself, or a question or a menu right over it. The repeats of an
+/// Esc would else close what lies under that, and ask a form's question, drop
+/// it and ask again for as long as the key is down.
+mixin _OneActPerPress<T> on PopupRoute<T> {
+  @override
+  void install() {
+    super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didComplete(T? result) {
+    FormPrimaryKeys._keepRepeatsOfPress();
+    super.didComplete(result);
+  }
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didPopNext(Route<dynamic> nextRoute) {
+    super.didPopNext(nextRoute);
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+}
+
 /// The Mac's stand-in for a bottom sheet: a card near the window's top, over
 /// the dimmed window.
 ///
 /// Esc and a click beside the card both reach the navigator's `maybePop`, so
 /// a `FormSheetFrame`'s guard asks here exactly as it does on the phone.
-class FormPanelRoute<T> extends PopupRoute<T> {
+class FormPanelRoute<T> extends PopupRoute<T> with _OneActPerPress<T> {
   FormPanelRoute({
     required this.builder,
     required this.fills,
@@ -244,18 +278,6 @@ class FormPanelRoute<T> extends PopupRoute<T> {
 
   @override
   Duration get transitionDuration => ShellMetrics.panelFade;
-
-  @override
-  void install() {
-    super.install();
-    FormPrimaryKeys._keepRepeatsOfPress();
-  }
-
-  @override
-  void didComplete(T? result) {
-    FormPrimaryKeys._keepRepeatsOfPress();
-    super.didComplete(result);
-  }
 
   /// Names the barrier. An identifier makes a container, and a barrier hides
   /// what is behind it from a screen reader only as far as the nearest one,
@@ -612,7 +634,16 @@ Rect _movedInto(Rect rect, Size window) => rect.translate(
 /// that of a page of anchors the one is built again and the others hear
 /// nothing.
 class FormSheetAnchor extends StatefulWidget {
-  const FormSheetAnchor({super.key, required this.builder});
+  const FormSheetAnchor({
+    super.key,
+    this.isAround = false,
+    required this.builder,
+  });
+
+  /// Whether it stands round one control that is made elsewhere and passes a
+  /// context of its own, and is told for that one. Without, a button in a row
+  /// that opens something is not the row.
+  final bool isAround;
 
   final Widget Function(BuildContext anchor, bool isOpen) builder;
 
@@ -623,10 +654,56 @@ class FormSheetAnchor extends StatefulWidget {
 class _FormSheetAnchorState extends State<FormSheetAnchor> {
   bool _isOpen = false;
 
+  /// The one that shows what stands beside [anchor], or null.
+  static _FormSheetAnchorState? _of(BuildContext anchor) {
+    if (anchor is StatefulElement) {
+      if (anchor.state case final _FormSheetAnchorState own) return own;
+    }
+    final around = anchor.findAncestorStateOfType<_FormSheetAnchorState>();
+    return around != null && around.widget.isAround ? around : null;
+  }
+
   void _show({required bool isOpen}) => setState(() => _isOpen = isOpen);
 
   @override
   Widget build(BuildContext context) => widget.builder(context, _isOpen);
+}
+
+/// A [FormSheetAnchor] for a control without a look of its own for what it
+/// opened: a tint lies over it, for nothing dims the window under a popover
+/// and the eye has to find the way from the one to the other.
+class TintedSheetAnchor extends StatelessWidget {
+  const TintedSheetAnchor({
+    super.key,
+    this.borderRadius,
+    this.isAround = false,
+    required this.builder,
+  });
+
+  /// The control's corners; null where what it stands in cuts them.
+  final BorderRadius? borderRadius;
+
+  /// [FormSheetAnchor.isAround].
+  final bool isAround;
+
+  /// Builds the control, given the context to pass as the anchor.
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) => FormSheetAnchor(
+    isAround: isAround,
+    builder: (anchor, isOpen) => DecoratedBox(
+      decoration: isOpen
+          ? BoxDecoration(
+              borderRadius: borderRadius,
+              color: Theme.of(anchor).colorScheme.onSurface.withValues(
+                alpha: ShellMetrics.openerTintOpacity,
+              ),
+            )
+          : const BoxDecoration(),
+      child: builder(anchor),
+    ),
+  );
 }
 
 /// An anchor's rectangle in the window, as last seen, and the side of it that
@@ -702,11 +779,8 @@ class _AnchorPlace {
       : box.localToGlobal(Offset.zero, ancestor: _window) & box.size;
 
   void show({required bool isOpen}) {
-    final anchor = _anchor;
-    if (!anchor.mounted || anchor is! StatefulElement) return;
-    if (anchor.state case final _FormSheetAnchorState state) {
-      state._show(isOpen: isOpen);
-    }
+    if (!_anchor.mounted) return;
+    _FormSheetAnchorState._of(_anchor)?._show(isOpen: isOpen);
   }
 }
 
@@ -721,7 +795,7 @@ class _AnchorPlace {
 /// over it, and this one waits under that. What is opened from inside it is a
 /// route of its own over it, a step: it has the place of the first, which stays
 /// mounted under it, unseen, with its scroll and its draft.
-class FormPopoverRoute<T> extends PopupRoute<T> {
+class FormPopoverRoute<T> extends PopupRoute<T> with _OneActPerPress<T> {
   FormPopoverRoute._({
     required this.builder,
     required this.fills,
@@ -835,7 +909,6 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   @override
   void install() {
     super.install();
-    FormPrimaryKeys._keepRepeatsOfPress();
     _stack.add(this);
     _place.value = null;
     if (_below case final below?) {
@@ -860,7 +933,6 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (_leaving == null) _open?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
-    FormPrimaryKeys._keepRepeatsOfPress();
     super.didComplete(result);
   }
 
@@ -1026,7 +1098,8 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
 /// Tells the popover [child] stands in what it holds, so that ⌘↩ does what
 /// Done does and a click outside keeps what was chosen. A sheet with a Done
 /// stands in one; without, it is closed by a click outside and ⌘↩ is not its
-/// key. In a bottom sheet and in a panel it is [child] alone.
+/// key. In a bottom sheet it is [child] alone, and in a panel too unless
+/// [isDoneInPanel].
 ///
 /// Both are asked for at the key or the click, as
 /// `FormSheetFrame.primaryAction` is: a choice need not build this again.
@@ -1041,6 +1114,8 @@ class FormPopoverDraft extends StatefulWidget {
     super.key,
     required this.primaryAction,
     required this.isClean,
+    this.isDoneInPanel = false,
+    this.onRefused,
     required this.child,
   });
 
@@ -1052,6 +1127,14 @@ class FormPopoverDraft extends StatefulWidget {
   /// Whether nothing was touched, and a click outside has nothing to keep.
   final ValueGetter<bool> isClean;
 
+  /// Whether ⌘↩ is Done also where the sheet was opened without an anchor and
+  /// stands in a panel. A click beside that one keeps nothing all the same.
+  final bool isDoneInPanel;
+
+  /// What ⌘↩ does while [primaryAction] is null, for a Done that is never off
+  /// and tells instead what is wrong. A click outside does not ask for it.
+  final VoidCallback? onRefused;
+
   final Widget child;
 
   @override
@@ -1059,27 +1142,38 @@ class FormPopoverDraft extends StatefulWidget {
 }
 
 class _FormPopoverDraftState extends State<FormPopoverDraft> {
-  FormPopoverRoute<dynamic>? _popover;
+  PopupRoute<dynamic>? _route;
   FormPrimaryKeys? _keys;
 
   @override
   void initState() {
     super.initState();
     final card = _Card.routeOf(context);
-    if (card is! FormPopoverRoute) return;
-    _popover = card.._drafts.add(this);
+    if (card is FormPopoverRoute) {
+      card._drafts.add(this);
+    } else if (card == null || !widget.isDoneInPanel) {
+      return;
+    }
+    _route = card;
     _keys = FormPrimaryKeys(
       route: () => card,
-      action: () => identical(card._draft, this) ? _action : null,
+      action: () => _isInner ? _action ?? widget.onRefused : null,
     )..listen();
   }
 
   @override
   void dispose() {
     _keys?.dispose();
-    _popover?._drafts.remove(this);
+    if (_route case final FormPopoverRoute<dynamic> popover) {
+      popover._drafts.remove(this);
+    }
     super.dispose();
   }
+
+  bool get _isInner => switch (_route) {
+    final FormPopoverRoute<dynamic> popover => identical(popover._draft, this),
+    _ => true,
+  };
 
   bool get isTouched => !widget.isClean();
 
@@ -1096,7 +1190,7 @@ class _FormPopoverDraftState extends State<FormPopoverDraft> {
 
   /// Reported and not thrown, so that what follows goes as it does in release.
   bool _hasClosed() {
-    if (_popover!.isActive) {
+    if (_route!.isActive) {
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: FlutterError.fromParts([
@@ -1181,11 +1275,12 @@ class FormPrimaryKeys {
     return KeyEventResult.handled;
   }
 
-  /// The keys that press a control.
+  /// The keys that press a control, and the one that closes what is in front.
   static final _presses = {
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
     LogicalKeyboardKey.space,
+    LogicalKeyboardKey.escape,
   };
 
   /// [_keepRepeatsOf] the press that is down as a sheet opens or closes: the

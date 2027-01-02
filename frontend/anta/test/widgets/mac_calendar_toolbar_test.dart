@@ -39,6 +39,7 @@ import 'package:anta/widgets/month_year_picker_sheet.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/mac_layout_variant.dart';
 import 'support/layout_errors.dart';
+import 'support/painted_color.dart';
 import 'support/seated_calendar_harness.dart';
 import 'support/shell_harness.dart';
 
@@ -1471,6 +1472,59 @@ void main() {
         (now.month == 12 ? now.year + 1 : now.year, now.month % 12 + 1),
       );
     });
+  });
+
+  group('a button that opened a small window', () {
+    for (final (name, id) in [
+      ('Filter', SemanticsIds.calendarFilterOpen),
+      ('Saved filters', SemanticsIds.calendarSavedFiltersOpen),
+      ("the month's title", SemanticsIds.calendarMonthTitle),
+    ]) {
+      testWidgets('$name is tinted until that closes', (tester) async {
+        await calendar.pump(tester);
+        final button = calendar.byId(id);
+        final other = id == SemanticsIds.calendarFilterOpen
+            ? SemanticsIds.calendarSavedFiltersOpen
+            : SemanticsIds.calendarFilterOpen;
+        // Inside the corner and its line, clear of the glyph.
+        Offset groundOf(Finder button) =>
+            tester.getRect(button).centerLeft + const Offset(3, 0);
+        final at = groundOf(button);
+        final atRest = await paintedColor(tester, at);
+        final scheme = Theme.of(tester.element(bar)).colorScheme;
+        final tinted = Color.alphaBlend(
+          scheme.onSurface.withValues(alpha: 0.08),
+          atRest,
+        );
+        for (final close in <Future<void> Function()>[
+          () async {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await calendar.settle(tester);
+          },
+          () => calendar.clickAt(tester, const Offset(300, 700)),
+        ]) {
+          await calendar.click(tester, button);
+          expect(calendar.popover, findsOneWidget);
+          expect(
+            await paintedColor(tester, at),
+            isSameColorAs(tinted, threshold: 0.01),
+          );
+          expect(
+            await paintedColor(tester, groundOf(calendar.byId(other))),
+            isSameColorAs(atRest, threshold: 0.01),
+          );
+          await close();
+          expect(calendar.popover, findsNothing);
+          // It has the keys again, and a button a tint of its own for that.
+          FocusManager.instance.primaryFocus?.unfocus();
+          await calendar.settle(tester);
+          expect(
+            await paintedColor(tester, at),
+            isSameColorAs(atRest, threshold: 0.01),
+          );
+        }
+      });
+    }
   });
 
   group('meets the guidelines', () {

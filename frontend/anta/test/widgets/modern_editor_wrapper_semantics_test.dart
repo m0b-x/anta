@@ -74,6 +74,7 @@ void main() {
     bool wikiLinks = true,
     String text = document,
     bool readOnly = false,
+    bool isNamed = false,
     VoidCallback? onReadOnlyTaskTap,
   }) async {
     final tags = <String>[];
@@ -105,6 +106,9 @@ void main() {
           wordWrap: false,
           checkboxTapToggle: true,
           readOnly: readOnly,
+          semanticsLabel: isNamed
+              ? lookupAppLocalizations(locale).eventDescription
+              : null,
           onReadOnlyTaskTap: onReadOnlyTaskTap,
           onOpenLink: links.add,
           onMoneyTap: money.add,
@@ -622,6 +626,22 @@ void main() {
       findsOne,
     );
 
+    handle.dispose();
+    await teardownEditor(tester);
+  });
+
+  testWidgets('the field has the name its host gives it, in the language the '
+      'app has now, and none where there is none', (tester) async {
+    final handle = tester.ensureSemantics();
+    final named = await pumpEditor(tester, isNamed: true);
+    expect(textFieldNode().label, l10n.eventDescription);
+    await tester.pumpWidget(named.app(const Locale('de')));
+    await tester.pumpAndSettle();
+    expect(textFieldNode().label, de.eventDescription);
+    await teardownEditor(tester);
+
+    await pumpEditor(tester);
+    expect(textFieldNode().label, isEmpty);
     handle.dispose();
     await teardownEditor(tester);
   });

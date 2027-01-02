@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
 import 'package:anta/constants/calendar_icons.dart';
 import 'package:anta/constants/calendar_palette.dart';
@@ -22,6 +23,8 @@ import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/icon_picker_sheet.dart';
 
 import '../database/support/db_test_support.dart';
+import '../support/mac_layout_variant.dart';
+import 'support/mac_guidelines.dart';
 import 'support/swatch_robot.dart';
 
 class _Outcome {
@@ -443,5 +446,71 @@ void main() {
           .hasAction(SemanticsAction.tap),
       isTrue,
     );
+  });
+
+  group('a small window on the Mac', () {
+    /// Opens it from a row in mid-window, as the event form has one.
+    Future<void> openBeside(
+      WidgetTester tester, {
+      required Size surface,
+      double zoom = 1,
+    }) async {
+      useMacLayout(tester, surface: surface);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: zoom,
+            maxScaleFactor: zoom,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 300,
+                child: FormPickerRow(
+                  label: 'open',
+                  onOpen: (anchor) => EventLookSheet.show(
+                    anchor,
+                    anchor: anchor,
+                    draft: const EventLookDraft(),
+                    category: gym(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EventLookSheet), findsOneWidget);
+    }
+
+    testWidgets('has its top where it was on the icon picker, and after ←', (
+      tester,
+    ) async {
+      await openBeside(tester, surface: const Size(700, 480));
+      final popover = find.bySemanticsIdentifier(SemanticsIds.popover);
+      final first = tester.getRect(popover);
+      await tester.tap(find.text('Icon'));
+      await tester.pumpAndSettle();
+      expect(find.byType(IconPickerSheet), findsOneWidget);
+      expect(tester.getRect(popover).topLeft, first.topLeft);
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(IconPickerSheet), findsNothing);
+      expect(tester.getRect(popover), first);
+    });
+
+    for (final zoom in [1.0, 2.0]) {
+      testWidgets('meets the guidelines of labels, targets and contrast at '
+          '$zoom', (tester) async {
+        await openBeside(tester, surface: const Size(1280, 800), zoom: zoom);
+        await expectMacGuidelines(tester);
+      });
+    }
   });
 }

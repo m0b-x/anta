@@ -274,4 +274,8 @@ class RowMetrics {
   /// slot nor the title when it replaces a spinner; a quarter keeps Retry in
   /// view at 2.0 on a 360 × 780 phone.
   static const double launchSlotTopShare = 1 / 4;
+
+  /// Between the Mac's focus line and what it goes round: with less the line
+  /// reads as part of the letters, or covers them.
+  static const double focusLineInset = 8.0;
 }

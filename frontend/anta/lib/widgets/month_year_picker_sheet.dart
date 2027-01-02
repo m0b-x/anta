@@ -39,12 +39,18 @@ class MonthYearPickerSheet extends StatefulWidget {
   /// surface so the selected row matches the grid.
   final Color accent;
 
+  /// Called on the Mac right before the sheet answers the date in its field
+  /// and not a month that was clicked: the one is a date somebody gave, the
+  /// other a place to look at, and the answer is a day for both.
+  final VoidCallback? onTyped;
+
   const MonthYearPickerSheet({
     super.key,
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
     required this.accent,
+    this.onTyped,
   });
 
   /// Returns the chosen date (date-only UTC), or null when dismissed.
@@ -55,6 +61,7 @@ class MonthYearPickerSheet extends StatefulWidget {
     required DateTime firstDate,
     required DateTime lastDate,
     required Color accent,
+    VoidCallback? onTyped,
     BuildContext? anchor,
     FormPopoverSide side = FormPopoverSide.beside,
   }) {
@@ -68,6 +75,7 @@ class MonthYearPickerSheet extends StatefulWidget {
         firstDate: firstDate,
         lastDate: lastDate,
         accent: accent,
+        onTyped: onTyped,
       ),
     );
   }
@@ -86,6 +94,10 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
   late final FixedExtentScrollController _dayController;
   late final FixedExtentScrollController _monthController;
   late final FixedExtentScrollController _yearController;
+
+  /// The typed date. One without a year is of [_year]: on the Mac the year over
+  /// the months, so that ‹ and › say which August is meant, and on the phone the
+  /// wheel's. One with a year turns no page before it is applied.
   late final TextEditingController _textController;
   late final FocusNode _textFocus;
 
@@ -101,6 +113,16 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
 
   /// The Mac's typed date as it was given, which a click outside leaves alone.
   late final String _givenText;
+
+  /// The Mac's months are one stop for Tab, as the days of the date window are,
+  /// and [_walkedMonth] is the one in them that has the keys.
+  final FocusNode _monthKeys = FocusNode(debugLabel: 'month grid');
+  late int _walkedMonth;
+
+  /// Whether the Mac's sheet has answered. Two inputs can come in one frame, a
+  /// click and a screen reader's press, and the second would close what lies
+  /// under the sheet.
+  bool _isAnswered = false;
 
   /// The body's scroll position feeds the header's hairline (a sub-sheet's
   /// rule): a notifier, never `setState`, so a scroll frame rebuilds a 1 px
@@ -132,6 +154,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     _textFocus = FocusNode();
     if (MacLayout.active) {
       _marked = DateTime.utc(_year, _month, _day);
+      _walkedMonth = _monthWithin(_year, _month);
       _writeDate();
       _givenText = _textController.text;
       _textFocus.requestFocus();
@@ -149,6 +172,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     _yearController.dispose();
     _textController.dispose();
     _textFocus.dispose();
+    _monthKeys.dispose();
     super.dispose();
   }
 
@@ -290,11 +314,24 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
       l10n.monthYearPickerRange('$_firstYear', '$_lastYear');
 
   void _submitTyped(AppLocalizations l10n) {
+    if (_isAnswered) return;
     final (:date, :error) = _readTyped(l10n);
     if (date == null) {
       setState(() => _error = error);
       return;
     }
+    if (MacLayout.active) {
+      widget.onTyped?.call();
+      _answer(date);
+      return;
+    }
+    Navigator.of(context).pop(date);
+  }
+
+  /// The one way out of the Mac's sheet with an answer, or with none by its ✕.
+  void _answer(DateTime? date) {
+    if (_isAnswered) return;
+    _isAnswered = true;
     Navigator.of(context).pop(date);
   }
 
@@ -309,15 +346,78 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
       _month = today.month;
       _day = today.day;
       _marked = today;
+      _walkedMonth = today.month;
       _writeDate();
     });
   }
 
   /// The Mac's answer to a click on a month of the year shown: the day is kept,
   /// or cut to the month's last.
-  void _answerMonth(int month) => Navigator.of(
-    context,
-  ).pop(_bounded(_year, month, math.min(_day, _daysInMonth(_year, month))));
+  void _answerMonth(int month) => _answer(
+    _bounded(_year, month, math.min(_day, _daysInMonth(_year, month))),
+  );
+
+  /// The Mac's other year over the months.
+  void _turnYear(int years) => _walkTo(_year + years, _walkedMonth);
+
+  void _walkTo(int year, int month) => setState(() {
+    _year = year;
+    _walkedMonth = _monthWithin(year, month);
+  });
+
+  /// [month], or the nearest that can be chosen in a [year] the bounds cut.
+  int _monthWithin(int year, int month) => month.clamp(
+    year == _firstYear ? widget.firstDate.month : DateTime.january,
+    year == _lastYear ? widget.lastDate.month : DateTime.december,
+  );
+
+  static final Map<LogicalKeyboardKey, int> _monthsByKey = {
+    LogicalKeyboardKey.arrowLeft: -1,
+    LogicalKeyboardKey.arrowRight: 1,
+    LogicalKeyboardKey.arrowUp: -PickerMetrics.monthColumns,
+    LogicalKeyboardKey.arrowDown: PickerMetrics.monthColumns,
+  };
+  static final Map<LogicalKeyboardKey, int> _yearsByKey = {
+    LogicalKeyboardKey.pageUp: -1,
+    LogicalKeyboardKey.pageDown: 1,
+  };
+  static final _pressKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  /// The keys of the months, as the date window's days have them: the arrows go
+  /// on over the end of a year, ⇞ and ⇟ turn the page, which here is a year, and
+  /// ↩ or Space is a click.
+  KeyEventResult _onMonthKey(FocusNode _, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final months = _monthsByKey[event.logicalKey];
+    if (months != null) {
+      final to = DateTime.utc(_year, _walkedMonth + months);
+      if (!to.isAfter(widget.lastDate) &&
+          !DateTime.utc(to.year, to.month + 1, 0).isBefore(widget.firstDate)) {
+        _walkTo(to.year, to.month);
+      }
+      return KeyEventResult.handled;
+    }
+    final years = _yearsByKey[event.logicalKey];
+    if (years != null) {
+      final to = _year + years;
+      if (to >= _firstYear && to <= _lastYear) _turnYear(years);
+      return KeyEventResult.handled;
+    }
+    if (!_pressKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) _answerMonth(_walkedMonth);
+    return KeyEventResult.handled;
+  }
 
   /// Forgiving parse of a typed date. Deliberately loose about separators and
   /// order, because the one thing worse than no typed mode is one that
@@ -447,7 +547,8 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
           leadingIcon: Icons.close_rounded,
           leadingTooltip: l10n.cancel,
           leadingIdentifier: SemanticsIds.monthYearClose,
-          onLeading: () => Navigator.of(context).pop(),
+          onLeading: () =>
+              MacLayout.active ? _answer(null) : Navigator.of(context).pop(),
           title: l10n.monthYearPickerTitle,
           scrolled: _headerScrolled,
           trailingInset: FormMetrics.headerActionInset,
@@ -520,7 +621,9 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
         // Of a text that is no date Apply says so and answers nothing.
         primaryAction: () =>
             _readTyped(l10n).date == null ? null : () => _submitTyped(l10n),
+        onRefused: () => _submitTyped(l10n),
         isClean: () => _textController.text == _givenText,
+        isDoneInPanel: true,
         child: sheet,
       ),
     );
@@ -531,6 +634,9 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
     final error = _error;
     final now = DateTime.now();
     final spoken = DateFormat.yMMMM(l10n.localeName);
+    final showsLine =
+        _monthKeys.hasFocus &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     Widget monthCell(int month) => AutomationId(
       identifier: SemanticsIds.monthYearMonth(month),
       child: PickerCell.month(
@@ -539,6 +645,7 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
         accent: widget.accent,
         isSelected: _marked.year == _year && _marked.month == month,
         isToday: now.year == _year && now.month == month,
+        hasLine: showsLine && month == _walkedMonth,
         onTap: _isMonthAllowed(month) ? () => _answerMonth(month) : null,
       ),
     );
@@ -594,26 +701,38 @@ class _MonthYearPickerSheetState extends State<MonthYearPickerSheet> {
         previousIdentifier: SemanticsIds.monthYearPrevious,
         nextIdentifier: SemanticsIds.monthYearNext,
         todayIdentifier: SemanticsIds.monthYearToday,
-        onPrevious: _year > _firstYear ? () => setState(() => _year--) : null,
-        onNext: _year < _lastYear ? () => setState(() => _year++) : null,
+        onPrevious: _year > _firstYear ? () => _turnYear(-1) : null,
+        onNext: _year < _lastYear ? () => _turnYear(1) : null,
         onToday: _goToToday,
       ),
-      for (var row = 0; row < PickerMetrics.monthRows; row++)
-        SizedBox(
-          height: PickerMetrics.rowHeight,
-          child: Row(
-            children: [
-              for (
-                var column = 1;
-                column <= PickerMetrics.monthColumns;
-                column++
-              )
-                Expanded(
-                  child: monthCell(row * PickerMetrics.monthColumns + column),
+      Focus(
+        focusNode: _monthKeys,
+        includeSemantics: false,
+        onFocusChange: (_) => setState(() {}),
+        onKeyEvent: _onMonthKey,
+        child: Column(
+          children: [
+            for (var row = 0; row < PickerMetrics.monthRows; row++)
+              SizedBox(
+                height: PickerMetrics.rowHeight,
+                child: Row(
+                  children: [
+                    for (
+                      var column = 1;
+                      column <= PickerMetrics.monthColumns;
+                      column++
+                    )
+                      Expanded(
+                        child: monthCell(
+                          row * PickerMetrics.monthColumns + column,
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
+      ),
     ];
   }
 

@@ -534,14 +534,27 @@ class FormHeaderHairline {
   void dispose() => _scrolled.dispose();
 }
 
+/// Around the actions of a header that is no [FormSheetHeader], the pane's on
+/// the Mac: a [FormHeaderTextButton] in it is a header's (G55 of
+/// `docs/macos-settings.md`).
+class FormHeaderActions extends StatelessWidget {
+  const FormHeaderActions({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 /// The header's trailing text action: a sub-sheet's Done, the detail
 /// sheet's Edit. One widget rather than three hand-rolled `TextButton`s so
 /// the sheets in the detail loop share one size, one weight and one inset;
 /// the filled button stays the editor's alone, because it is the commit.
 ///
-/// The Mac's height and weight are a [FormSheetHeader]'s to give. One that
-/// stands in a body (the ring screen's Keep) has the phone's there too, for no
-/// bar holds it to a toolbar's height.
+/// The Mac's height and weight are a [FormSheetHeader]'s to give, or another
+/// header's that puts [FormHeaderActions] over it. One that stands in a body
+/// (the ring screen's Keep) has the phone's there too, for no bar holds it to a
+/// toolbar's height.
 class FormHeaderTextButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -587,7 +600,8 @@ class FormHeaderTextButton extends StatelessWidget {
     final theme = Theme.of(context);
     // Asked once a build: a button does not move between a header and a body.
     final isInHeader =
-        context.findAncestorWidgetOfExactType<FormSheetHeader>() != null;
+        context.findAncestorWidgetOfExactType<FormSheetHeader>() != null ||
+        context.findAncestorWidgetOfExactType<FormHeaderActions>() != null;
     final Widget text = Text(
       label,
       maxLines: 1,

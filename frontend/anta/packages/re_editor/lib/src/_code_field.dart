@@ -31,6 +31,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
   final int? maxLengthSingleLineRendering;
   final LayerLink startHandleLayerLink;
   final LayerLink endHandleLayerLink;
+  final String? semanticsLabel;
   final VoidCallback onSemanticsTap;
   final VoidCallback? onSemanticsDidGainAccessibilityFocus;
   final ValueChanged<CodeLineSelection> onSemanticsSetSelection;
@@ -71,6 +72,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
     this.maxLengthSingleLineRendering,
     required this.startHandleLayerLink,
     required this.endHandleLayerLink,
+    required this.semanticsLabel,
     required this.onSemanticsTap,
     required this.onSemanticsDidGainAccessibilityFocus,
     required this.onSemanticsSetSelection,
@@ -114,6 +116,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
         maxLengthSingleLineRendering: maxLengthSingleLineRendering,
         startHandleLayerLink: startHandleLayerLink,
         endHandleLayerLink: endHandleLayerLink,
+        semanticsLabel: semanticsLabel,
         onSemanticsTap: onSemanticsTap,
         onSemanticsDidGainAccessibilityFocus:
             onSemanticsDidGainAccessibilityFocus,
@@ -159,6 +162,7 @@ class _CodeField extends SingleChildRenderObjectWidget {
       ..maxLengthSingleLineRendering = maxLengthSingleLineRendering
       ..startHandleLayerLink = startHandleLayerLink
       ..endHandleLayerLink = endHandleLayerLink
+      ..semanticsLabel = semanticsLabel
       ..onSemanticsTap = onSemanticsTap
       ..onSemanticsDidGainAccessibilityFocus =
           onSemanticsDidGainAccessibilityFocus
@@ -189,6 +193,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
   bool _readOnly;
   int? _maxLengthSingleLineRendering;
   Color? _chunkIndicatorColor;
+  String? _semanticsLabel;
   VoidCallback _onSemanticsTap;
   VoidCallback? _onSemanticsDidGainAccessibilityFocus;
   ValueChanged<CodeLineSelection> _onSemanticsSetSelection;
@@ -270,6 +275,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     int? maxLengthSingleLineRendering,
     required LayerLink startHandleLayerLink,
     required LayerLink endHandleLayerLink,
+    required String? semanticsLabel,
     required VoidCallback onSemanticsTap,
     required VoidCallback? onSemanticsDidGainAccessibilityFocus,
     required ValueChanged<CodeLineSelection> onSemanticsSetSelection,
@@ -299,6 +305,7 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
         _cursor = SystemMouseCursors.text,
         _startHandleLayerLink = startHandleLayerLink,
         _endHandleLayerLink = endHandleLayerLink,
+        _semanticsLabel = semanticsLabel,
         _onSemanticsTap = onSemanticsTap,
         _onSemanticsDidGainAccessibilityFocus =
             onSemanticsDidGainAccessibilityFocus,
@@ -692,6 +699,14 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     markNeedsLayout();
   }
 
+  set semanticsLabel(String? value) {
+    if (_semanticsLabel == value) {
+      return;
+    }
+    _semanticsLabel = value;
+    markNeedsSemanticsUpdate();
+  }
+
   set onSemanticsTap(VoidCallback value) {
     if (_onSemanticsTap == value) {
       return;
@@ -758,6 +773,10 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
       ..value = _visibleWindowText()
       ..onTap = _onSemanticsTap
       ..onSetSelection = _handleSemanticsSetSelection;
+    final String? label = _semanticsLabel;
+    if (label != null) {
+      config.label = label;
+    }
     final VoidCallback? didGainAccessibilityFocus =
         _onSemanticsDidGainAccessibilityFocus;
     if (didGainAccessibilityFocus != null) {

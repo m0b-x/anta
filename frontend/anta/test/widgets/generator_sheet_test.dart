@@ -12,6 +12,7 @@ import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/models/custom_markdown_shortcut.dart';
 import 'package:anta/models/generator_config.dart';
 import 'package:anta/constants/form_metrics.dart';
+import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/form_rows.dart'
     show FormCaptionSlot, FormPickerRow, FormStepperRow;
 import 'package:anta/widgets/generator_sheet.dart';
@@ -19,6 +20,7 @@ import 'package:anta/widgets/markdown_bar.dart';
 import 'package:anta/widgets/overlay_snackbar.dart';
 
 import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
 import 'support/generator_sheet_robot.dart';
 import 'support/layout_errors.dart';
 import 'support/text_cuts.dart';
@@ -590,6 +592,61 @@ void main() {
       await robot.insert();
       expect(outcome.request!.until, isNull);
     });
+  });
+
+  // F23 and F27 of `docs/macos-calendar-forms.md`.
+  group('the keys around the day picker', () {
+    const window = Size(1280, 800);
+
+    for (final id in [
+      SemanticsIds.generatorStart,
+      SemanticsIds.generatorUntil,
+    ]) {
+      testWidgets('the phone drops them from the field typed in, $id', (
+        tester,
+      ) async {
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open();
+        await robot.focus(SemanticsIds.generatorBefore);
+        await robot.activate(id);
+        expect(find.byType(CalendarDatePickerSheet), findsOneWidget);
+        await robot.systemBack();
+        expect(find.byType(CalendarDatePickerSheet), findsNothing);
+        expect(robot.isTyping, isFalse);
+        expect(tester.testTextInput.isVisible, isFalse);
+      });
+
+      testWidgets('on the Mac the picker stands at its row, which has them '
+          'again after it, $id', (tester) async {
+        useMacLayout(tester, surface: window);
+        final robot = GeneratorSheetRobot(tester);
+        await robot.open(size: window);
+        await robot.focus(SemanticsIds.generatorBefore);
+        final row = tester.getRect(robot.carrier(id));
+        await robot.tap(id);
+        final popover = find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.identifier == SemanticsIds.popover,
+        );
+        expect(popover, findsOneWidget);
+        expect(tester.getRect(popover).left, greaterThan(row.right));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popover, findsNothing);
+        expect(robot.isOpen, isTrue);
+        expect(
+          find.descendant(
+            of: robot.carrier(id),
+            matching: find.byElementPredicate(
+              (e) => e == FocusManager.instance.primaryFocus?.context,
+            ),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
   });
 
   group('Reset', () {

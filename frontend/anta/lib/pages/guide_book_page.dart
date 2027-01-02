@@ -167,15 +167,17 @@ class _GuideBookPageState extends State<GuideBookPage> with RouteAware {
         top: false,
         child: Column(
           children: [
-            Padding(
-              padding: GuideMetrics.searchFieldPadding,
-              child: SettingsSearchField(
-                controller: _searchController,
-                hint: l10n.calendarGuideSearchHint,
-                onChanged: (value) =>
-                    setState(() => _query = SettingsQuery.parse(value)),
+            // In the Mac's panel the column has the one field.
+            if (!PaneSearch.isAround(context))
+              Padding(
+                padding: GuideMetrics.searchFieldPadding,
+                child: SettingsSearchField(
+                  controller: _searchController,
+                  hint: l10n.calendarGuideSearchHint,
+                  onChanged: (value) =>
+                      setState(() => _query = SettingsQuery.parse(value)),
+                ),
               ),
-            ),
             Expanded(
               child: GuideHubList(
                 query: _query,
@@ -187,7 +189,7 @@ class _GuideBookPageState extends State<GuideBookPage> with RouteAware {
                 listIdentifier: SemanticsIds.guideBook(book.slug),
                 header: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: GuideMetrics.headingInset,
                     ),
                     child: Text(

@@ -12,6 +12,7 @@ import 'package:anta/constants/calendar_bounds.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/models/calendar_appearance.dart';
+import 'package:anta/utils/second_click.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
@@ -51,6 +52,43 @@ void main() {
     await tester.tap(find.text('ANTA'), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('date window on the Mac with several dates, zoomed in German', (
+    tester,
+  ) async {
+    const cell = GoldenCell(
+      dark: false,
+      locale: Locale('de'),
+      textScale: 1.3,
+      size: Size(1280, 800),
+      platform: TargetPlatform.macOS,
+    );
+    setGoldenSurface(tester, cell);
+    // As the app hears its clicks: after one the grid shows no focus line.
+    SecondClick.instance.listen();
+    addTearDown(SecondClick.instance.stopListening);
+    final errors = await layoutErrorsDuring(() async {
+      await open(
+        tester,
+        cell,
+        (anchor) => CalendarDatePickerSheet.pickOneOrSeveral(
+          anchor,
+          anchor: anchor,
+          initialDate: d(9, 25),
+          firstDate: CalendarBounds.earliest,
+          lastDate: CalendarBounds.latest,
+          appearance: const CalendarAppearance(),
+        ),
+      );
+      await tester.tap(
+        find.bySemanticsIdentifier(SemanticsIds.datePickerCount('several')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    });
+    expect(errors, isEmpty);
+    await expectGolden('date_several_mac', cell);
+  });
 
   for (final cell in macGoldenCells) {
     if (cell.size.width < ShellMetrics.foldWidth) continue;
@@ -127,9 +165,13 @@ void main() {
         // A text that is no date, and the keys on a month.
         await tester.enterText(find.byType(TextField), '13/13');
         await tester.testTextInput.receiveAction(TextInputAction.done);
-        for (var tab = 0; tab < 5; tab++) {
+        for (var tab = 0; tab < 4; tab++) {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         }
+        // Off the one that is marked, to February.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
         await tester.pumpAndSettle();
       });
       expect(errors, isEmpty);
