@@ -66,6 +66,9 @@ abstract final class SemanticsIds {
   static const String rowActionSendCopy = 'row-action-send-copy';
   static const String rowActionDelete = 'row-action-delete';
 
+  /// Cancel alarm, the one entry of the Mac's menu of an alert's row.
+  static const String rowActionCancelAlarm = 'row-action-cancel-alarm';
+
   /// Label in the Mac's menu of a row, in the place of the sheet's colour
   /// strip; it opens a menu of the colours, whose ids are [labelSwatch]'s.
   static const String rowActionLabel = 'row-action-label';
@@ -1528,6 +1531,11 @@ abstract final class SemanticsIds {
   /// What the Mac's Alerts page says over its list leads to Sync & sharing by
   /// this, while nothing there could reach the phone.
   static const String alertsNoticeSync = 'alerts-notice-sync';
+
+  /// The button on a row of that page that cancels the alarm of an event which
+  /// is removed after it rings, by the event's id: a repeating event has one on
+  /// each of its rows, and every one of them cancels the whole.
+  static String alertsCancel(String eventId) => 'alerts-cancel-$eventId';
 
   /// The digest sheet's ✕, Save and rows. A menu item is keyed by what it
   /// stores — the cadence's name, the anchor's weekday (1–7) or day of the

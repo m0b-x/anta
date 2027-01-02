@@ -489,6 +489,13 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
     );
   }
 
+  /// Null on a row with nothing to cancel: an alarm of an event that stays is
+  /// switched off, and a partner's event is theirs to remove.
+  VoidCallback? _cancelOf(AlertHubEntry entry) =>
+      entry.event.removeAfterAlert && !entry.event.fromPartner
+      ? () => unawaited(_cancelRemovable(entry))
+      : null;
+
   /// A partner's event lists an inherited alert only under "Category alerts
   /// too", where it always rings: the switch on that event is the partner's,
   /// never read here, and one shared event cannot opt out alone
@@ -758,6 +765,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
               isOn: _isOn(entry),
               onOpen: () => _open(entry),
               onToggle: _toggleOf(entry),
+              onCancel: _cancelOf(entry),
             )
           else if (sending != null)
             MacDigestFireItem(
@@ -907,9 +915,7 @@ class _AlertsPageState extends State<AlertsPage> with RouteAware {
           onTap: () => _open(entry),
           // A partner's flag removes nothing here, so a long-press that
           // could only do nothing is not offered.
-          onLongPress: entry.event.removeAfterAlert && !entry.event.fromPartner
-              ? () => _cancelRemovable(entry)
-              : null,
+          onLongPress: _cancelOf(entry),
           onToggle: _toggleOf(entry),
           onCancelSnooze: () => _cancelSnooze(entry),
         ),

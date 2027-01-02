@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -74,6 +75,7 @@ class MacAlertItem extends MacFireItem {
     required this.partnerLook,
     required this.isOn,
     required this.onToggle,
+    required this.onCancel,
     required super.onOpen,
   });
 
@@ -83,6 +85,10 @@ class MacAlertItem extends MacFireItem {
 
   /// Null draws the switch read-only.
   final ValueChanged<bool>? onToggle;
+
+  /// Asks, then removes the event with its alarm; the row's button and its
+  /// context menu both lead here. Null for a row that has neither.
+  final VoidCallback? onCancel;
 
   @override
   DateTime get fireAt => entry.fireAt;
@@ -200,6 +206,14 @@ class _MacAlertsListState extends State<MacAlertsList> {
           item: fire,
           clock: clocks[index],
           timeWidth: timeWidth,
+          onSecondaryClick: switch (fire) {
+            MacAlertItem(:final onCancel?) => (at) => _openMenu(
+              _keyOf(fire),
+              onCancel,
+              at,
+            ),
+            _ => null,
+          },
           position: _positionOf(
             isFirst: index == 0 || _dayOf(fire) != _dayOf(fires[index - 1]),
             isLast:
@@ -210,6 +224,30 @@ class _MacAlertsListState extends State<MacAlertsList> {
       ],
     ];
   }
+
+  /// From the list's own context, which outlives a row: one that leaves under
+  /// its open menu, as its time passes, takes its *Cancel alarm* with it.
+  void _openMenu(Key row, VoidCallback onCancel, Offset at) => unawaited(
+    showRowActionMenu(
+      context,
+      at: at,
+      actions: [
+        RowAction(
+          icon: Icons.alarm_off_rounded,
+          label: AppLocalizations.of(context)!.alertsCancelAlarm,
+          identifier: SemanticsIds.rowActionCancelAlarm,
+          isDestructive: true,
+          onSelected: onCancel,
+        ),
+      ],
+      isThere: () => widget.fires.any(
+        (fire) =>
+            fire is MacAlertItem &&
+            fire.onCancel != null &&
+            _keyOf(fire) == row,
+      ),
+    ),
+  );
 
   /// The event as well as the alert, and the day: an inherited alert's one id
   /// is shared by every event of its category, and a repeating event lists an
@@ -484,12 +522,14 @@ typedef _Look = ({
   AlertMode? kind,
   Widget leading,
   bool isOn,
+  Widget? cancel,
   Widget? toggle,
   String? identifier,
 });
 
 /// A digest, an alert or a digest's sending: the time in a column of its own
-/// where there is one, the mark, two lines, the switch.
+/// where there is one, the mark, two lines, the button that cancels an alarm
+/// whose event goes with it, the switch.
 class _MacAlertsRow extends StatelessWidget {
   const _MacAlertsRow({
     super.key,
@@ -497,6 +537,7 @@ class _MacAlertsRow extends StatelessWidget {
     required this.position,
     this.clock,
     this.timeWidth = 0,
+    this.onSecondaryClick,
   });
 
   final MacAlertsItem item;
@@ -506,6 +547,9 @@ class _MacAlertsRow extends StatelessWidget {
   /// which stands under no day.
   final String? clock;
   final double timeWidth;
+
+  /// Opens the row's menu at the pointer; null for a row without one.
+  final ValueChanged<Offset>? onSecondaryClick;
 
   static TextStyle get timeStyle => TextStyle(
     fontSize: RowMetrics.titleFontSize,
@@ -535,6 +579,7 @@ class _MacAlertsRow extends StatelessWidget {
           kind: null,
           leading: summary,
           isOn: isOn,
+          cancel: null,
           toggle: _RowSwitch(
             label: title,
             identifier: SemanticsIds.alertsDigestSwitch(digest.id),
@@ -556,6 +601,7 @@ class _MacAlertsRow extends StatelessWidget {
           kind: null,
           leading: summary,
           isOn: true,
+          cancel: null,
           toggle: null,
           identifier: SemanticsIds.alertsDigestFire(digest.id, fireAt),
         );
@@ -564,6 +610,7 @@ class _MacAlertsRow extends StatelessWidget {
         :final partnerLook,
         :final isOn,
         :final onToggle,
+        :final onCancel,
       ):
         final AlertHubEntry(:event, :alert, :partnerName) = entry;
         final categoryId = alert.categoryId;
@@ -595,6 +642,9 @@ class _MacAlertsRow extends StatelessWidget {
           kind: alert.mode,
           leading: _EventMark(event: event, look: partnerLook),
           isOn: isOn,
+          cancel: onCancel == null
+              ? null
+              : _CancelButton(eventId: event.id, onPressed: onCancel),
           toggle: _RowSwitch(
             label: l10n.alertsToggleLabel(event.title),
             hint: categoryId == null ? null : l10n.eventCategoryAlerts,
@@ -617,6 +667,7 @@ class _MacAlertsRow extends StatelessWidget {
       :kind,
       :leading,
       :isOn,
+      :cancel,
       :toggle,
       :identifier,
     ) = _lookOf(
@@ -637,7 +688,9 @@ class _MacAlertsRow extends StatelessWidget {
       dividerIndent: time == null
           ? RowMetrics.dividerIndentWithSlot
           : RowMetrics.dividerIndentPlain,
-      // The switch is a node after the row's button and not one in it (A26).
+      onSecondaryClick: onSecondaryClick,
+      // The cancel button and the switch are nodes after the row's button and
+      // not in it (A26).
       child: _RowHover(
         fills: onOpen != null,
         child: Row(
@@ -742,6 +795,10 @@ class _MacAlertsRow extends StatelessWidget {
                 ),
               ),
             ),
+            if (cancel != null) ...[
+              cancel,
+              const SizedBox(width: RowMetrics.alertCancelGap),
+            ],
             if (toggle != null)
               Padding(
                 padding: const EdgeInsets.only(
@@ -781,6 +838,27 @@ class _RowHoverState extends State<_RowHover> {
           ? Theme.of(context).hoverColor
           : Colors.transparent,
       child: widget.child,
+    ),
+  );
+}
+
+/// *Cancel alarm*, in sight at rest: nothing else on the row says that there is
+/// a menu (A4).
+class _CancelButton extends StatelessWidget {
+  const _CancelButton({required this.eventId, required this.onPressed});
+
+  final String eventId;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AutomationId(
+    identifier: SemanticsIds.alertsCancel(eventId),
+    child: IconButton(
+      icon: const Icon(Icons.alarm_off_rounded),
+      iconSize: RowMetrics.glyphSize,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      tooltip: AppLocalizations.of(context)!.alertsCancelAlarm,
+      onPressed: onPressed,
     ),
   );
 }

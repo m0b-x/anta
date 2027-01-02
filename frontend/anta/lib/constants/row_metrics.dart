@@ -187,6 +187,10 @@ class RowMetrics {
   static const double alertKindGlyph = 12.0;
   static const double alertKindGap = 4.0;
 
+  /// Between the button that cancels an alarm and the switch after it: 6 to
+  /// the switch's track, of which its box brings 3 of its own (`FormSwitch`).
+  static const double alertCancelGap = 3.0;
+
   /// Where a title starts beside [alertGlyphSlot], and the hairline under it:
   /// [groupInset] + the slot + the Mac's [gap].
   static const double dividerIndentWithSlot = 46.0;
