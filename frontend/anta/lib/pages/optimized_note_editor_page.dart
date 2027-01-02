@@ -667,6 +667,12 @@ class _OptimizedNoteEditorPageState extends _NoteEditorState
                     noteId: state.noteId!,
                   ),
                 );
+              } else if (state is OptimizedNoteError &&
+                  state.noteId != null &&
+                  state.noteId == widget.noteId &&
+                  _awaitingContentLoad) {
+                _hasLoadFailed = true;
+                _showTextTold();
               }
             },
           ),

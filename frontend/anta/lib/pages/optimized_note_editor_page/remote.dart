@@ -115,6 +115,18 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     return merged == null || merged.isEmpty ? loaded : merged;
   }
 
+  /// The first load has failed: the text a merge was told to have brought is the
+  /// note's, and shown in its place. A page that was told of none stays blank,
+  /// unless it has moved on to a note of its own.
+  void _showTextTold() {
+    final told = _updatedWhileLoading?.change.remoteContent;
+    if (told == null && _shows(widget.noteId!) && !_holdsDeletedNotesText) {
+      return;
+    }
+    _awaitingContentLoad = false;
+    unawaited(_adoptFirstLoad(told ?? ''));
+  }
+
   /// The first load has landed, with a text that may be from before a merge: a
   /// claim is taken back from the page that left it, an update that arrived
   /// meanwhile is dealt with now, and where another database was open the row
@@ -693,8 +705,12 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
     // There is no text to compare with before the first load has landed, and a
     // title given by then reads as the page's only edit. Shown now, the load
     // could put an older text in its place, and it would be no news after that.
-    // It comes again with the load ([_catchUpWithMerges]).
-    if (!_contentLoaded) return;
+    // It comes again with the load ([_catchUpWithMerges]), and takes the place
+    // of one that has failed.
+    if (!_contentLoaded) {
+      if (_hasLoadFailed) _showTextTold();
+      return;
+    }
     // Whether the page's own text is not to be written over the arriving one
     // any more: one was already, by a write that was under way as the merge was
     // stored and left the page clean, or what the row holds is not known.
@@ -927,7 +943,10 @@ mixin _NoteEditorRemote on _NoteEditorSharing {
       );
       // The new note is my own, whatever the load would have said of this one.
       _ownerKnown = true;
-      if (!_contentLoaded) unawaited(_refreshSharedSign());
+      if (!_contentLoaded) {
+        unawaited(_refreshSharedSign());
+        if (_hasLoadFailed) _showTextTold();
+      }
       // Made for the note the page has left.
       _endClaim();
       _arriving.removeWhere((a) => a.change.type == NoteChangeType.deleted);

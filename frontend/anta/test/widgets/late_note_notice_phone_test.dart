@@ -1323,6 +1323,48 @@ void main() {
     }
   });
 
+  for (final (isNamed, isToldFirst) in const [
+    (true, true),
+    (true, false),
+    (false, true),
+    (false, false),
+  ]) {
+    testWidgets(
+      'a merge told of ${isToldFirst ? 'before' : 'after'} the load of '
+      'its note fails is shown${isNamed ? ', under a title given by '
+                'then' : ''}',
+      (tester) async {
+        try {
+          await app.pumpPhone(tester);
+          final load = app.shelf.heldReads = Completer<void>();
+          final editor = await app.openNote(tester, id: 'a', loaded: false);
+          await settle(tester, rounds: 3);
+          app.shelf.heldReads = null;
+          if (isNamed) await editor.rename(tester, 'Mine');
+          if (isToldFirst) app.shelf.merge('a', 'theirs');
+          app.shelf.failsReads = true;
+          load.complete();
+          await settle(tester);
+          app.shelf.failsReads = false;
+          if (!isToldFirst) {
+            expect(editor.isReady, isFalse);
+            app.shelf.merge('a', 'theirs');
+          }
+
+          await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+          await settle(tester);
+          expect(editor.text, 'theirs');
+          await editor.type(tester, ' mine');
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.live, {'a': 'theirs mine', 'b': 'beta'});
+          expect(app.shelf.titleOf('a'), isNamed ? 'Mine' : 'Title of a');
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      },
+    );
+  }
+
   group('a note deleted before it has loaded, with a title given by then,', () {
     final large = 'alpha\n' * (AppConstants.asyncLineBuildThreshold ~/ 5);
 
@@ -1473,6 +1515,35 @@ void main() {
           await settle(tester);
           await Editor.enterTitle(tester, 'Mine');
           await expectKept(tester, editor, body);
+        } finally {
+          await SeatedEditorHarness.unmount(tester);
+        }
+      });
+    }
+
+    for (final failsFirst in const [false, true]) {
+      testWidgets('on another device, is kept under it and written on in where '
+          'the load fails ${failsFirst ? 'before' : 'after'} that', (
+        tester,
+      ) async {
+        try {
+          final (editor, load) = await named(tester);
+          Future<void> fail() async {
+            app.shelf.failsReads = true;
+            load.complete();
+            await settle(tester);
+            app.shelf.failsReads = false;
+          }
+
+          if (failsFirst) await fail();
+          app.shelf.mergeDelete('a');
+          await settle(tester);
+          if (!failsFirst) await fail();
+          await SeatedEditorHarness.settleUntil(tester, () => editor.isReady);
+          await editor.type(tester, 'typed');
+          await SeatedEditorHarness.outlastAutoSave(tester);
+          expect(app.shelf.live, {'b': 'beta', 'new-1': 'typed'});
+          expect(app.shelf.titleOf('new-1'), 'Mine');
         } finally {
           await SeatedEditorHarness.unmount(tester);
         }
