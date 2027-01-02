@@ -1,0 +1,687 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:anta/constants/app_theme.dart';
+import 'package:anta/constants/semantics_ids.dart';
+import 'package:anta/database/database.dart';
+import 'package:anta/l10n/app_localizations.dart';
+import 'package:anta/services/settings_service.dart';
+import 'package:anta/widgets/form_rows.dart';
+import 'package:anta/widgets/time_pad_sheet.dart';
+
+import '../database/support/db_test_support.dart';
+import '../goldens/support/golden_fonts.dart';
+import '../support/mac_layout_variant.dart';
+
+/// The time pad as the Mac has it: a small window beside its row, with keys for
+/// the pointer and the keyboard for the time. What the pad answers is
+/// `time_pad_sheet_test.dart`'s, and the phone's sizes stand here beside the
+/// Mac's.
+void main() {
+  late AppDatabase db;
+
+  setUpAll(loadGoldenFonts);
+
+  setUp(() async {
+    SettingsService.reset();
+    db = await openTestDatabase();
+    SettingsService.forTesting(db);
+  });
+
+  tearDown(() async {
+    SettingsService.reset();
+    await db.close();
+  });
+
+  Finder byId(String id) => find.bySemanticsIdentifier(id);
+  Finder digit(int value) => byId(SemanticsIds.timePadDigit(value));
+  late final popover = byId(SemanticsIds.popover);
+
+  /// The row that opens the pad, and a press of it.
+  Future<_Answer> open(
+    WidgetTester tester, {
+    int initialMinute = 9 * 60,
+    bool use24h = true,
+    bool hasAnchor = true,
+    TimePadCaption? caption,
+    Locale locale = const Locale('en'),
+    double zoom = 1,
+    bool byKey = false,
+  }) async {
+    final answer = _Answer();
+    final theme = AppTheme.light();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme.copyWith(
+          textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
+        ),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: locale,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            alwaysUse24HourFormat: use24h,
+            textScaler: TextScaler.linear(zoom),
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: FormPickerRow(
+                label: 'open',
+                onOpen: (anchor) async {
+                  answer.value = await TimePadSheet.pick(
+                    anchor,
+                    anchor: hasAnchor ? anchor : null,
+                    initialMinute: initialMinute,
+                    title: AppLocalizations.of(anchor)!.eventStartTime,
+                    caption: caption,
+                  );
+                  answer.times++;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (byKey) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    } else {
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+    }
+    await tester.pumpAndSettle();
+    return answer;
+  }
+
+  Future<void> press(
+    WidgetTester tester,
+    LogicalKeyboardKey key, {
+    LogicalKeyboardKey? with_,
+  }) async {
+    if (with_ != null) await tester.sendKeyDownEvent(with_);
+    await tester.sendKeyEvent(key);
+    if (with_ != null) await tester.sendKeyUpEvent(with_);
+    await tester.pump();
+  }
+
+  const digits = [
+    LogicalKeyboardKey.digit0,
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+  ];
+
+  Future<void> type(WidgetTester tester, String time) async {
+    for (final digit in time.split('')) {
+      await press(tester, digits[int.parse(digit)]);
+    }
+  }
+
+  Future<void> click(WidgetTester tester, String id) async {
+    await tester.tap(byId(id), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> clickOutside(WidgetTester tester) async {
+    await tester.tapAt(const Offset(1000, 700), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  /// Whether the keys are in the control [id] names.
+  bool hasKeys(String id) {
+    final context = FocusManager.instance.primaryFocus!.context! as Element;
+    return find
+        .descendant(
+          of: byId(id),
+          matching: find.byElementPredicate((element) => element == context),
+        )
+        .evaluate()
+        .isNotEmpty;
+  }
+
+  Future<void> tabTo(WidgetTester tester, String id) async {
+    for (var tab = 0; tab < 25 && !hasKeys(id); tab++) {
+      await press(tester, LogicalKeyboardKey.tab);
+    }
+    // What a button shows of the keys fades in.
+    await tester.pumpAndSettle();
+    expect(hasKeys(id), isTrue, reason: 'Tab reaches $id');
+  }
+
+  Material material(WidgetTester tester, String id) => tester.widget(
+    find.descendant(of: byId(id), matching: find.byType(Material)).first,
+  );
+  BorderSide lineOf(WidgetTester tester, String id) =>
+      (material(tester, id).shape! as OutlinedBorder).side;
+
+  Finder textIn(String id, String text) =>
+      find.descendant(of: byId(id), matching: find.text(text));
+  RenderParagraph drawn(WidgetTester tester, String id, String text) =>
+      tester.renderObject(
+        find.descendant(of: textIn(id, text), matching: find.byType(RichText)),
+      );
+
+  group('its sizes', () {
+    for (final surface in const [Size(1280, 800), Size(700, 480)]) {
+      testWidgets('are the Mac\'s in a window of ${surface.width.toInt()} × '
+          '${surface.height.toInt()}, where the keys are no share of its '
+          'height', (tester) async {
+        useMacLayout(tester, surface: surface);
+        await open(tester, use24h: false);
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(popover).width, 320);
+
+        for (final id in [
+          SemanticsIds.timePadHour,
+          SemanticsIds.timePadMinute,
+        ]) {
+          expect(tester.getSize(byId(id)), const Size(72, 52));
+        }
+        expect(
+          drawn(tester, SemanticsIds.timePadMinute, '00').text.style!.fontSize,
+          30,
+        );
+        // In the middle of the window, for what stands at its two ends is as
+        // wide.
+        expect(
+          tester.getCenter(byId(SemanticsIds.timePadBackspace)).dx,
+          tester.getRect(popover).right - 16 - 14,
+        );
+
+        final one = tester.getRect(digit(1));
+        expect(one.height, 36);
+        expect(tester.getRect(digit(2)).left - one.right, closeTo(6, 0.01));
+        expect(tester.getRect(digit(4)).top - one.bottom, 6);
+        expect(
+          tester.getRect(byId(SemanticsIds.timePadAm)).bottom + 16,
+          tester.getRect(popover).bottom,
+          reason: 'all of it stands in the window',
+        );
+        for (final (id, label) in [
+          (SemanticsIds.timePadDigit(1), '1'),
+          (SemanticsIds.timePadHalfPast, ':30'),
+          (SemanticsIds.timePadPm, 'PM'),
+        ]) {
+          final style = drawn(tester, id, label).text.style!;
+          expect((style.fontSize, style.fontWeight), (17, FontWeight.w500));
+          expect(
+            (material(tester, id).shape! as RoundedRectangleBorder)
+                .borderRadius,
+            BorderRadius.circular(10),
+          );
+        }
+
+        await type(tester, '1');
+        final caret = find.descendant(
+          of: byId(SemanticsIds.timePadHour),
+          matching: find.byType(Container),
+        );
+        // 3 before it.
+        expect(tester.getSize(caret), const Size(5, 28));
+      });
+    }
+
+    for (final locale in const [Locale('en'), Locale('de'), Locale('ro')]) {
+      testWidgets('hold at 2.0 in ${locale.languageCode}', (tester) async {
+        useMacLayout(tester);
+        await open(
+          tester,
+          use24h: false,
+          locale: locale,
+          zoom: 2,
+          caption: TimePadCaptions.endsAfter(
+            lookupAppLocalizations(locale),
+            90,
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(digit(1)).height, 36);
+        expect(
+          drawn(tester, SemanticsIds.timePadDigit(1), '1').textScaler.scale(1),
+          1.34,
+        );
+        expect(
+          tester.getSize(byId(SemanticsIds.timePadHour)),
+          const Size(72, 52),
+        );
+        await type(tester, '130');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('are the phone\'s on the phone', (tester) async {
+      tester.view
+        ..physicalSize = const Size(360, 780)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await open(tester, zoom: 2);
+      expect(
+        tester.getSize(byId(SemanticsIds.timePadHour)),
+        const Size(100, 84),
+      );
+      expect(
+        drawn(tester, SemanticsIds.timePadMinute, '00').text.style!.fontSize,
+        45,
+      );
+      final one = tester.getRect(digit(1));
+      expect(one.height, closeTo(780 * 0.068, 0.01));
+      expect(tester.getRect(digit(2)).left - one.right, closeTo(8, 0.01));
+      expect(tester.getRect(digit(4)).top - one.bottom, closeTo(8, 0.01));
+      final key = drawn(tester, SemanticsIds.timePadDigit(1), '1');
+      expect(key.text.style!.fontSize, 28);
+      expect(key.textScaler.scale(1), 1.4);
+      for (final id in [
+        SemanticsIds.timePadDigit(1),
+        SemanticsIds.timePadHour,
+      ]) {
+        expect(
+          (material(tester, id).shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(16),
+        );
+      }
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.backspace_outlined)).size,
+        isNull,
+      );
+      expect(tester.getSize(find.byIcon(Icons.backspace_outlined)).width, 24);
+      await type(tester, '1');
+      final caret = find.descendant(
+        of: byId(SemanticsIds.timePadHour),
+        matching: find.byType(Container),
+      );
+      expect(tester.getSize(caret), const Size(6, 44));
+    });
+  });
+
+  group('typed', () {
+    testWidgets('the last digit of a whole time closes it', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await type(tester, '183');
+      expect(answer.times, 0);
+      await type(tester, '0');
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, 18 * 60 + 30));
+      expect(popover, findsNothing);
+    });
+
+    testWidgets('a colon goes to the minutes and ⌫ takes a digit back', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await type(tester, '1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.semicolon, character: ':');
+      await type(tester, '3');
+      await press(tester, LogicalKeyboardKey.backspace);
+      await type(tester, '45');
+      await tester.pumpAndSettle();
+      expect(answer.value, 60 + 45);
+    });
+
+    testWidgets('a digit that makes no time is not taken', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await type(tester, '27');
+      expect(textIn(SemanticsIds.timePadHour, '2'), findsOneWidget);
+      await type(tester, '3');
+      await type(tester, '9');
+      await type(tester, '59');
+      await tester.pumpAndSettle();
+      expect(answer.value, 23 * 60 + 59);
+    });
+
+    testWidgets('on 12 hours A and P choose the half of the day, and close it '
+        'once it waits for that alone', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester, use24h: false);
+      await press(tester, LogicalKeyboardKey.keyP);
+      await type(tester, '130');
+      await tester.pumpAndSettle();
+      expect(answer.value, 13 * 60 + 30);
+
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await type(tester, '130');
+      await tester.pumpAndSettle();
+      expect(answer.times, 1);
+      expect(find.text('AM or PM?'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (2, 60 + 30));
+    });
+
+    testWidgets('on 24 hours A and P are no keys of it, and it has no row for '
+        'them', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      expect(byId(SemanticsIds.timePadAm), findsNothing);
+      await press(tester, LogicalKeyboardKey.keyP);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(answer.value, 9 * 60);
+    });
+
+    for (final modifier in [
+      LogicalKeyboardKey.meta,
+      LogicalKeyboardKey.control,
+      LogicalKeyboardKey.alt,
+    ]) {
+      testWidgets('nothing is with ${modifier.keyLabel} held', (tester) async {
+        useMacLayout(tester);
+        final answer = await open(tester, use24h: false);
+        for (final key in [
+          LogicalKeyboardKey.keyP,
+          LogicalKeyboardKey.keyA,
+          LogicalKeyboardKey.digit1,
+          LogicalKeyboardKey.digit2,
+        ]) {
+          await press(tester, key, with_: modifier);
+        }
+        expect(textIn(SemanticsIds.timePadHour, '9'), findsOneWidget);
+        await type(tester, '12');
+        await press(tester, LogicalKeyboardKey.backspace, with_: modifier);
+        await type(tester, '30');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('AM or PM?'),
+          findsOneWidget,
+          reason: 'no half was chosen, and ⌫ took nothing',
+        );
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(answer.value, 12 * 60 + 30);
+      });
+    }
+
+    testWidgets('A is AM on a phone\'s keyboard whatever is held', (
+      tester,
+    ) async {
+      final answer = await open(tester, use24h: false);
+      await type(tester, '130');
+      await press(
+        tester,
+        LogicalKeyboardKey.keyA,
+        with_: LogicalKeyboardKey.control,
+      );
+      await tester.pumpAndSettle();
+      expect(answer.value, 60 + 30);
+    });
+  });
+
+  testWidgets(':00 and :30 are one click', (tester) async {
+    useMacLayout(tester);
+    final answer = await open(tester, initialMinute: 9 * 60 + 15);
+    await click(tester, SemanticsIds.timePadHalfPast);
+    expect((answer.times, answer.value), (1, 9 * 60 + 30));
+    await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await click(tester, SemanticsIds.timePadOnTheHour);
+    expect((answer.times, answer.value), (2, 9 * 60));
+  });
+
+  group('the keyboard\'s focus', () {
+    testWidgets('comes to the pad and not to a control, and goes back to the '
+        'row', (tester) async {
+      useMacLayout(tester);
+      await open(tester);
+      for (final id in [SemanticsIds.timePadCancel, SemanticsIds.timePadHour]) {
+        expect(hasKeys(id), isFalse);
+      }
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasKeys(SemanticsIds.timePadCancel), isTrue);
+
+      // Round once: each stop is a control.
+      for (var tab = 0; tab < 17; tab++) {
+        await press(tester, LogicalKeyboardKey.tab);
+        expect(
+          FocusManager.instance.primaryFocus!.context!
+              .findAncestorWidgetOfExactType<InkWell>(),
+          isNotNull,
+          reason: 'after $tab',
+        );
+      }
+
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        Focus.of(tester.element(find.text('open'))).hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('on a key, Space presses it and ↩ is Done', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await tabTo(tester, SemanticsIds.timePadDigit(7));
+      await press(tester, LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(answer.times, 0);
+      expect(textIn(SemanticsIds.timePadHour, '07'), findsOneWidget);
+
+      // The 7 is off in the minutes, and the pad has the keys still.
+      await type(tester, '4');
+      expect(textIn(SemanticsIds.timePadMinute, '4'), findsOneWidget);
+
+      await tabTo(tester, SemanticsIds.timePadDigit(2));
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, 7 * 60 + 40));
+    });
+
+    testWidgets('has a line of 2 inside a key, and clear of one that has the '
+        'accent already', (tester) async {
+      useMacLayout(tester);
+      await open(tester, use24h: false);
+      final scheme = AppTheme.lightScheme;
+      final inside = BorderSide(color: scheme.primary, width: 2);
+      final clear = BorderSide(
+        color: scheme.onSurface,
+        width: 2,
+        strokeAlign: 3,
+      );
+
+      expect(lineOf(tester, SemanticsIds.timePadDigit(5)), BorderSide.none);
+      await tabTo(tester, SemanticsIds.timePadDigit(5));
+      expect(lineOf(tester, SemanticsIds.timePadDigit(5)), inside);
+
+      // The hour is what is typed into; the minutes are not.
+      expect(lineOf(tester, SemanticsIds.timePadHour), inside);
+      await tabTo(tester, SemanticsIds.timePadHour);
+      expect(lineOf(tester, SemanticsIds.timePadHour), clear);
+      expect(
+        lineOf(tester, SemanticsIds.timePadMinute).color,
+        Colors.transparent,
+      );
+      await tabTo(tester, SemanticsIds.timePadMinute);
+      expect(lineOf(tester, SemanticsIds.timePadMinute), inside);
+
+      await tabTo(tester, SemanticsIds.timePadPm);
+      expect(lineOf(tester, SemanticsIds.timePadPm), inside);
+      await press(tester, LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(material(tester, SemanticsIds.timePadPm).color, scheme.primary);
+      expect(lineOf(tester, SemanticsIds.timePadPm), clear);
+      await press(tester, LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(lineOf(tester, SemanticsIds.timePadPm), BorderSide.none);
+
+      // The half the pad would take has an accent line of its own.
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await type(tester, '7');
+      await tester.pumpAndSettle();
+      expect(lineOf(tester, SemanticsIds.timePadAm), inside);
+      await tabTo(tester, SemanticsIds.timePadAm);
+      expect(lineOf(tester, SemanticsIds.timePadAm), clear);
+    });
+  });
+
+  testWidgets('a key under the pointer has the tint and no shadow', (
+    tester,
+  ) async {
+    useMacLayout(tester);
+    await open(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(digit(5)));
+    await tester.pumpAndSettle();
+    expect(material(tester, SemanticsIds.timePadDigit(5)).elevation, 0);
+    final overlay = tester
+        .widget<InkWell>(
+          find.descendant(of: digit(5), matching: find.byType(InkWell)),
+        )
+        .overlayColor!;
+    for (final (state, alpha) in [
+      (WidgetState.hovered, 0.08),
+      (WidgetState.pressed, 0.1),
+    ]) {
+      expect(
+        overlay.resolve({state}),
+        isSameColorAs(AppTheme.lightScheme.onSurface.withValues(alpha: alpha)),
+      );
+    }
+  });
+
+  group('↩', () {
+    testWidgets('that opened it does not answer while it is held', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await open(tester, byKey: true);
+      expect(popover, findsOneWidget);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      await press(tester, LogicalKeyboardKey.numpadEnter);
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, 9 * 60));
+    });
+
+    for (final hasAnchor in [true, false]) {
+      testWidgets(
+        'with ⌘ is Done ${hasAnchor ? 'beside its row' : 'in a '
+                  'panel'}, and nothing while that is off',
+        (tester) async {
+          useMacLayout(tester);
+          final answer = await open(
+            tester,
+            use24h: false,
+            hasAnchor: hasAnchor,
+          );
+          expect(popover, hasAnchor ? findsOneWidget : findsNothing);
+          await type(tester, '0');
+          for (final modifier in [null, LogicalKeyboardKey.meta]) {
+            await press(tester, LogicalKeyboardKey.enter, with_: modifier);
+            await tester.pumpAndSettle();
+            expect(answer.times, 0);
+          }
+          await type(tester, '7');
+          await press(
+            tester,
+            LogicalKeyboardKey.enter,
+            with_: LogicalKeyboardKey.meta,
+          );
+          await tester.pumpAndSettle();
+          expect((answer.times, answer.value), (1, 7 * 60));
+        },
+      );
+    }
+  });
+
+  group('left', () {
+    testWidgets('by a click outside it answers as its Done would', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await open(tester, initialMinute: 9 * 60 + 15);
+      await type(tester, '18');
+      await clickOutside(tester);
+      expect((answer.times, answer.value), (1, 18 * 60 + 15));
+    });
+
+    testWidgets('by a click outside it answers nothing where no time was '
+        'given', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await click(tester, SemanticsIds.timePadMinute);
+      await clickOutside(tester);
+      expect((answer.times, answer.value), (1, null));
+
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await type(tester, '1');
+      await press(tester, LogicalKeyboardKey.backspace);
+      await clickOutside(tester);
+      expect((answer.times, answer.value), (2, null), reason: 'taken back');
+    });
+
+    testWidgets('by a click outside it answers nothing while Done is off', (
+      tester,
+    ) async {
+      useMacLayout(tester);
+      final answer = await open(tester, use24h: false);
+      await type(tester, '0');
+      await clickOutside(tester);
+      expect((answer.times, answer.value), (1, null));
+    });
+
+    testWidgets('by Esc or its ✕ it answers nothing', (tester) async {
+      useMacLayout(tester);
+      final answer = await open(tester);
+      await type(tester, '18');
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, null));
+
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await type(tester, '18');
+      await click(tester, SemanticsIds.timePadCancel);
+      expect((answer.times, answer.value), (2, null));
+    });
+
+    testWidgets('by a tap outside on the phone it answers nothing', (
+      tester,
+    ) async {
+      final answer = await open(tester);
+      await type(tester, '18');
+      await tester.tapAt(const Offset(20, 60));
+      await tester.pumpAndSettle();
+      expect((answer.times, answer.value), (1, null));
+    });
+  });
+
+  testWidgets('it is named by its title', (tester) async {
+    useMacLayout(tester);
+    await open(tester);
+    final name = tester.getSemantics(find.byType(FormPopoverName));
+    expect(name.label, 'Start time');
+    expect(name.flagsCollection.namesRoute, isTrue);
+  });
+}
+
+class _Answer {
+  int? value;
+
+  /// How often the pad was closed.
+  int times = 0;
+}

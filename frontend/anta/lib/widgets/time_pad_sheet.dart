@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../constants/picker_metrics.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_event.dart';
 import '../services/event_time_formatter.dart';
@@ -184,17 +186,48 @@ class _TimePadSheetState extends State<TimePadSheet> {
     return TimeOfDay(hour: wrapped ~/ 60, minute: wrapped % 60).format(context);
   }
 
+  /// What Done does, null while it is off.
+  VoidCallback? get _done =>
+      _entry!.canFinish ? () => _apply((entry) => entry.finish()) : null;
+
+  /// Whether nothing of a time was given. To have gone to the minutes is not to
+  /// have given any.
+  bool get _isClean {
+    final entry = _entry!;
+    return !entry.hourTouched &&
+        !entry.periodChosen &&
+        entry.minuteTyped.isEmpty &&
+        entry.pending.isEmpty;
+  }
+
+  /// Whether the key pressed is not the pad's on the Mac, where one with ⌘, ⌃ or
+  /// ⌥ is a command. ⌘↩ alone is Done, in a panel too.
+  static bool _isCommand({required bool isEnter}) {
+    final keyboard = HardwareKeyboard.instance;
+    return MacLayout.active &&
+        (keyboard.isControlPressed ||
+            keyboard.isAltPressed ||
+            keyboard.isMetaPressed && !isEnter);
+  }
+
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (_isCommand(isEnter: isEnter)) return KeyEventResult.ignored;
+    // The ↩ that opened the pad from its row may still be down.
+    if (MacLayout.active && isEnter && event is KeyRepeatEvent) {
+      return KeyEventResult.handled;
+    }
     final digit = _digitKeys[key];
     final TimePadEntry Function(TimePadEntry entry)? step;
     if (digit != null) {
       step = (entry) => entry.pressDigit(digit);
     } else if (key == LogicalKeyboardKey.backspace) {
       step = (entry) => entry.backspace();
-    } else if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
+    } else if (isEnter) {
       step = (entry) => entry.finish();
     } else if (event.character == ':' ||
         event.character == '.' ||
@@ -240,10 +273,9 @@ class _TimePadSheetState extends State<TimePadSheet> {
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final viewPadding = MediaQuery.viewPaddingOf(context).bottom;
     final bottomClearance = math.max(viewInsets, viewPadding);
-    final keyHeight = (MediaQuery.sizeOf(context).height * 0.068).clamp(
-      44.0,
-      60.0,
-    );
+    final keyHeight = MacLayout.active
+        ? PickerMetrics.timeKeyHeight
+        : (MediaQuery.sizeOf(context).height * 0.068).clamp(44.0, 60.0);
     final showsCaption = widget.caption != null || !entry.use24h;
     final caption = entry.awaitingPeriod
         ? l10n.timePadChoosePeriod(
@@ -251,11 +283,18 @@ class _TimePadSheetState extends State<TimePadSheet> {
             material.postMeridiemAbbreviation,
           )
         : widget.caption?.call(entry.previewValue, _formatTime);
-    final captionStyle = theme.textTheme.bodyMedium!;
+    final captionStyle = MacLayout.active
+        ? theme.textTheme.bodyMedium!.copyWith(
+            fontSize: FormMetrics.captionSize,
+            height: FormMetrics.captionLineHeight / FormMetrics.captionSize,
+          )
+        : theme.textTheme.bodyMedium!;
     final captionBandHeight = _captionBandHeight(context, captionStyle);
 
-    return Focus(
+    final pad = Focus(
       autofocus: true,
+      // No stop of Tab's on the Mac: nothing would show that it is there.
+      skipTraversal: MacLayout.active,
       // No semantics node of its own: a focusable node here merged the
       // header's title into itself, and the sheet read as one "Start time"
       // node with the title gone from the tree. The hardware keys still
@@ -281,9 +320,7 @@ class _TimePadSheetState extends State<TimePadSheet> {
             trailing: FormHeaderTextButton(
               label: l10n.timePadDone,
               identifier: SemanticsIds.timePadDone,
-              onPressed: entry.canFinish
-                  ? () => _apply((entry) => entry.finish())
-                  : null,
+              onPressed: _done,
             ),
           ),
           Flexible(
@@ -329,7 +366,7 @@ class _TimePadSheetState extends State<TimePadSheet> {
                   else
                     const SizedBox(height: 16),
                   MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.4,
+                    maxScaleFactor: PickerMetrics.timeKeyMaxTextScale,
                     child: _buildKeypad(entry, l10n, material, keyHeight),
                   ),
                 ],
@@ -337,6 +374,14 @@ class _TimePadSheetState extends State<TimePadSheet> {
             ),
           ),
         ],
+      ),
+    );
+    return FormPopoverName(
+      title: widget.title,
+      child: FormPopoverDraft(
+        primaryAction: () => _done,
+        isClean: () => _isClean,
+        child: pad,
       ),
     );
   }
@@ -348,6 +393,7 @@ class _TimePadSheetState extends State<TimePadSheet> {
   ) {
     final scheme = theme.colorScheme;
     final digits = theme.textTheme.displayMedium?.copyWith(
+      fontSize: PickerMetrics.timeDigitSize,
       height: 1.1,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -357,7 +403,8 @@ class _TimePadSheetState extends State<TimePadSheet> {
         entry.active == TimePadPart.minute && !entry.awaitingPeriod;
     return Row(
       children: [
-        const SizedBox(width: 48),
+        // As wide as the backspace, so that the time stands in the middle.
+        SizedBox(width: FormMetrics.trailingButtonSize),
         Expanded(
           child: Center(
             child: FittedBox(
@@ -421,6 +468,7 @@ class _TimePadSheetState extends State<TimePadSheet> {
           identifier: SemanticsIds.timePadBackspace,
           child: IconButton(
             tooltip: material.deleteButtonTooltip,
+            iconSize: FormMetrics.headerGlyphSize,
             icon: const Icon(Icons.backspace_outlined),
             onPressed: entry.canBackspace
                 ? () => _apply((entry) => entry.backspace())
@@ -499,11 +547,13 @@ class _TimePadSheetState extends State<TimePadSheet> {
       children: [
         for (final (index, row) in rows.indexed)
           Padding(
-            padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
+            padding: EdgeInsets.only(
+              top: index == 0 ? 0 : PickerMetrics.timeKeyGap,
+            ),
             child: Row(
               children: [
                 for (final (column, key) in row.indexed) ...[
-                  if (column > 0) const SizedBox(width: 8),
+                  if (column > 0) SizedBox(width: PickerMetrics.timeKeyGap),
                   Expanded(child: key),
                 ],
               ],
@@ -513,6 +563,28 @@ class _TimePadSheetState extends State<TimePadSheet> {
     );
   }
 }
+
+/// [resting], the outline of a part or a key, and on the Mac its focus line: in
+/// its place, or clear of the edge in `onSurface` where [isMarked] says that an
+/// accent line or fill is there already.
+WidgetStateProperty<BorderSide> _outline(
+  ColorScheme scheme, {
+  required BorderSide resting,
+  required bool isMarked,
+}) => WidgetStateProperty.resolveWith(
+  (states) =>
+      !MacLayout.active ||
+          !states.contains(WidgetState.focused) ||
+          FocusManager.instance.highlightMode != FocusHighlightMode.traditional
+      ? resting
+      : BorderSide(
+          color: isMarked ? scheme.onSurface : scheme.primary,
+          width: PickerMetrics.focusLineWidth,
+          strokeAlign: isMarked
+              ? PickerMetrics.selectedFocusAlign
+              : BorderSide.strokeAlignInside,
+        ),
+);
 
 class _TimePart extends StatelessWidget {
   final String identifier;
@@ -545,22 +617,30 @@ class _TimePart extends StatelessWidget {
         selected: active,
         child: TextButton(
           onPressed: onPressed,
-          style: TextButton.styleFrom(
-            fixedSize: const Size(100, 84),
-            padding: EdgeInsets.zero,
-            backgroundColor: active
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerHighest,
-            foregroundColor: foreground,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: active ? scheme.primary : Colors.transparent,
-                width: 2,
+          style:
+              TextButton.styleFrom(
+                fixedSize: PickerMetrics.timePartSize,
+                padding: EdgeInsets.zero,
+                backgroundColor: active
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest,
+                foregroundColor: foreground,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    PickerMetrics.timePartRadius,
+                  ),
+                ),
+              ).copyWith(
+                side: _outline(
+                  scheme,
+                  resting: BorderSide(
+                    color: active ? scheme.primary : Colors.transparent,
+                    width: PickerMetrics.timePartLineWidth,
+                  ),
+                  isMarked: active,
+                ),
               ),
-            ),
-          ),
           child: Semantics(
             label: '$label, $shown',
             excludeSemantics: true,
@@ -571,18 +651,22 @@ class _TimePart extends StatelessWidget {
                   shown,
                   style: style?.copyWith(
                     color: active && !typing
-                        ? foreground.withValues(alpha: 0.4)
+                        ? foreground.withValues(
+                            alpha: PickerMetrics.timeStaleAlpha,
+                          )
                         : foreground,
                   ),
                 ),
                 if (typing)
                   Container(
-                    width: 3,
-                    height: 44,
+                    width: PickerMetrics.timeCaretSize.width,
+                    height: PickerMetrics.timeCaretSize.height,
                     margin: const EdgeInsetsDirectional.only(start: 3),
                     decoration: BoxDecoration(
                       color: scheme.primary,
-                      borderRadius: BorderRadius.circular(1.5),
+                      borderRadius: BorderRadius.circular(
+                        PickerMetrics.timeCaretSize.width / 2,
+                      ),
                     ),
                   ),
               ],
@@ -626,6 +710,11 @@ class _PadKey extends StatelessWidget {
       _ => (scheme.surfaceContainerHigh, scheme.onSurface),
     };
     final textStyle = switch (tone) {
+      _ when MacLayout.active => theme.textTheme.titleLarge?.copyWith(
+        fontSize: PickerMetrics.timeKeyTextSize,
+        fontWeight: PickerMetrics.timeKeyTextWeight,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
       _KeyTone.digit => theme.textTheme.headlineMedium?.copyWith(
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -643,22 +732,39 @@ class _PadKey extends StatelessWidget {
       identifier: identifier,
       child: FilledButton(
         onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          backgroundColor: background,
-          foregroundColor: foreground,
-          disabledBackgroundColor: background.withValues(alpha: 0.45),
-          disabledForegroundColor: foreground.withValues(alpha: 0.3),
-          minimumSize: Size.fromHeight(height),
-          padding: EdgeInsets.zero,
-          textStyle: textStyle,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: tone == _KeyTone.periodSuggested
-                ? BorderSide(color: scheme.primary, width: 2)
-                : BorderSide.none,
-          ),
-        ),
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: background,
+              foregroundColor: foreground,
+              disabledBackgroundColor: background.withValues(alpha: 0.45),
+              disabledForegroundColor: foreground.withValues(alpha: 0.3),
+              minimumSize: Size.fromHeight(height),
+              padding: EdgeInsets.zero,
+              textStyle: textStyle,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              // The Mac's: macOS's own density takes 8 off the height, and
+              // Material raises a filled button under the pointer.
+              visualDensity: MacLayout.active ? VisualDensity.standard : null,
+              elevation: MacLayout.active ? 0 : null,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  PickerMetrics.timeKeyRadius,
+                ),
+              ),
+            ).copyWith(
+              side: _outline(
+                scheme,
+                resting: tone == _KeyTone.periodSuggested
+                    ? BorderSide(
+                        color: scheme.primary,
+                        width: PickerMetrics.timePartLineWidth,
+                      )
+                    : BorderSide.none,
+                isMarked:
+                    tone == _KeyTone.periodSuggested ||
+                    tone == _KeyTone.periodChosen,
+              ),
+            ),
         child: semanticsLabel == null
             ? text
             : Semantics(
