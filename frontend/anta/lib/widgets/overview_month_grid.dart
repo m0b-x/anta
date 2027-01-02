@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,7 @@ import '../models/day_cell_tint.dart';
 import '../services/day_titles_resolver.dart';
 import '../utils/calendar_days_of_week.dart';
 import '../utils/calendar_week_start.dart';
+import '../utils/marker_contrast.dart';
 import 'calendar_day_bars.dart';
 import 'calendar_day_cell.dart';
 import 'calendar_title_cell.dart';
@@ -26,6 +29,9 @@ import 'click_areas.dart';
 /// What a day's cell with bars has of its row: its height, the markers it has
 /// room for and what is left under them.
 typedef _BarsFit = ({double cellHeight, int maxBars, double bottomPadding});
+
+/// The day that has the keys, and whether it shows a line for them.
+typedef _Line = ({DateTime day, bool isShown});
 
 /// The month of the Mac's Overview, drawn as the Calendar draws its own: the
 /// weekdays, and weeks that share the height there is, whose cells name their
@@ -56,6 +62,7 @@ class OverviewMonthGrid extends StatefulWidget {
     required this.onDayPicked,
     required this.onWholeMonth,
     required this.onMonthLeft,
+    required this.onMonthSwiped,
     required this.onMorePressed,
     required this.onEventPressed,
     required this.onEventMenu,
@@ -75,7 +82,8 @@ class OverviewMonthGrid extends StatefulWidget {
   final Color ground;
 
   /// Whether there is anything to read on a day. One without stands at full
-  /// ink and answers neither a click nor Return.
+  /// ink and answers neither a click nor Return, unless it is [pickedDay],
+  /// which lets go by either.
   final bool Function(DateTime day) canPick;
 
   /// What a day says where the cells name their events; not asked where they
@@ -92,9 +100,15 @@ class OverviewMonthGrid extends StatefulWidget {
   /// Either of the two on the picked day, and Esc.
   final VoidCallback onWholeMonth;
 
-  /// The arrows have gone to this day of a neighbouring month. Once the host
-  /// shows that month the day has the keys there.
+  /// The arrows have gone to this day of another month than the host shows or
+  /// was last told of here: the one shown too, where they came back before it
+  /// had turned. Once it shows that month the day the arrows are on by then
+  /// has the keys there.
   final ValueChanged<DateTime> onMonthLeft;
+
+  /// A sideways swipe asks for the month before or after this one, by its
+  /// first day.
+  final ValueChanged<DateTime> onMonthSwiped;
 
   /// "+N more", on the picked day too.
   final ValueChanged<DateTime> onMorePressed;
@@ -130,8 +144,19 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
   /// the step that leaves this one until the host has turned to it.
   DateTime? _walkedTo;
 
+  /// The months the arrows have asked for and the host has not shown yet, the
+  /// last of them that of [_walkedTo].
+  final List<DateTime> _askedMonths = [];
+
   /// Whether the keys came by a click, which shows no line for them.
   bool _keysByClick = false;
+
+  /// Whether the grid took the last Esc pressed, whose repeats are then its
+  /// own too: the pick they would end is gone by then.
+  bool _tookEscape = false;
+
+  /// What the days follow, or a step would build the whole grid.
+  final ValueNotifier<_Line?> _line = ValueNotifier(null);
 
   @override
   void initState() {
@@ -146,40 +171,68 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     final isPickNew =
         widget.pickedDay != null && widget.pickedDay != oldWidget.pickedDay;
     final isTurned = widget.month != oldWidget.month;
+    final asked = _askedMonths.lastIndexOf(widget.month);
+    if (asked != -1) {
+      _askedMonths.removeRange(0, asked + 1);
+    } else if (isTurned) {
+      // The host has turned on its own.
+      _askedMonths.clear();
+    }
     // So that the keys are still on its day once the pick ends.
-    if (isPickNew) _walkedTo = widget.pickedDay;
-    if ((isPickNew || isTurned) && !_isInMonth(_walkedTo)) _walkedTo = null;
+    if (isPickNew) {
+      _walkedTo = widget.pickedDay;
+      _askedMonths.clear();
+    }
+    if ((isPickNew || isTurned && _askedMonths.isEmpty) &&
+        !_isInMonth(_walkedTo)) {
+      _walkedTo = null;
+    }
+    _moveLine();
   }
 
   @override
   void dispose() {
     FocusManager.instance.removeHighlightModeListener(_handleFocus);
     _keys.dispose();
+    _line.dispose();
     super.dispose();
   }
 
-  void _handleFocus([FocusHighlightMode? _]) => setState(() {
+  void _handleFocus([FocusHighlightMode? _]) {
     // Under a panel or a menu the grid stays the page's own focus, and has the
     // keys back as it had them. Gone from there, it may be Tab that returns.
     if (!_keys.hasPrimaryFocus && _keys.enclosingScope?.focusedChild != _keys) {
       _keysByClick = false;
     }
-  });
+    _moveLine();
+  }
 
-  bool get _showsLine =>
-      _keys.hasPrimaryFocus &&
-      !_keysByClick &&
-      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  void _moveLine() {
+    final day = _keys.hasPrimaryFocus ? _lineDay : null;
+    _line.value = day == null
+        ? null
+        : (
+            day: day,
+            isShown:
+                !_keysByClick &&
+                FocusManager.instance.highlightMode ==
+                    FocusHighlightMode.traditional,
+          );
+  }
 
   bool _isInMonth(DateTime? day) =>
       day != null &&
       day.month == widget.month.month &&
       day.year == widget.month.year;
 
-  /// The day that has the keys while the grid does.
-  DateTime get _lineDay {
+  /// The day that has the keys while the grid does. None has while they are on
+  /// their way to another month.
+  DateTime? get _lineDay {
+    if (_askedMonths.isNotEmpty) {
+      return _isInMonth(_walkedTo) ? _walkedTo : null;
+    }
     for (final day in [_walkedTo, widget.pickedDay, widget.today]) {
-      if (_isInMonth(day)) return day!;
+      if (_isInMonth(day)) return day;
     }
     return widget.month;
   }
@@ -196,13 +249,19 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      if (event is KeyDownEvent) _press(_lineDay);
+      final day = _askedMonths.isEmpty ? _lineDay : null;
+      if (event is KeyDownEvent && day != null) _press(day);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
-      if (widget.pickedDay == null) return KeyEventResult.ignored;
-      if (event is KeyDownEvent) widget.onWholeMonth();
-      return KeyEventResult.handled;
+      final isPicked = widget.pickedDay != null;
+      if (event is KeyDownEvent) {
+        _tookEscape = isPicked;
+        if (isPicked) widget.onWholeMonth();
+      }
+      return isPicked || _tookEscape
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
     }
     final days = _daysByArrow[key];
     if (days == null) return KeyEventResult.ignored;
@@ -213,17 +272,34 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
   void _walk(int days) {
     // From where the last step went, which a key held down can reach before
     // the host has turned the month.
-    final DateTime(:year, :month, :day) = _walkedTo ?? _lineDay;
+    final from = _walkedTo ?? _lineDay;
+    if (from == null) return;
+    final DateTime(:year, :month, :day) = from;
     final to = DateTime.utc(year, month, day + days);
-    setState(() {
-      _keysByClick = false;
-      if (to == CalendarBounds.clamp(to)) _walkedTo = to;
-    });
-    if (_walkedTo == to && !_isInMonth(to)) widget.onMonthLeft(to);
+    final isInBounds = to == CalendarBounds.clamp(to);
+    final toMonth = DateTime.utc(to.year, to.month);
+    final isLeaving =
+        isInBounds && toMonth != (_askedMonths.lastOrNull ?? widget.month);
+    _keysByClick = false;
+    if (isInBounds) _walkedTo = to;
+    if (isLeaving) _askedMonths.add(toMonth);
+    _moveLine();
+    if (isLeaving) widget.onMonthLeft(to);
   }
 
+  /// Asks for the month [months] from this one, where the calendar has it.
+  void _swipe(int months) {
+    final DateTime(:year, :month) = widget.month;
+    final to = DateTime.utc(year, month + months);
+    if (to == CalendarBounds.clamp(to)) widget.onMonthSwiped(to);
+  }
+
+  /// Whether a click on [day] does something. The picked day always lets go: a
+  /// search or a filter may have emptied it since.
+  bool _answers(DateTime day) => day == widget.pickedDay || widget.canPick(day);
+
   void _press(DateTime day) {
-    if (!widget.canPick(day)) return;
+    if (!_answers(day)) return;
     if (day == widget.pickedDay) {
       widget.onWholeMonth();
     } else {
@@ -233,10 +309,10 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
 
   /// A click the grid answers has the keys go on from its [day].
   void _takeClick(DateTime day) {
-    setState(() {
-      _walkedTo = day;
-      _keysByClick = true;
-    });
+    _walkedTo = day;
+    _askedMonths.clear();
+    _keysByClick = true;
+    _moveLine();
     _keys.requestFocus();
   }
 
@@ -247,23 +323,34 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     label: DateFormat.yMMMM(
       AppLocalizations.of(context)!.localeName,
     ).format(widget.month),
-    child: Focus(
-      focusNode: _keys,
-      // The day says it has the keys, not the grid round it.
-      includeSemantics: false,
-      onKeyEvent: _onKey,
-      // The rows do not grow with the text, so the text in them stops growing
-      // where a bar's does.
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: AppBarMetrics.titleMaxTextScale,
-        child: LayoutBuilder(
-          builder: (context, constraints) => _grid(
-            context,
-            Size(
-              constraints.maxWidth,
-              math.max(
-                0,
-                constraints.maxHeight - CalendarCellMetrics.weekdayRowHeight,
+    child: RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        _SwipeRecognizer:
+            GestureRecognizerFactoryWithHandlers<_SwipeRecognizer>(
+              _SwipeRecognizer.new,
+              (recognizer) => recognizer.onSwipe = _swipe,
+            ),
+      },
+      child: Focus(
+        focusNode: _keys,
+        // The day says it has the keys, not the grid round it.
+        includeSemantics: false,
+        onKeyEvent: _onKey,
+        // The rows do not grow with the text, so the text in them stops
+        // growing where a bar's does.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: AppBarMetrics.titleMaxTextScale,
+          child: LayoutBuilder(
+            builder: (context, constraints) => _grid(
+              context,
+              Size(
+                constraints.maxWidth,
+                math.max(
+                  0,
+                  constraints.maxHeight - CalendarCellMetrics.weekdayRowHeight,
+                ),
               ),
             ),
           ),
@@ -284,14 +371,15 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
       theme,
       highlightWeekends: appearance.highlightWeekends,
     );
+    final weekendNumber = appearance.highlightWeekends
+        ? weekdays.weekendStyle.color
+        : null;
     final look = _titleLookIn(
       area,
       context,
       accent: accent,
       cellStyle: cellStyle,
-      weekendNumber: appearance.highlightWeekends
-          ? weekdays.weekendStyle.color
-          : null,
+      weekendNumber: weekendNumber,
     );
     final before = weekdayColumnOf(widget.month, appearance.weekStart);
     final weeks =
@@ -307,26 +395,49 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     final shortWeekday = DateFormat.E(locale);
     final weekday = DateFormat.EEEE(locale);
     final date = DateFormat.yMMMMd(locale);
-    final lineDay = _lineDay;
-    Widget day(DateTime day) => _day(
+    Widget titleCell(DateTime day, {bool showsLine = false}) => _titleCell(
       day,
-      _isInMonth(day) ? '${weekday.format(day)}, ${date.format(day)}' : null,
-      hasKeys: _keys.hasPrimaryFocus && day == lineDay,
-      cell: look != null
-          ? _titleCell(
-              day,
-              look: look,
-              rowHeight: rowHeight,
-              showsLine: _showsLine && day == lineDay,
-            )
-          : _barsCell(
-              day,
-              fit: fit!,
-              accent: accent,
-              cellStyle: cellStyle,
-              showsLine: _showsLine && day == lineDay,
-            ),
+      look: look!,
+      rowHeight: rowHeight,
+      showsLine: showsLine,
     );
+    Widget day(DateTime day) {
+      if (!_isInMonth(day)) {
+        return ExcludeSemantics(
+          child: IgnorePointer(
+            child: look != null
+                ? titleCell(day)
+                : _outsideBarsCell(
+                    day,
+                    theme: theme,
+                    accent: accent,
+                    cellStyle: cellStyle,
+                    weekendNumber: weekendNumber,
+                  ),
+          ),
+        );
+      }
+      final label = '${weekday.format(day)}, ${date.format(day)}';
+      return _LineFollower(
+        day: day,
+        line: _line,
+        builder: ({required hasKeys, required showsLine}) => _day(
+          day,
+          label,
+          hasKeys: hasKeys,
+          cell: look != null
+              ? titleCell(day, showsLine: showsLine)
+              : _barsCell(
+                  day,
+                  fit: fit!,
+                  accent: accent,
+                  cellStyle: cellStyle,
+                  showsLine: showsLine,
+                ),
+        ),
+      );
+    }
+
     return Column(
       children: [
         SizedBox(
@@ -381,8 +492,7 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
   }
 
   /// How the cells name their events where there is room for it in every one;
-  /// null where they have bars. By the six weeks a month can have and not by
-  /// its own, or turning it would change the look of the page.
+  /// null where they have bars.
   CalendarTitleLook? _titleLookIn(
     Size area,
     BuildContext context, {
@@ -399,7 +509,8 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
         DateTime.daysPerWeek;
     final scaler = MediaQuery.textScalerOf(context);
     if (cellWidth < CalendarCellMetrics.titleMinWidth(scaler) ||
-        area.height / 6 < CalendarCellMetrics.titleMinRowHeight(scaler)) {
+        area.height / CalendarCellMetrics.mostWeeks <
+            CalendarCellMetrics.titleMinRowHeight(scaler)) {
       return null;
     }
     return CalendarTitleLook.of(
@@ -450,30 +561,26 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     );
   }
 
-  static const double _barsBottomPadding = 4;
+  static const double _barsBottomPadding =
+      CalendarCellMetrics.barsBottomPadding;
 
-  /// [cell] of [day] with what it answers and says. A neighbour's, which has
-  /// no [label], does neither.
+  /// [cell] of a [day] of this month with what it answers and says. As in the
+  /// Calendar it is no button, for the names in it are.
   Widget _day(
     DateTime day,
-    String? label, {
+    String label, {
     required bool hasKeys,
     required Widget cell,
   }) {
-    if (label == null) {
-      return ExcludeSemantics(child: IgnorePointer(child: cell));
-    }
-    final canPick = widget.canPick(day);
+    final answers = _answers(day);
     return Semantics(
       container: true,
       identifier: OverviewMonthGrid.dayIdentifier(day),
       label: label,
-      button: true,
-      enabled: canPick,
       selected: day == widget.pickedDay ? true : null,
       focusable: hasKeys ? true : null,
       focused: hasKeys ? true : null,
-      onTap: canPick ? () => _press(day) : null,
+      onTap: answers ? () => _press(day) : null,
       child: SecondaryClickArea(
         onPressed: switch (widget.onDayMenu) {
           final onMenu? => (at) => onMenu(day, at),
@@ -481,7 +588,7 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
         },
         child: IgnorePointer(
           // Nor does the pointer light up what it cannot open.
-          ignoring: !canPick,
+          ignoring: !answers,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
@@ -528,6 +635,78 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     );
   }
 
+  /// The phone's cell of [day], at full strength: what of a neighbour's day
+  /// fades does not come here.
+  Widget _numberCell(
+    DateTime day, {
+    required Color accent,
+    required CalendarCellStyle cellStyle,
+    DayCellTint tint = DayCellTint.empty,
+    Color? fastingNumberColor,
+  }) => CalendarDayCell(
+    day: day,
+    isToday: day == widget.today,
+    isSelected: day == widget.pickedDay,
+    isOutside: false,
+    isWeekend: CalendarWeekend.isWeekend(day),
+    todayStyle: widget.appearance.todayStyle,
+    highlightWeekends: widget.appearance.highlightWeekends,
+    accent: accent,
+    tint: tint,
+    cellStyle: cellStyle,
+    fastingNumberColor: fastingNumberColor,
+  );
+
+  /// A neighbour's [day] among cells with bars, as [CalendarTitleCell] has it
+  /// among its own: today and the selection keep their marks. The phone's cell
+  /// fades a number to 2.2 : 1, over bars that say as much; here it is alone
+  /// in its cell, and is read.
+  Widget _outsideBarsCell(
+    DateTime day, {
+    required ThemeData theme,
+    required Color accent,
+    required CalendarCellStyle cellStyle,
+    required Color? weekendNumber,
+  }) {
+    if (day == widget.today || day == widget.pickedDay) {
+      return _numberCell(day, accent: accent, cellStyle: cellStyle);
+    }
+    Color fade(Color color) =>
+        color.withValues(alpha: color.a * CalendarCellMetrics.outsideTextAlpha);
+    final ground = widget.ground;
+    final own = CalendarWeekend.isWeekend(day) ? weekendNumber : null;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.only(top: CalendarDayCell.chipTop),
+        child: SizedBox.square(
+          dimension: CalendarDayCell.chipSize,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${day.day}',
+                maxLines: 1,
+                softWrap: false,
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  height: 1,
+                  fontWeight: FontWeight.w500,
+                  color: own == null
+                      ? fade(theme.colorScheme.onSurface)
+                      : MarkerContrast.atLeast(
+                          Color.alphaBlend(fade(own), ground),
+                          ground,
+                          ratio: MarkerContrast.textMinContrastRatio,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _barsCell(
     DateTime day, {
     required _BarsFit fit,
@@ -535,73 +714,71 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
     required CalendarCellStyle cellStyle,
     required bool showsLine,
   }) {
-    final isInMonth = _isInMonth(day);
-    final tint = isInMonth ? widget.tintFor(day) : DayCellTint.empty;
-    final bars = isInMonth ? widget.barsFor(day) ?? const <DayBar>[] : null;
-    final number = ExcludeSemantics(
-      child: CalendarDayCell(
-        day: day,
-        isToday: day == widget.today,
-        isSelected: day == widget.pickedDay,
-        isOutside: false,
-        isWeekend: CalendarWeekend.isWeekend(day),
-        todayStyle: widget.appearance.todayStyle,
-        highlightWeekends: widget.appearance.highlightWeekends,
-        accent: accent,
-        tint: tint,
-        cellStyle: cellStyle,
-        fastingNumberColor: isInMonth
-            ? widget.fastingNumberColorFor(day)
-            : null,
+    final scheme = Theme.of(context).colorScheme;
+    final tint = widget.tintFor(day);
+    final bars = widget.barsFor(day) ?? const <DayBar>[];
+    final corners = BorderRadius.circular(CalendarCellMetrics.barsFocusRadius);
+    final drawn = [
+      ExcludeSemantics(
+        child: _numberCell(
+          day,
+          accent: accent,
+          cellStyle: cellStyle,
+          tint: tint,
+          fastingNumberColor: widget.fastingNumberColorFor(day),
+        ),
       ),
-    );
-    return Align(
-      alignment: Alignment.topCenter,
-      child: SizedBox(
-        width: double.infinity,
-        height: fit.cellHeight,
-        child: bars == null
-            // The phone's cell fades a neighbour's number to 2.2 : 1. It has
-            // nothing under it here, and is read.
-            ? Opacity(
-                opacity: CalendarCellMetrics.outsideTextAlpha,
-                child: number,
-              )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  number,
-                  if (bars.isNotEmpty)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: fit.bottomPadding),
-                        child: CalendarDayBars(
-                          bars: bars,
-                          maxBars: fit.maxBars,
-                          style: widget.appearance.markerStyle,
-                          ground: CalendarDayBars.groundOn(
-                            widget.ground,
-                            tint.wash,
-                            cellStyle,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (showsLine)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(
-                          CalendarCellMetrics.barsFocusRadius,
-                        ),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: ShellMetrics.focusRingWidth,
-                        ),
-                      ),
-                    ),
-                ],
+      if (bars.isNotEmpty)
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: fit.bottomPadding),
+            child: CalendarDayBars(
+              bars: bars,
+              maxBars: fit.maxBars,
+              style: widget.appearance.markerStyle,
+              ground: CalendarDayBars.groundOn(
+                widget.ground,
+                tint.wash,
+                cellStyle,
               ),
+            ),
+          ),
+        ),
+      if (showsLine)
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(
+              color: scheme.primary,
+              width: ShellMetrics.focusRingWidth,
+            ),
+          ),
+        ),
+    ];
+    return _HoverArea(
+      builder: (isHovered) => Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: double.infinity,
+          height: fit.cellHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: corners,
+                  color: isHovered
+                      ? scheme.onSurface.withValues(
+                          alpha: CalendarCellMetrics.cellHover,
+                        )
+                      : null,
+                ),
+              ),
+              ...drawn,
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -675,4 +852,135 @@ class _OverviewMonthGridState extends State<OverviewMonthGrid> {
       child: column,
     );
   }
+}
+
+/// [day], built again only as the keys come to it or leave it.
+class _LineFollower extends StatefulWidget {
+  const _LineFollower({
+    required this.day,
+    required this.line,
+    required this.builder,
+  });
+
+  final DateTime day;
+
+  /// The grid's own, the same for as long as it stands.
+  final ValueListenable<_Line?> line;
+
+  final Widget Function({required bool hasKeys, required bool showsLine})
+  builder;
+
+  @override
+  State<_LineFollower> createState() => _LineFollowerState();
+}
+
+class _LineFollowerState extends State<_LineFollower> {
+  /// What the day was built with: the line where it is on it.
+  _Line? _built;
+
+  _Line? get _own => switch (widget.line.value) {
+    final line? when line.day == widget.day => line,
+    _ => null,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    widget.line.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    widget.line.removeListener(_follow);
+    super.dispose();
+  }
+
+  void _follow() {
+    if (_own != _built) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final own = _built = _own;
+    return widget.builder(
+      hasKeys: own != null,
+      showsLine: own?.isShown ?? false,
+    );
+  }
+}
+
+/// Tells its child whether the pointer is over it.
+class _HoverArea extends StatefulWidget {
+  const _HoverArea({required this.builder});
+
+  final Widget Function(bool isHovered) builder;
+
+  @override
+  State<_HoverArea> createState() => _HoverAreaState();
+}
+
+class _HoverAreaState extends State<_HoverArea> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _isHovered = true),
+    onExit: (_) => setState(() => _isHovered = false),
+    child: widget.builder(_isHovered),
+  );
+}
+
+/// Two fingers on the trackpad, or a drag, that go sideways past
+/// [CalendarCellMetrics.swipeDistance] before they go as far up or down: told
+/// of there and once, however far they go on.
+///
+/// Not a horizontal drag recognizer: with a mouse that one has the pointer
+/// from the second pixel on, and a click that shakes would pick no day.
+class _SwipeRecognizer extends OneSequenceGestureRecognizer {
+  _SwipeRecognizer()
+    : super(allowedButtonsFilter: (buttons) => buttons == kPrimaryButton);
+
+  /// Is given 1 for the month after, to which a swipe to the left goes, and -1
+  /// for the one before.
+  late ValueChanged<int> onSwipe;
+
+  Offset _moved = Offset.zero;
+
+  @override
+  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
+    super.addAllowedPointerPanZoom(event);
+    startTrackingPointer(event.pointer, event.transform);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    _moved += switch (event) {
+      PointerMoveEvent(:final localDelta) => localDelta,
+      PointerPanZoomUpdateEvent(:final localPanDelta) => localPanDelta,
+      _ => Offset.zero,
+    };
+    final Offset(:dx, :dy) = _moved;
+    if (math.max(dx.abs(), dy.abs()) <= CalendarCellMetrics.swipeDistance) {
+      stopTrackingIfPointerNoLongerDown(event);
+      return;
+    }
+    final isSideways = dx.abs() > dy.abs();
+    resolve(
+      isSideways ? GestureDisposition.accepted : GestureDisposition.rejected,
+    );
+    stopTrackingPointer(event.pointer);
+    if (isSideways) invokeCallback('onSwipe', () => onSwipe(dx < 0 ? 1 : -1));
+  }
+
+  @override
+  void rejectGesture(int pointer) => stopTrackingPointer(pointer);
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    resolve(GestureDisposition.rejected);
+    _moved = Offset.zero;
+  }
+
+  @override
+  String get debugDescription => 'month swipe';
 }

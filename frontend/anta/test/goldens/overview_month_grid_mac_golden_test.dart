@@ -155,6 +155,7 @@ class _Month extends StatelessWidget {
         onDayPicked: (_) {},
         onWholeMonth: () {},
         onMonthLeft: (_) {},
+        onMonthSwiped: (_) {},
         onMorePressed: (_) {},
         onEventPressed: (_, _) {},
         onEventMenu: (_, _, _) {},

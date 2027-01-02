@@ -16,6 +16,7 @@ import 'package:anta/models/day_bar.dart';
 import 'package:anta/models/day_cell_tint.dart';
 import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/services/day_titles_resolver.dart';
+import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/calendar_day_bars.dart';
 import 'package:anta/widgets/calendar_day_cell.dart';
 import 'package:anta/widgets/calendar_title_cell.dart';
@@ -77,6 +78,21 @@ void main() {
   late DateTime month;
   DateTime? picked;
 
+  /// The days a search or a filter has emptied since.
+  final emptied = <DateTime>{};
+  setUp(emptied.clear);
+
+  /// The months a slow host has still to turn to.
+  final waiting = <DateTime>[];
+  setUp(waiting.clear);
+
+  /// What the grid asked its host of the days.
+  final asked = <String>[];
+  setUp(asked.clear);
+
+  /// Changes what is the host's own.
+  late StateSetter change;
+
   String iso(DateTime day) => day.toIso8601String().substring(5, 10);
 
   Future<void> pump(
@@ -86,7 +102,10 @@ void main() {
     DateTime? today,
     CalendarAppearance appearance = const CalendarAppearance(),
     Map<DateTime, DayCellTint> tints = const {},
+    Map<DateTime, Color> fastingNumbers = const {},
     bool hasDayMenu = false,
+    bool isSlow = false,
+    bool isDark = false,
     double zoom = 1,
     Locale locale = const Locale('en'),
   }) async {
@@ -95,7 +114,8 @@ void main() {
     picked = null;
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
+        theme: isDark ? AppTheme.dark() : AppTheme.light(),
+        themeAnimationDuration: Duration.zero,
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -110,45 +130,73 @@ void main() {
                 SizedBox.fromSize(
                   size: size,
                   child: StatefulBuilder(
-                    builder: (context, setState) => OverviewMonthGrid(
-                      month: month,
-                      today: today ?? DateTime.utc(2030),
-                      pickedDay: picked,
-                      appearance: appearance,
-                      ground: Theme.of(context).colorScheme.pageGround,
-                      canPick: names.containsKey,
-                      titlesFor: (day) =>
-                          DayTitles(titles: [...?names[day]?.map(title)]),
-                      barsFor: (day) => [...?names[day]?.map(bar)],
-                      tintFor: (day) => tints[day] ?? DayCellTint.empty,
-                      fastingNumberColorFor: (_) => null,
-                      onDayPicked: (day) {
-                        told.add('pick ${iso(day)}');
-                        setState(() => picked = day);
-                      },
-                      onWholeMonth: () {
-                        told.add('whole month');
-                        setState(() => picked = null);
-                      },
-                      onMonthLeft: (day) {
-                        told.add('leave for ${iso(day)}');
-                        setState(() {
-                          month = DateTime.utc(day.year, day.month);
-                          picked = null;
-                        });
-                      },
-                      onMorePressed: (day) {
-                        told.add('more ${iso(day)}');
-                        setState(() => picked = day);
-                      },
-                      onEventPressed: (event, day) =>
-                          told.add('open ${event.title} ${iso(day)}'),
-                      onEventMenu: (event, day, _) =>
-                          told.add('menu of ${event.title} ${iso(day)}'),
-                      onDayMenu: hasDayMenu
-                          ? (day, _) => told.add('menu of ${iso(day)}')
-                          : null,
-                    ),
+                    builder: (context, setState) {
+                      change = setState;
+                      return OverviewMonthGrid(
+                        month: month,
+                        today: today ?? DateTime.utc(2030),
+                        pickedDay: picked,
+                        appearance: appearance,
+                        ground: Theme.of(context).colorScheme.pageGround,
+                        canPick: (day) =>
+                            names.containsKey(day) && !emptied.contains(day),
+                        titlesFor: (day) {
+                          asked.add('titles ${iso(day)}');
+                          return DayTitles(
+                            titles: [
+                              if (!emptied.contains(day))
+                                ...?names[day]?.map(title),
+                            ],
+                          );
+                        },
+                        barsFor: (day) => [
+                          if (!emptied.contains(day)) ...?names[day]?.map(bar),
+                        ],
+                        tintFor: (day) {
+                          asked.add('tint ${iso(day)}');
+                          return tints[day] ?? DayCellTint.empty;
+                        },
+                        fastingNumberColorFor: (day) => fastingNumbers[day],
+                        onDayPicked: (day) {
+                          told.add('pick ${iso(day)}');
+                          setState(() => picked = day);
+                        },
+                        onWholeMonth: () {
+                          told.add('whole month');
+                          setState(() => picked = null);
+                        },
+                        onMonthLeft: (day) {
+                          told.add('leave for ${iso(day)}');
+                          final to = DateTime.utc(day.year, day.month);
+                          if (isSlow) {
+                            waiting.add(to);
+                            return;
+                          }
+                          setState(() {
+                            month = to;
+                            picked = null;
+                          });
+                        },
+                        onMonthSwiped: (to) {
+                          told.add('swipe to ${to.year}-${iso(to)}');
+                          setState(() {
+                            month = to;
+                            picked = null;
+                          });
+                        },
+                        onMorePressed: (day) {
+                          told.add('more ${iso(day)}');
+                          setState(() => picked = day);
+                        },
+                        onEventPressed: (event, day) =>
+                            told.add('open ${event.title} ${iso(day)}'),
+                        onEventMenu: (event, day, _) =>
+                            told.add('menu of ${event.title} ${iso(day)}'),
+                        onDayMenu: hasDayMenu
+                            ? (day, _) => told.add('menu of ${iso(day)}')
+                            : null,
+                      );
+                    },
                   ),
                 ),
               ],
@@ -197,6 +245,45 @@ void main() {
       .widgetList<CalendarTitleCell>(find.byType(CalendarTitleCell))
       .where((cell) => cell.hasLine)
       .map((cell) => cell.day);
+
+  Future<void> turnTo(
+    WidgetTester tester,
+    DateTime to, {
+    DateTime? picks,
+  }) async {
+    change(() {
+      month = to;
+      picked = picks;
+    });
+    await tester.pump();
+  }
+
+  Color inkOf(WidgetTester tester, Finder number) =>
+      tester.renderObject<RenderParagraph>(number).text.style!.color!;
+
+  /// How [color] is told apart from the ground of the page.
+  double contrastOf(WidgetTester tester, Color color) {
+    final ground = Theme.of(tester.element(grid)).colorScheme.pageGround;
+    return MarkerContrast.contrastRatio(
+      Color.alphaBlend(color, ground).computeLuminance(),
+      ground.computeLuminance(),
+    );
+  }
+
+  /// The disc or the ring round a [number].
+  Iterable<Decoration> marksRound(WidgetTester tester, Finder number) => tester
+      .widgetList<DecoratedBox>(
+        find.ancestor(
+          of: number,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).shape == BoxShape.circle,
+          ),
+        ),
+      )
+      .map((box) => box.decoration);
 
   group('the month', () {
     for (final (name, month, weeks, first) in [
@@ -322,22 +409,20 @@ void main() {
             closeTo(0.65, 0.005),
           );
         } else {
-          CalendarDayCell drawn(DateTime day) => tester
+          // A cell of June alone is asked for its tint.
+          final tinted = tester
               .widgetList<CalendarDayCell>(find.byType(CalendarDayCell))
-              .firstWhere((cell) => cell.day == day);
-          expect(drawn(DateTime.utc(2025, 5, 31)).tint, DayCellTint.empty);
-          expect(drawn(day(10)).tint, tint);
+              .where((cell) => cell.tint != DayCellTint.empty);
+          expect(tinted.single.day, day(10));
+          expect(asked, isNot(contains('tint 05-31')));
           // The days of June that hold something.
           expect(find.byType(CalendarDayBars), findsNWidgets(3));
-          expect(
-            tester
-                .widget<Opacity>(
-                  find.ancestor(of: number, matching: find.byType(Opacity)),
-                )
-                .opacity,
-            0.65,
-          );
+          expect(inkOf(tester, number).a, closeTo(0.65, 0.005));
         }
+        expect(
+          find.descendant(of: grid, matching: find.byType(Opacity)),
+          findsNothing,
+        );
         for (final buttons in [kPrimaryButton, kSecondaryButton]) {
           await tester.tapAt(
             tester.getCenter(number),
@@ -350,6 +435,190 @@ void main() {
         expect(find.bySemanticsLabel('31'), findsNothing);
       });
     }
+
+    for (final size in [wide, narrow]) {
+      for (final isDark in [false, true]) {
+        testWidgets("at ${size.width}${isDark ? ' in dark' : ''} a "
+            "neighbour's number can be read, a weekend's in its colour too", (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            size: size,
+            from: july,
+            isDark: isDark,
+            appearance: const CalendarAppearance(highlightWeekends: true),
+          );
+          // Monday the 30th of June, and Sunday the 3rd of August.
+          final plain = inkOf(tester, find.text('30').first);
+          final weekend = inkOf(tester, find.text('3').last);
+          expect(contrastOf(tester, plain), greaterThanOrEqualTo(4.5));
+          expect(contrastOf(tester, weekend), greaterThanOrEqualTo(4.5));
+          expect(plain.a, closeTo(0.65, 0.005));
+          expect(
+            weekend.r - weekend.g,
+            greaterThan(0.1),
+            reason: 'it is still red',
+          );
+        });
+      }
+
+      testWidgets("at ${size.width} today and the picked day keep their marks "
+          "in a neighbour's cell", (tester) async {
+        final today = DateTime.utc(2025, 5, 31);
+        await pump(tester, size: size, today: day(10));
+        final own = find.descendant(
+          of: byDay(day(10)),
+          matching: find.text('10'),
+        );
+        final mark = marksRound(tester, own).toList();
+        final ink = inkOf(tester, own);
+        expect(mark, hasLength(1));
+
+        await pump(tester, size: size, today: today);
+        final number = find.text('31');
+        expect(marksRound(tester, number), mark);
+        expect(inkOf(tester, number), ink);
+        expect(
+          find.ancestor(of: number, matching: find.byType(Opacity)),
+          findsNothing,
+        );
+
+        await pump(tester, size: size);
+        await turnTo(tester, june, picks: today);
+        expect(
+          find.ancestor(of: number, matching: find.byType(Opacity)),
+          findsNothing,
+        );
+        if (size == wide) {
+          expect(cellOf(tester, today).isSelected, isTrue);
+        } else {
+          expect(marksRound(tester, number), hasLength(1));
+          expect(inkOf(tester, number).a, 1);
+        }
+      });
+
+      testWidgets('at ${size.width} a fast writes the number in its colour', (
+        tester,
+      ) async {
+        const violet = Color(0xFF6A1B9A);
+        await pump(
+          tester,
+          size: size,
+          fastingNumbers: {day(11): violet, DateTime.utc(2025, 5, 31): violet},
+        );
+        Finder numberOf(int of) =>
+            find.descendant(of: byDay(day(of)), matching: find.text('$of'));
+        expect(inkOf(tester, numberOf(11)), violet);
+        expect(inkOf(tester, numberOf(12)), isNot(violet));
+        expect(inkOf(tester, find.text('31')), isNot(violet));
+      });
+
+      testWidgets('at ${size.width} may have four weeks, or begin on a '
+          'Saturday', (tester) async {
+        await pump(tester, size: size, from: DateTime.utc(2027, 2));
+        final first = find.bySemanticsIdentifier('overview-day-2027-02-01');
+        final last = find.bySemanticsIdentifier('overview-day-2027-02-28');
+        final at = tester.getRect(grid);
+        expect(tester.getTopLeft(first), at.topLeft + const Offset(0, 24));
+        expect(
+          tester.getRect(last).bottomRight,
+          offsetMoreOrLessEquals(at.bottomRight, epsilon: 0.01),
+        );
+        expect(
+          tester.getSize(first).height,
+          closeTo((size.height - 24) / 4, 0.01),
+        );
+        expect(
+          find.byType(CalendarTitleCell),
+          size == wide ? findsNWidgets(28) : findsNothing,
+        );
+
+        await pump(
+          tester,
+          size: size,
+          appearance: const CalendarAppearance(
+            weekStart: CalendarWeekStart.saturday,
+          ),
+        );
+        expect(find.text('31'), findsOneWidget);
+        expect(
+          tester.getTopLeft(byDay(june)),
+          offsetMoreOrLessEquals(
+            at.topLeft + Offset(size.width / 7, 24),
+            epsilon: 0.01,
+          ),
+        );
+        expect(
+          tester.getSize(byDay(june)).height,
+          closeTo((size.height - 24) / 5, 0.01),
+        );
+      });
+
+      testWidgets('at ${size.width} its text grows no further than its rows '
+          'bear', (tester) async {
+        double scaleAt(double zoom) {
+          final cell = find.descendant(
+            of: byDay(day(20)),
+            matching: find.text('20'),
+          );
+          return MediaQuery.textScalerOf(tester.element(cell)).scale(10);
+        }
+
+        for (final (zoom, scaled) in [(1.3, 13.0), (2.0, 13.4)]) {
+          await pump(tester, size: size, zoom: zoom);
+          expect(tester.takeException(), isNull, reason: '$zoom');
+          expect(scaleAt(zoom), closeTo(scaled, 0.001));
+        }
+      });
+    }
+
+    testWidgets('has the numbers of its weeks over bars too', (tester) async {
+      await pump(
+        tester,
+        size: narrow,
+        appearance: const CalendarAppearance(showWeekNumbers: true),
+      );
+      expect(find.byType(CalendarTitleCell), findsNothing);
+      expect(tester.getTopLeft(byDay(day(2))).dx, 28);
+      for (var number = 22; number <= 27; number++) {
+        // The day of that number stands in a column of its own.
+        final inColumn = find
+            .text('$number')
+            .evaluate()
+            .where(
+              (text) => tester.getCenter(find.byWidget(text.widget)).dx < 28,
+            );
+        expect(inColumn, hasLength(1), reason: '$number');
+      }
+    });
+
+    testWidgets('has as many bars or dots as the appearance says and a row '
+        'holds', (tester) async {
+      CalendarDayBars busiest() => tester
+          .widgetList<CalendarDayBars>(find.byType(CalendarDayBars))
+          .firstWhere((strip) => strip.bars.length == 9);
+      for (final (style, most, drawn) in [
+        (CalendarMarkerStyle.bars, 1, 1),
+        (CalendarMarkerStyle.bars, 2, 2),
+        (CalendarMarkerStyle.dots, 2, 2),
+        (CalendarMarkerStyle.dots, 5, 5),
+      ]) {
+        final reason = '$style, $most';
+        await pump(
+          tester,
+          size: narrow,
+          appearance: CalendarAppearance(markerStyle: style, maxDayBars: most),
+        );
+        expect(tester.takeException(), isNull, reason: reason);
+        expect(busiest().style, style, reason: reason);
+        expect(busiest().maxBars, drawn, reason: reason);
+        final strip = tester.getRect(find.byWidget(busiest()));
+        final row = tester.getRect(byDay(day(20)));
+        expect(strip.top, greaterThanOrEqualTo(row.top + 38), reason: reason);
+        expect(strip.bottom, lessThanOrEqualTo(row.bottom), reason: reason);
+      }
+    });
 
     testWidgets('marks today and the picked day', (tester) async {
       await pump(tester, today: day(18));
@@ -380,6 +649,50 @@ void main() {
         await pump(tester, size: size);
         await click(tester, day(11));
         expect(told, isEmpty);
+      });
+
+      testWidgets('at ${size.width} lets the picked day go that has been '
+          'emptied since, and then has nothing to pick', (tester) async {
+        await pump(tester, size: size);
+        await click(tester, day(10));
+        change(() => emptied.add(day(10)));
+        await tester.pump();
+        final data = spoken(tester, day(10));
+        expect(data.flagsCollection.isSelected, Tristate.isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        await click(tester, day(10));
+        await click(tester, day(10));
+        expect(told, ['pick 06-10', 'whole month']);
+      });
+
+      testWidgets('at ${size.width} lights up what it can pick and nothing '
+          'else', (tester) async {
+        await pump(tester, size: size);
+        final scheme = Theme.of(tester.element(grid)).colorScheme;
+        final lit = find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).color ==
+                  scheme.onSurface.withValues(alpha: 0.04),
+        );
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(byDay(day(18))));
+        await tester.pump();
+        expect(lit, findsOneWidget);
+        expect(
+          find.descendant(of: byDay(day(18)), matching: lit),
+          findsOneWidget,
+        );
+        for (final at in [
+          tester.getCenter(byDay(day(11))),
+          tester.getCenter(find.text('31')),
+        ]) {
+          await mouse.moveTo(at);
+          await tester.pump();
+          expect(lit, findsNothing);
+        }
       });
 
       testWidgets('at ${size.width} a right click is for the day, where the '
@@ -439,13 +752,122 @@ void main() {
     });
   });
 
-  group('the keys', () {
-    /// From the field over the grid.
-    Future<void> tabIn(WidgetTester tester) async {
-      await tester.showKeyboard(find.byType(TextField));
-      await press(tester, LogicalKeyboardKey.tab);
+  /// From the field over the grid.
+  Future<void> tabIn(WidgetTester tester) async {
+    await tester.showKeyboard(find.byType(TextField));
+    await press(tester, LogicalKeyboardKey.tab);
+  }
+
+  group('a swipe', () {
+    /// Two fingers on the trackpad that go [by], and before it [first].
+    Future<void> swipe(
+      WidgetTester tester,
+      Offset by, {
+      Offset first = Offset.zero,
+    }) async {
+      final fingers = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      final at = tester.getCenter(grid);
+      await fingers.panZoomStart(at);
+      await fingers.panZoomUpdate(at, pan: first);
+      for (var step = 1; step <= 4; step++) {
+        await fingers.panZoomUpdate(at, pan: first + by * (step / 4));
+      }
+      await fingers.panZoomEnd();
+      await tester.pump();
     }
 
+    for (final size in [wide, narrow]) {
+      testWidgets('at ${size.width} to the left brings the next month, to the '
+          'right the one before, once and without a slide', (tester) async {
+        await pump(tester, size: size);
+        await swipe(tester, const Offset(-300, 20));
+        expect(told, ['swipe to 2025-07-01']);
+        expect(find.bySemanticsLabel('July 2025'), findsOneWidget);
+        expect(tester.hasRunningAnimations, isFalse);
+        await swipe(tester, const Offset(300, 20));
+        await swipe(tester, const Offset(60, 0));
+        expect(told.skip(1), ['swipe to 2025-06-01', 'swipe to 2025-05-01']);
+
+        told.clear();
+        await pump(tester, size: size);
+        for (final by in [-100.0, 100.0]) {
+          await tester.dragFrom(
+            tester.getCenter(grid),
+            Offset(by, 0),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+        }
+        expect(told, ['swipe to 2025-07-01', 'swipe to 2025-06-01']);
+      });
+    }
+
+    testWidgets('that goes no further than 50, or more up or down than '
+        'sideways, is none', (tester) async {
+      await pump(tester);
+      await swipe(tester, const Offset(-50, 0));
+      await swipe(tester, const Offset(-60, 61));
+      await swipe(tester, const Offset(60, -300));
+      await swipe(tester, const Offset(-400, 0), first: const Offset(0, 60));
+      expect(told, isEmpty);
+      await swipe(tester, const Offset(-51, 50));
+      expect(told, ['swipe to 2025-07-01']);
+    });
+
+    testWidgets('stays in the years the calendar has', (tester) async {
+      await pump(tester, from: CalendarBounds.earliest);
+      await swipe(tester, const Offset(100, 0));
+      expect(told, isEmpty);
+      await swipe(tester, const Offset(-100, 0));
+      expect(told, ['swipe to 1900-02-01']);
+
+      told.clear();
+      await pump(tester, from: DateTime.utc(2100, 12));
+      await swipe(tester, const Offset(-100, 0));
+      expect(told, isEmpty);
+      await swipe(tester, const Offset(100, 0));
+      expect(told, ['swipe to 2100-11-01']);
+    });
+
+    testWidgets('that begins on a name opens nothing, and a click that shakes '
+        'is a click', (tester) async {
+      await pump(tester);
+      await tester.drag(
+        find.text('Swim'),
+        const Offset(-80, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(told, ['swipe to 2025-07-01']);
+
+      told.clear();
+      await pump(tester);
+      final mouse = await tester.startGesture(
+        tester.getRect(byDay(day(10))).bottomCenter - const Offset(0, 6),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveBy(const Offset(12, 0));
+      await mouse.up();
+      expect(told, ['pick 06-10']);
+    });
+
+    testWidgets('leaves the keys where a month the host turned has them', (
+      tester,
+    ) async {
+      await pump(tester, today: DateTime.utc(2025, 7, 9));
+      await tabIn(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(lines(tester), [day(8)]);
+      await swipe(tester, const Offset(-100, 0));
+      expect(lines(tester), [DateTime.utc(2025, 7, 9)]);
+      await swipe(tester, const Offset(-100, 0));
+      expect(lines(tester), [DateTime.utc(2025, 8)]);
+    });
+  });
+
+  group('the keys', () {
     testWidgets('stop once, on today, else on the first of the month', (
       tester,
     ) async {
@@ -521,6 +943,200 @@ void main() {
       expect(lines(tester), [DateTime.utc(2025, 7, 2)]);
     });
 
+    testWidgets('come back to the day they left, whether the host turns at '
+        'once or a frame later each time', (tester) async {
+      await pump(tester, today: day(18));
+      await turnTo(tester, june, picks: day(30));
+      await turnTo(tester, june);
+      await tabIn(tester);
+      expect(lines(tester), [day(30)]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(month, june);
+      expect(lines(tester), [day(30)]);
+
+      told.clear();
+      await pump(tester, today: day(18), isSlow: true);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(lines(tester), isEmpty, reason: 'the day is not there yet');
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(told, ['leave for 07-01', 'leave for 06-30']);
+      expect(waiting, [july, june]);
+      for (final to in waiting) {
+        await turnTo(tester, to);
+      }
+      expect(lines(tester), [day(30)]);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(lines(tester), [day(29)]);
+    });
+
+    testWidgets('pick nothing while the month is still to turn', (
+      tester,
+    ) async {
+      await pump(tester, today: day(18), isSlow: true);
+      await tabIn(tester);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(told, ['leave for 07-01']);
+      await turnTo(tester, july);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(told, ['leave for 07-01', 'pick 07-01']);
+    });
+
+    testWidgets('follow a month the host turns and a day it picks', (
+      tester,
+    ) async {
+      await pump(tester, today: day(18));
+      await tabIn(tester);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await turnTo(tester, july);
+      expect(lines(tester), [july]);
+      await turnTo(tester, june);
+      expect(lines(tester), [day(18)], reason: 'the 19th is forgotten');
+
+      await turnTo(tester, june, picks: day(10));
+      expect(lines(tester), [day(10)]);
+      await turnTo(tester, june);
+      expect(lines(tester), [day(10)]);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(lines(tester), [day(11)]);
+      expect(told, isEmpty);
+    });
+
+    testWidgets('come back as they were from a menu or a panel', (
+      tester,
+    ) async {
+      await pump(tester, today: day(18));
+      Future<void> openAndClose() async {
+        final page = tester.element(grid);
+        showDialog<void>(
+          context: page,
+          builder: (_) => const Dialog(child: TextField(autofocus: true)),
+        );
+        await tester.pumpAndSettle();
+        expect(lines(tester), isEmpty);
+        Navigator.of(page).pop();
+        await tester.pumpAndSettle();
+      }
+
+      await tabIn(tester);
+      await openAndClose();
+      expect(lines(tester), [day(18)]);
+
+      await click(tester, day(10));
+      await openAndClose();
+      expect(lines(tester), isEmpty, reason: 'they came by a click');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(lines(tester), [day(11)]);
+    });
+
+    testWidgets('let the picked day go by Return that has been emptied since', (
+      tester,
+    ) async {
+      await pump(tester, today: day(18));
+      await tabIn(tester);
+      await press(tester, LogicalKeyboardKey.enter);
+      change(() => emptied.add(day(18)));
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(told, ['pick 06-18', 'whole month']);
+    });
+
+    testWidgets('held down pick once, and let go once', (tester) async {
+      await pump(tester, today: day(18));
+      await tabIn(tester);
+      for (final (key, tells) in [
+        (LogicalKeyboardKey.enter, 'pick 06-18'),
+        (LogicalKeyboardKey.escape, 'whole month'),
+      ]) {
+        told.clear();
+        expect(await tester.sendKeyDownEvent(key), isTrue);
+        await tester.pump();
+        expect(await tester.sendKeyRepeatEvent(key), isTrue);
+        expect(await tester.sendKeyRepeatEvent(key), isTrue);
+        await tester.sendKeyUpEvent(key);
+        expect(told, [tells]);
+      }
+      // The next one is the page's again, and its repeats.
+      const escape = LogicalKeyboardKey.escape;
+      expect(await tester.sendKeyDownEvent(escape), isFalse);
+      expect(await tester.sendKeyRepeatEvent(escape), isFalse);
+      await tester.sendKeyUpEvent(escape);
+    });
+
+    testWidgets('go back out by Shift and Tab', (tester) async {
+      await pump(tester, today: day(18));
+      await tabIn(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(lines(tester), isEmpty);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('with Shift, Control or Alt are not the grid\'s', (
+      tester,
+    ) async {
+      await pump(tester, today: day(18));
+      await tabIn(tester);
+      for (final modifier in [
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.altLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        for (final key in [
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.enter,
+        ]) {
+          expect(
+            await tester.sendKeyEvent(key),
+            isFalse,
+            reason: '${modifier.keyLabel} ${key.keyLabel}',
+          );
+        }
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pump();
+        expect(lines(tester), [day(18)], reason: modifier.keyLabel);
+      }
+      expect(told, isEmpty);
+    });
+
+    for (final size in [wide, narrow]) {
+      testWidgets('at ${size.width} a step builds the two days it is between '
+          'and nothing else', (tester) async {
+        await pump(tester, size: size, today: day(18));
+        await tabIn(tester);
+        final look = size == wide ? cellOf(tester, day(18)).look : null;
+        asked.clear();
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(
+          asked,
+          unorderedEquals([
+            for (final day in ['06-18', '06-19']) ...[
+              if (size == wide) 'titles $day',
+              'tint $day',
+            ],
+          ]),
+        );
+        if (size == wide) {
+          expect(lines(tester), [day(19)]);
+          expect(cellOf(tester, day(19)).look, same(look));
+        }
+      });
+    }
+
     testWidgets('stay in the years the calendar has', (tester) async {
       final last = CalendarBounds.latest;
       await pump(
@@ -532,6 +1148,14 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowRight);
       expect(told, isEmpty);
       expect(lines(tester), [last]);
+
+      final first = CalendarBounds.earliest;
+      await pump(tester, from: first, today: first);
+      await tabIn(tester);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(told, isEmpty);
+      expect(lines(tester), [first]);
     });
 
     testWidgets('are the grid\'s after a click, from that day on and without '
@@ -581,26 +1205,55 @@ void main() {
       ('de', 'Juni 2025', 'Dienstag, 10. Juni 2025'),
       ('ro', 'iunie 2025', 'marți, 10 iunie 2025'),
     ]) {
-      testWidgets('in $locale the month, and each day as a button with its '
-          'date', (tester) async {
+      testWidgets('in $locale the month, and each day by its date, as no '
+          'button, to be tapped where it can be picked', (tester) async {
         for (final size in [wide, narrow]) {
           await pump(tester, size: size, locale: Locale(locale));
           expect(find.bySemanticsLabel(name), findsOneWidget);
           final data = spoken(tester, day(10));
           expect(data.label, label);
-          expect(data.flagsCollection.isButton, isTrue);
-          expect(data.flagsCollection.isEnabled, Tristate.isTrue);
           expect(data.hasAction(SemanticsAction.tap), isTrue);
           final empty = spoken(tester, day(11));
-          expect(empty.flagsCollection.isEnabled, Tristate.isFalse);
           expect(empty.hasAction(SemanticsAction.tap), isFalse);
+          expect(empty.flagsCollection.isSelected, Tristate.none);
+          for (final day in [data, empty]) {
+            expect(day.flagsCollection.isButton, isFalse);
+            // Neither on nor off, which a reader would say.
+            expect(day.flagsCollection.isEnabled, Tristate.none);
+          }
         }
       });
     }
 
+    testWidgets('the names and the count of a day, as buttons of their own', (
+      tester,
+    ) async {
+      await pump(tester);
+      for (final (name, tells) in [
+        (RegExp('^Swim'), 'open Swim 06-10'),
+        (RegExp('more'), 'more 06-20'),
+      ]) {
+        final node = find.semantics.byLabel(name);
+        expect(
+          node.evaluate().single.getSemanticsData().flagsCollection.isButton,
+          isTrue,
+        );
+        tester.semantics.tap(node);
+        expect(told.last, tells);
+      }
+    });
+
     testWidgets('the picked day is selected, and the one with the keys has '
         'the focus', (tester) async {
-      await pump(tester, size: narrow);
+      await pump(tester, size: narrow, today: day(18));
+      await tabIn(tester);
+      for (final (at, before) in [(18, 17), (19, 18)]) {
+        final data = spoken(tester, day(at)).flagsCollection;
+        expect(data.isFocused, Tristate.isTrue);
+        final other = spoken(tester, day(before)).flagsCollection;
+        expect(other.isFocused, Tristate.none);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+      }
       tester.semantics.tap(find.semantics.byLabel('Tuesday, June 10, 2025'));
       await tester.pump();
       expect(told, ['pick 06-10']);

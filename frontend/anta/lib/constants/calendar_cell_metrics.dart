@@ -4,8 +4,20 @@ import 'package:flutter/painting.dart';
 /// `docs/macos-calendar-spec.md`.
 ///
 /// Plain constants, like `ShellMetrics`: nothing here is drawn outside the Mac
-/// layout. The phone's cell keeps its numbers on `CalendarDayCell`.
+/// layout but [barsBottomPadding]. The phone's cell keeps its numbers on
+/// `CalendarDayCell`.
 abstract final class CalendarCellMetrics {
+  /// The most weeks a month has. Its cells have names or bars by these and not
+  /// by its own, or turning it would change the look of the page.
+  static const int mostWeeks = 6;
+
+  /// Between a cell's bars and its bottom edge, in the phone's grid too.
+  static const double barsBottomPadding = 4;
+
+  /// How far a swipe goes sideways before it turns the Overview's month: clear
+  /// of a click that shakes, and short for two fingers.
+  static const double swipeDistance = 50;
+
   /// The weekdays over the grid.
   static const double weekdayRowHeight = 24;
   static const double weekdayTextSize = 11;

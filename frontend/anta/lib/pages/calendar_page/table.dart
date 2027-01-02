@@ -317,7 +317,8 @@ class _CalendarTable extends StatelessWidget {
   }
 
   /// Between a cell's markers and its bottom edge.
-  static const double _markersBottomPadding = 4;
+  static const double _markersBottomPadding =
+      CalendarCellMetrics.barsBottomPadding;
 
   /// [child] in a cell of [cellHeight] at the top of its row, or of all of it.
   static Widget _atTop(double? cellHeight, Widget child) => cellHeight == null
