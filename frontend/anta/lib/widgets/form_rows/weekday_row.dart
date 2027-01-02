@@ -16,7 +16,9 @@ class FormWeekdayRow extends FormDividedRow {
 
   /// Called with the tapped day. Null takes no tap and changes nothing in
   /// how the row is drawn, for a copy that only sizes a slot; a row the form
-  /// has switched off passes [enabled] false.
+  /// has switched off passes [enabled] false. On a live row it may not turn null
+  /// while [enabled] stays true: the ink of a circle would report its new state
+  /// while it is being built, and the Mac's circle builds again at each report.
   final ValueChanged<int>? onToggle;
 
   /// False draws the circles at the disabled opacity with no ink and no tap,

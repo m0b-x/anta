@@ -15,6 +15,7 @@ import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/utils/marker_contrast.dart';
 import 'package:anta/widgets/event_avatar.dart';
 import 'package:anta/widgets/form_menu_item.dart';
+import 'package:anta/widgets/focus_ring.dart';
 import 'package:anta/widgets/form_rows.dart';
 import 'package:anta/widgets/settings_reorder.dart';
 import 'package:anta/widgets/value_change_highlight.dart';
@@ -8698,6 +8699,29 @@ void main() {
         expect(hasKeys(tester, 'Opens'), isTrue);
       });
 
+      testWidgets('finds the only control of a context, whatever it is drawn '
+          'among', (tester) async {
+        late BuildContext round;
+        await pumpUnderField(
+          tester,
+          Builder(
+            builder: (context) {
+              round = context;
+              return Stack(
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('Opens')),
+                  const Text('3'),
+                  const TextButton(onPressed: null, child: Text('Off')),
+                ],
+              );
+            },
+          ),
+        );
+        settleFormFocus(round);
+        await tester.pump();
+        expect(hasKeys(tester, 'Opens'), isTrue);
+      });
+
       testWidgets('leaves them where they are for a row with a button and no '
           'well of its own', (tester) async {
         late BuildContext row;
@@ -8706,11 +8730,13 @@ void main() {
           Builder(
             builder: (context) {
               row = context;
-              return Row(
-                children: [
-                  const Expanded(child: Text('Opens')),
-                  TextButton(onPressed: () {}, child: const Text('Clear')),
-                ],
+              return ListTile(
+                title: const Text('Opens'),
+                onTap: () {},
+                trailing: TextButton(
+                  onPressed: () {},
+                  child: const Text('Clear'),
+                ),
               );
             },
           ),
@@ -8718,6 +8744,54 @@ void main() {
         settleFormFocus(row);
         await tester.pump();
         expect(field.hasFocus, isTrue);
+      });
+
+      testWidgets('takes them from a button within the well that opened', (
+        tester,
+      ) async {
+        var cleared = 0;
+        var opened = 0;
+        await pumpUnderField(
+          tester,
+          FocusRing(
+            child: Builder(
+              builder: (well) => InkWell(
+                onTap: () {
+                  opened++;
+                  showFormSheet<void>(
+                    well,
+                    anchor: well,
+                    kind: FormSheetKind.subSheet,
+                    builder: (_) => const Text('A window'),
+                  );
+                },
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('Opens')),
+                    TextButton(
+                      onPressed: () => cleared++,
+                      child: const Text('Clear'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        Focus.of(tester.element(find.text('Clear'))).requestFocus();
+        await tester.pump();
+        expect(hasKeys(tester, 'Clear'), isTrue);
+
+        await tester.tap(find.text('Opens'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.text('A window'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('A window'), findsNothing);
+        expect(hasKeys(tester, 'Opens'), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect((opened, cleared), (2, 0));
       });
     });
   });

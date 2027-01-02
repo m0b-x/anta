@@ -191,13 +191,15 @@ class _TimePadSheetState extends State<TimePadSheet> {
       _entry!.canFinish ? () => _apply((entry) => entry.finish()) : null;
 
   /// Whether nothing of a time was given. To have gone to the minutes is not to
-  /// have given any.
+  /// have given any, and while the pad asks for AM or PM the time is not given
+  /// yet: Done takes the half it suggests, a click outside takes none.
   bool get _isClean {
     final entry = _entry!;
-    return !entry.hourTouched &&
-        !entry.periodChosen &&
-        entry.minuteTyped.isEmpty &&
-        entry.pending.isEmpty;
+    return entry.awaitingPeriod ||
+        !entry.hourTouched &&
+            !entry.periodChosen &&
+            entry.minuteTyped.isEmpty &&
+            entry.pending.isEmpty;
   }
 
   /// Whether the key pressed is not the pad's on the Mac, where one with ⌘, ⌃ or
@@ -217,10 +219,6 @@ class _TimePadSheetState extends State<TimePadSheet> {
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter;
     if (_isCommand(isEnter: isEnter)) return KeyEventResult.ignored;
-    // The ↩ that opened the pad from its row may still be down.
-    if (MacLayout.active && isEnter && event is KeyRepeatEvent) {
-      return KeyEventResult.handled;
-    }
     final digit = _digitKeys[key];
     final TimePadEntry Function(TimePadEntry entry)? step;
     if (digit != null) {
@@ -239,6 +237,14 @@ class _TimePadSheetState extends State<TimePadSheet> {
       step = (entry) => entry.pressPeriod(TimePadPeriod.pm);
     } else {
       step = null;
+    }
+    // A key held down does one thing on the Mac, and ⌫ alone goes on. Space is
+    // no key of the pad's, but of the control that Tab reached.
+    if (MacLayout.active &&
+        event is KeyRepeatEvent &&
+        key != LogicalKeyboardKey.backspace &&
+        (step != null || key == LogicalKeyboardKey.space)) {
+      return KeyEventResult.handled;
     }
     if (step == null) return KeyEventResult.ignored;
     _apply(step, haptic: false);

@@ -579,7 +579,7 @@ class FormHeaderTextButton extends StatelessWidget {
         fontSize: FormMetrics.headerActionFontSize,
         fontWeight: isInHeader
             ? FormMetrics.headerActionFontWeight
-            : FontWeight.w500,
+            : FormMetrics.headerActionPhoneFontWeight,
       );
 
   @override
@@ -603,7 +603,7 @@ class FormHeaderTextButton extends StatelessWidget {
           0,
           isInHeader
               ? FormMetrics.headerActionHeight
-              : kMinInteractiveDimension,
+              : FormMetrics.headerActionPhoneHeight,
         ),
         padding: FormMetrics.headerActionPadding,
         // macOS's own is compact, which would take 8 off the height.

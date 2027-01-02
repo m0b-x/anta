@@ -245,6 +245,18 @@ class FormPanelRoute<T> extends PopupRoute<T> {
   @override
   Duration get transitionDuration => ShellMetrics.panelFade;
 
+  @override
+  void install() {
+    super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didComplete(T? result) {
+    FormPrimaryKeys._keepRepeatsOfPress();
+    super.didComplete(result);
+  }
+
   /// Names the barrier. An identifier makes a container, and a barrier hides
   /// what is behind it from a screen reader only as far as the nearest one,
   /// so the window is blocked again from outside.
@@ -408,9 +420,11 @@ Future<T?>? _showPopover<T>(
 ///
 /// It is the anchor's own control and never one that stands in it beside others:
 /// a row whose Clear or whose switch had the keys would lose its value at ↩ or
-/// flip at Space. So it is the well that [FocusRing] marks in the anchor, or the
-/// control round it, or the only one there is. A node round it that holds other
-/// controls is no control, but a sheet or a page that listens for keys.
+/// flip at Space; nor does it stay with that one where that one had them. So it
+/// is the well that [FocusRing] marks in the anchor, or the control round it, or
+/// the only thing in it that can have the keys, whatever it is drawn in. A node
+/// round it that holds other controls is no control, but a sheet or a page that
+/// listens for keys.
 void giveKeysTo(BuildContext anchor) {
   if (!anchor.mounted) return;
   final inside = [
@@ -418,34 +432,27 @@ void giveKeysTo(BuildContext anchor) {
       anchor,
       createDependency: false,
     ).traversalDescendants)
-      if (_standsIn(anchor, node) case final isAlone?)
-        (node: node, isAlone: isAlone),
+      if (_standsIn(anchor, node)) node,
   ];
   final around = Focus.maybeOf(anchor, createDependency: false);
   final isAroundControl =
       around != null &&
       (_isWell(around) || around.traversalDescendants.isEmpty);
   final control =
-      inside.where((found) => _isWell(found.node)).firstOrNull?.node ??
+      inside.where(_isWell).firstOrNull ??
       (isAroundControl ? around : null) ??
-      inside.where((found) => found.isAlone).firstOrNull?.node;
-  if (control == null || control.hasFocus) return;
+      inside.singleOrNull;
+  if (control == null || control.hasPrimaryFocus) return;
   control.requestFocus();
 }
 
-/// Whether [node] is the only thing at its place in [anchor], null where it is
-/// not in it at all.
-bool? _standsIn(BuildContext anchor, FocusNode node) {
+bool _standsIn(BuildContext anchor, FocusNode node) {
   var isIn = false;
-  var isAlone = true;
   node.context?.visitAncestorElements((element) {
     isIn = identical(element, anchor);
-    if (element.widget case MultiChildRenderObjectWidget(:final children)) {
-      isAlone = isAlone && children.length < 2;
-    }
     return !isIn;
   });
-  return isIn ? isAlone : null;
+  return isIn;
 }
 
 /// Whether [node] is the one a [FocusRing] marks: not a button beside it, nor a
@@ -824,6 +831,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   @override
   void install() {
     super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
     _stack.add(this);
     _place.value = null;
     if (_below case final below?) {
@@ -848,6 +856,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (_leaving == null) _open?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
+    FormPrimaryKeys._keepRepeatsOfPress();
     super.didComplete(result);
   }
 
@@ -1156,6 +1165,23 @@ class FormPrimaryKeys {
       }
     }
     return KeyEventResult.handled;
+  }
+
+  /// The keys that press a control.
+  static final _presses = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  /// [_keepRepeatsOf] the press that is down as a sheet opens or closes: the
+  /// keys go to another control then, and the one press would be that one's
+  /// too. A row whose sheet ↩ has just closed would open it again.
+  static void _keepRepeatsOfPress() {
+    final keyboard = HardwareKeyboard.instance;
+    for (final key in keyboard.physicalKeysPressed) {
+      if (_presses.contains(keyboard.lookUpLayout(key))) _keepRepeatsOf(key);
+    }
   }
 
   /// Takes the repeats of the [key] that called the action until it is up, by a

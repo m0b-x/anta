@@ -70,9 +70,15 @@ abstract final class FormMetrics {
 
   /// How high the header's action is, a text or a filled one: the phone's
   /// touch target, a toolbar button's height on the Mac.
-  static double get headerActionHeight => MacLayout.active ? 28 : 48;
+  static double get headerActionHeight =>
+      MacLayout.active ? 28 : headerActionPhoneHeight;
   static FontWeight get headerActionFontWeight =>
-      MacLayout.active ? FontWeight.w600 : FontWeight.w500;
+      MacLayout.active ? FontWeight.w600 : headerActionPhoneFontWeight;
+
+  /// The phone's, which the same button has on the Mac too where it stands
+  /// outside a header.
+  static const double headerActionPhoneHeight = 48;
+  static const FontWeight headerActionPhoneFontWeight = FontWeight.w500;
 
   /// Beside the word of a filled action on the Mac, a form's Save; the phone's
   /// has Material's own.
