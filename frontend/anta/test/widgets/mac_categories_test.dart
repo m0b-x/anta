@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse, Tristate;
 
-import 'package:drift/drift.dart' show TransactionExecutor;
+import 'package:drift/drift.dart'
+    show BatchedStatements, QueryExecutor, TransactionExecutor;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -288,6 +289,57 @@ void main() {
       await tester.pump(const Duration(milliseconds: 10));
       each?.call();
     }
+  }
+
+  /// My rows from the top down.
+  List<String> shownOrder(WidgetTester tester) {
+    final rows = find.byType(ContentRowShell);
+    final ids = [
+      for (final row in tester.widgetList<ContentRowShell>(rows)) row.flat!.id,
+    ];
+    final tops = {
+      for (final (index, id) in ids.indexed)
+        id: tester.getTopLeft(rows.at(index)).dy,
+    };
+    return ids..sort((a, b) => tops[a]!.compareTo(tops[b]!));
+  }
+
+  Future<List<String>> storedOrder(WidgetTester tester) async => [
+    for (final row in [
+      ...(await tester.runAsync(db.calendarCategoryDao.getAll))!,
+    ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+      row.id,
+  ];
+
+  /// Moves the row [id] a step down by its menu, without the pointer: ⌃↩ on
+  /// it, then ↓ to the item, then Return.
+  Future<void> moveDownByKeys(WidgetTester tester, String id) async {
+    for (var i = 0; ringed(tester) != id; i++) {
+      expect(i, lessThan(20), reason: 'the arrows come to the row');
+      await press(
+        tester,
+        i == 0 ? LogicalKeyboardKey.home : LogicalKeyboardKey.arrowDown,
+      );
+    }
+    await press(
+      tester,
+      LogicalKeyboardKey.enter,
+      held: LogicalKeyboardKey.controlLeft,
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    final item = tester.element(
+      find.byWidgetPredicate(
+        (row) =>
+            row is FormMenuItemRow &&
+            row.identifier == SemanticsIds.categoryMenuDown,
+      ),
+    );
+    for (var i = 0; !Focus.of(item).hasFocus; i++) {
+      expect(i, lessThan(10), reason: 'the arrows come to the item');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+    }
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   Future<void> dragDown(WidgetTester tester, String id) async {
@@ -774,6 +826,65 @@ void main() {
       await tester.pumpAndSettle();
       expect(isItemOn(tester, SemanticsIds.categoryMenuUp), isFalse);
       expect(isItemOn(tester, SemanticsIds.categoryMenuDown), isTrue);
+    });
+
+    testWidgets('keeps every step of three, the third made while the second '
+        'is still on its way', (tester) async {
+      await pump(tester);
+      final before = order();
+      final moved = before.first;
+      var steps = 0;
+      void stands() => expect(
+        shownOrder(tester).indexOf(moved),
+        steps,
+        reason: 'no frame shows an order older than the last step',
+      );
+
+      Future<void> stepDown() async {
+        await moveDownByKeys(tester, moved);
+        steps++;
+        await tester.pump();
+        stands();
+      }
+
+      final first = hold();
+      await stepDown();
+      await stepDown();
+      await drain(tester);
+      final second = hold();
+      first.complete();
+      await drain(tester, each: stands);
+      expect(order().indexOf(moved), 1, reason: 'the first is stored alone');
+      await stepDown();
+      second.complete();
+      await drain(tester, each: stands);
+      await settle(tester);
+      stands();
+      final now = before
+        ..remove(moved)
+        ..insert(3, moved);
+      expect(order(), now);
+      expect(await storedOrder(tester), now);
+      expect(shownOrder(tester), now);
+    });
+
+    testWidgets('that the store refuses is taken back, and said', (
+      tester,
+    ) async {
+      await pump(tester);
+      final before = order();
+      statements.refusesBatches = true;
+      await moveDownByKeys(tester, before.first);
+      await settle(tester);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      expect(shownOrder(tester), before);
+      expect(await storedOrder(tester), before);
+
+      statements.refusesBatches = false;
+      await moveDownByKeys(tester, before.first);
+      await settle(tester);
+      expect(order().indexOf(before.first), 1, reason: 'the page goes on');
+      expect(shownOrder(tester), order());
     });
   });
 
@@ -1673,6 +1784,15 @@ void main() {
 /// The store of a case, which ends no write while there is a [gate].
 class _Store extends StatementCounter {
   Completer<void>? gate;
+
+  /// Whether a new order, the page's one batch, is refused.
+  bool refusesBatches = false;
+
+  @override
+  Future<void> runBatched(QueryExecutor executor, BatchedStatements batch) =>
+      refusesBatches
+      ? Future.error(StateError('the disk is full'))
+      : super.runBatched(executor, batch);
 
   @override
   Future<void> commitTransaction(TransactionExecutor inner) async {

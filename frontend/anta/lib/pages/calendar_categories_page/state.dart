@@ -101,6 +101,12 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
   /// beside it.
   final Map<String, GlobalKey> _partnerRows = {};
 
+  /// The orders handed to the service and not answered yet. While there is one
+  /// the store's order may be older than the one on screen, and is not taken:
+  /// the next step is built on what is on screen and written as the whole
+  /// order, so the steps the store had yet to hear of would be lost for good.
+  int _ordersUnderWay = 0;
+
   /// Whether a sheet of this page is open or on its way ([_oneSheet]).
   bool _hasSheet = false;
 

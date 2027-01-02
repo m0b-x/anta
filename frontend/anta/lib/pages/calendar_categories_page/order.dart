@@ -10,10 +10,16 @@ mixin _CategoriesOrder on _CategoriesMutations {
   /// [CategoryService.reorder] already serializes its writes onto a chain, so
   /// this must not build a second one — it just hands over its *current* full
   /// local order, which is what makes the last write the whole truth however
-  /// the futures land.
+  /// the futures land — and what [_ordersUnderWay] keeps true of a step made
+  /// while an earlier one is still on its way.
   Future<void> _persistOrder(List<CalendarCategory> ordered) {
     setState(() => _categories = ordered);
-    return _guarded(() => _service!.reorder([for (final c in ordered) c.id]));
+    _ordersUnderWay++;
+    return _guarded(
+      () => _service!
+          .reorder([for (final c in ordered) c.id])
+          .whenComplete(() => _ordersUnderWay--),
+    );
   }
 
   /// Persists a new order of one section, [section], as the full list

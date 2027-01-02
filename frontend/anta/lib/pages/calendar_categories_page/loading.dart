@@ -215,9 +215,11 @@ mixin _CategoriesLoading on _CategoriesPageBase {
     }
   }
 
+  /// Lists what the store holds. Left to the last order on its way while there
+  /// is one ([_ordersUnderWay]), which comes here as it ends.
   void _refresh() {
     final service = _service;
-    if (service == null) return;
+    if (service == null || _ordersUnderWay > 0) return;
     setState(() {
       _categories = service.categories;
       _categoryRevision = CalendarCategories.revision;

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole, Tristate;
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show TransactionExecutor, Value;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -80,7 +80,7 @@ void main() {
 
   /// Every statement the page's database runs, for the cases that pin what
   /// the page must not read.
-  late StatementCounter statements;
+  late _Store statements;
 
   /// Distinguishes successive pumps of the same page so a re-pump rebuilds
   /// from scratch. Without it the element tree reuses the existing `State` and
@@ -92,7 +92,7 @@ void main() {
   setUp(() async {
     CategoryService.reset();
     CalendarEventService.reset();
-    statements = StatementCounter();
+    statements = _Store();
     db = await openTestDatabase(interceptor: statements);
     service = await CategoryService.forTesting(db);
     // The page reads its usage counts from the event service, which owns
@@ -1376,6 +1376,66 @@ void main() {
 
       expect(find.byType(CategoryDeleteSheet), findsNothing);
       expect(find.text(l10n.categoryDeleted), findsNothing);
+    });
+
+    testWidgets('three drags in a row all stand, the third made while the '
+        'second is still on its way', (tester) async {
+      await pumpPage(tester);
+      final before = [for (final c in service.categories) c.id];
+      final moved = before.first;
+      final stamps = await stored(tester);
+      var steps = 0;
+
+      List<String> shown() {
+        final rows = {
+          for (final id in before)
+            id: tester.getTopLeft(byId(SemanticsIds.categoryRow(id))).dy,
+        };
+        return [...before]..sort((a, b) => rows[a]!.compareTo(rows[b]!));
+      }
+
+      /// Lets a write land, asking after every frame that none shows an order
+      /// older than the last drag.
+      Future<void> land() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+          expect(shown().indexOf(moved), steps);
+        }
+      }
+
+      Future<void> dragDown() async {
+        final under = shown()[steps + 1];
+        await dragFromTo(
+          tester,
+          tester.getCenter(handleOf(moved)),
+          tester.getCenter(handleOf(under)),
+        );
+        steps++;
+        expect(shown().indexOf(moved), steps);
+      }
+
+      final first = statements.gate = Completer<void>();
+      await dragDown();
+      await dragDown();
+      final second = statements.gate = Completer<void>();
+      first.complete();
+      await land();
+      expect(service.categories.indexWhere((c) => c.id == moved), 1);
+      await dragDown();
+      second.complete();
+      await land();
+
+      final now = before
+        ..remove(moved)
+        ..insert(3, moved);
+      expect(shown(), now);
+      expect([for (final c in service.categories) c.id], now);
+      final after = await stored(tester);
+      expect(after[moved]!.$1, 3);
+      expect(after[moved]!.$2, stamps[moved]!.$2 + 3, reason: 'three writes');
     });
 
     testWidgets('a long press drags a row one slot down, persisted densely '
@@ -3374,5 +3434,16 @@ class _RecordingObserver extends BlocObserver {
   void onEvent(Bloc<dynamic, dynamic> bloc, Object? event) {
     super.onEvent(bloc, event);
     events.add(event);
+  }
+}
+
+/// The store of a case, which ends no write while there is a [gate].
+class _Store extends StatementCounter {
+  Completer<void>? gate;
+
+  @override
+  Future<void> commitTransaction(TransactionExecutor inner) async {
+    await gate?.future;
+    return super.commitTransaction(inner);
   }
 }
