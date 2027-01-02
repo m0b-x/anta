@@ -107,8 +107,10 @@ class EventRepeatSheet extends StatefulWidget {
     this.forTemplate = false,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose repeat it is.
   static Future<EventRepeatDraft?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required EventRepeatDraft draft,
     required DateTime startDate,
     required CalendarAppearance appearance,
@@ -118,6 +120,7 @@ class EventRepeatSheet extends StatefulWidget {
     return showFormSheet<EventRepeatDraft>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
       builder: (_) => EventRepeatSheet(
         draft: draft,
         startDate: startDate,
@@ -185,11 +188,12 @@ class _EventRepeatSheetState extends State<EventRepeatSheet> {
     setState(() => _draft = _draft.copyWith(weekdays: next));
   }
 
-  Future<void> _pickEndDate() async {
+  Future<void> _pickEndDate(BuildContext anchor) async {
     final start = widget.startDate;
     final initial = _draft.endDate ?? start;
     final picked = await CalendarDatePickerSheet.pickSingle(
       context,
+      anchor: anchor,
       initialDate: initial.isBefore(start) ? start : initial,
       firstDate: start,
       lastDate: CalendarBounds.latest,
@@ -212,8 +216,21 @@ class _EventRepeatSheetState extends State<EventRepeatSheet> {
     setState(() => _draft = _draft.copyWith(retroactive: value));
   }
 
+  /// Null while a weekly repeat has no day, which is no answer.
+  VoidCallback? get _done =>
+      _draft.isValid ? () => Navigator.of(context).pop(_draft) : null;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.eventRepeat,
+    child: FormPopoverDraft(
+      primaryAction: () => _done,
+      isClean: () => _draft == widget.draft,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final clearance = math.max(
       MediaQuery.viewInsetsOf(context).bottom,
@@ -233,9 +250,7 @@ class _EventRepeatSheetState extends State<EventRepeatSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.repeatDone,
-            onPressed: _draft.isValid
-                ? () => Navigator.of(context).pop(_draft)
-                : null,
+            onPressed: _done,
           ),
         ),
         Flexible(
@@ -328,7 +343,7 @@ class _DependentGroup extends StatelessWidget {
   final bool template;
   final ValueChanged<int>? onStepInterval;
   final ValueChanged<int>? onToggleWeekday;
-  final VoidCallback? onPickEndDate;
+  final FormRowOpener? onPickEndDate;
   final VoidCallback? onClearEndDate;
   final ValueChanged<bool>? onRetroactive;
 
@@ -425,7 +440,8 @@ class _DependentGroup extends StatelessWidget {
           FormPickerRow(
             label: l10n.recurrenceEnds,
             value: endDate == null ? l10n.never : dateFormat.format(endDate),
-            onTap: onPickEndDate,
+            onOpen: onPickEndDate,
+            dropsFocus: false,
             dividerIndent: FormMetrics.dividerIndentPlain,
             trailingButton: endDate == null
                 ? null

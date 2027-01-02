@@ -13,6 +13,10 @@ abstract final class CalendarDaysOfWeek {
   /// `TableCalendar.daysOfWeekHeight` on both grids.
   static const double height = 24;
 
+  /// A weekend's ink, its label's and its days', where weekends are told apart.
+  static Color weekendColor(ColorScheme colorScheme) =>
+      colorScheme.error.withValues(alpha: 0.85);
+
   /// `TableCalendar.daysOfWeekStyle` on both grids: the weekend labels take
   /// the error colour only while the appearance highlights weekends, the
   /// same switch that tints the weekend day cells.
@@ -28,7 +32,7 @@ abstract final class CalendarDaysOfWeek {
     return DaysOfWeekStyle(
       weekdayStyle: weekday,
       weekendStyle: highlightWeekends
-          ? weekday.copyWith(color: colorScheme.error.withValues(alpha: 0.85))
+          ? weekday.copyWith(color: weekendColor(colorScheme))
           : weekday,
     );
   }

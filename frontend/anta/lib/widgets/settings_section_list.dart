@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -376,12 +377,18 @@ class SettingsSectionList extends StatelessWidget {
   }
 }
 
+/// The space between the letters of a row's title and captions. Null leaves the
+/// phone Material's, which is one for a tile and another for a row drawn
+/// without one; at the Mac's sizes the two looked like two fonts in one group.
+double? get _letterSpacing => MacLayout.active ? 0 : null;
+
 /// A settings row's title: the browser's 15 / 400 on the form label's line.
 /// Colourless, so a disabled tile's grey still reaches it.
 TextStyle get _entryTitleStyle => TextStyle(
   fontSize: RowMetrics.titleFontSize,
   height: FormMetrics.labelLineHeight / RowMetrics.titleFontSize,
   fontWeight: FontWeight.w400,
+  letterSpacing: _letterSpacing,
 );
 
 /// A settings row's description, the caption role: 13 / 400 on an 18 px
@@ -392,6 +399,7 @@ TextStyle get settingsCaptionStyle => TextStyle(
   fontSize: RowMetrics.secondLineFontSize,
   height: FormMetrics.captionLineHeight / RowMetrics.secondLineFontSize,
   fontWeight: FontWeight.w400,
+  letterSpacing: _letterSpacing,
 );
 
 class _VisibleEntry {
@@ -479,7 +487,17 @@ class SettingsSectionCard extends StatelessWidget {
                     ),
                     child: FocusRing(
                       fillsOnly: true,
-                      child: _buildRow(context, _entries[i], colorScheme),
+                      // For a row that sets its own text, the forms' radio row.
+                      child: MacLayout.active
+                          ? DefaultTextStyle.merge(
+                              style: TextStyle(letterSpacing: _letterSpacing),
+                              child: _buildRow(
+                                context,
+                                _entries[i],
+                                colorScheme,
+                              ),
+                            )
+                          : _buildRow(context, _entries[i], colorScheme),
                     ),
                   ),
                 ],
@@ -621,71 +639,103 @@ class SettingsSectionCard extends StatelessWidget {
     }
 
     final l10n = AppLocalizations.of(context)!;
+    final line = LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(child: title),
+          // Only while shut: a folded title says nothing about how much
+          // is behind it, an open one is already showing you.
+          if (collapsed)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: RowMetrics.gap),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth:
+                      constraints.maxWidth * RowMetrics.settingsCountMaxShare,
+                ),
+                // One line, centred with the chevron: wrapped beside a
+                // two-line title at 2.0 it sat low against both.
+                child: Text(
+                  l10n.settingsSectionCollapsedCount(_entries.length),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: isPhone
+                  ? RowMetrics.sectionLabelInset
+                  : RowMetrics.focusLineInset,
+            ),
+            child: AnimatedRotation(
+              turns: collapsed ? 0.0 : 0.5,
+              duration: FormMetrics.settingsFoldDuration,
+              curve: Curves.easeOutCubic,
+              child: Icon(
+                Icons.expand_more_rounded,
+                size: chevronSize,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    final target = FocusRing(
+      borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
+      child: InkWell(
+        onTap: toggle,
+        borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
+        child: isPhone
+            ? box(line)
+            : Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RowMetrics.focusLineInset,
+                  vertical: RowMetrics.sectionLabelBottomPadding,
+                ),
+                child: line,
+              ),
+      ),
+    );
     return Semantics(
       container: true,
       button: true,
       expanded: !collapsed,
       header: true,
       headingLevel: 2,
-      child: FocusRing(
-        borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
-        child: InkWell(
-          onTap: toggle,
-          borderRadius: BorderRadius.circular(RowMetrics.groupRadius),
-          child: box(
-            LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
-                  Expanded(child: title),
-                  // Only while shut: a folded title says nothing about how much
-                  // is behind it, an open one is already showing you.
-                  if (collapsed)
-                    Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        start: RowMetrics.gap,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth:
-                              constraints.maxWidth *
-                              RowMetrics.settingsCountMaxShare,
-                        ),
-                        // One line, centred with the chevron: wrapped beside a
-                        // two-line title at 2.0 it sat low against both.
-                        child: Text(
-                          l10n.settingsSectionCollapsedCount(_entries.length),
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: labelStyle?.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: RowMetrics.sectionLabelInset,
-                    ),
-                    child: AnimatedRotation(
-                      turns: collapsed ? 0.0 : 0.5,
-                      duration: FormMetrics.settingsFoldDuration,
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.expand_more_rounded,
-                        size: chevronSize,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+      child: isPhone ? target : _aroundLabel(target),
     );
   }
+
+  /// [target] where the Mac's label stands, which is where one that cannot
+  /// fold does: the air over the label is left to the group above, and the
+  /// focus line's room at the sides is taken from the pane's, outside the
+  /// group.
+  static Widget _aroundLabel(Widget target) => Padding(
+    padding: EdgeInsets.only(
+      top:
+          RowMetrics.sectionLabelTopPadding -
+          RowMetrics.sectionLabelBottomPadding,
+    ),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final width =
+            constraints.maxWidth +
+            2 * (RowMetrics.focusLineInset - RowMetrics.sectionLabelInset);
+        return OverflowBox(
+          minWidth: width,
+          maxWidth: width,
+          fit: OverflowBoxFit.deferToChild,
+          child: target,
+        );
+      },
+    ),
+  );
 
   /// Decided by the scale, never by measuring the title, so a header never
   /// changes shape with the status it shows.

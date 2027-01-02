@@ -87,6 +87,8 @@ class FormChip extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        // The Mac's line says it alone, as on a row.
+        focusColor: MacLayout.active ? Colors.transparent : null,
         // A minimum, never a fixed height: past 160 % the label's line is
         // taller than the chip, and a fixed box cut its descenders. Up to
         // there the chip is its 32 dp; past it the 48 dp target around the

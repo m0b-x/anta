@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import 'automation_id.dart';
 import 'color_swatch_picker.dart';
 import 'event_avatar.dart';
+import 'focus_ring.dart';
 import 'form_rows.dart';
 import 'icon_picker_sheet.dart';
 
@@ -57,8 +59,10 @@ class EventLookSheet extends StatefulWidget {
     this.sandbox = false,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose look it is.
   static Future<EventLookDraft?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required EventLookDraft draft,
     required CalendarCategory category,
     bool sandbox = false,
@@ -66,6 +70,9 @@ class EventLookSheet extends StatefulWidget {
     return showFormSheet<EventLookDraft>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
+      // Its icon picker's, which takes its place.
+      tallest: ShellMetrics.popoverFillHeight,
       builder: (_) =>
           EventLookSheet(draft: draft, category: category, sandbox: sandbox),
     );
@@ -90,9 +97,10 @@ class _EventLookSheetState extends State<EventLookSheet> {
         : widget.category.color;
   }
 
-  Future<void> _pickIcon() async {
+  Future<void> _pickIcon(BuildContext anchor) async {
     final picked = await IconPickerSheet.show(
       context,
+      anchor: anchor,
       tint: _accent,
       initialKey: _draft.iconKey,
       sandbox: widget.sandbox,
@@ -117,8 +125,19 @@ class _EventLookSheetState extends State<EventLookSheet> {
     setState(() => _draft = _draft.copyWith(tintIcon: value));
   }
 
+  void _done() => Navigator.of(context).pop(_draft);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.eventAppearance,
+    child: FormPopoverDraft(
+      primaryAction: () => _done,
+      isClean: () => _draft == widget.draft,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final category = widget.category;
     final clearance = math.max(
@@ -141,7 +160,7 @@ class _EventLookSheetState extends State<EventLookSheet> {
           trailing: FormHeaderTextButton(
             label: l10n.eventDescriptionDone,
             identifier: SemanticsIds.lookDone,
-            onPressed: () => Navigator.of(context).pop(_draft),
+            onPressed: _done,
           ),
         ),
         Flexible(
@@ -160,7 +179,7 @@ class _EventLookSheetState extends State<EventLookSheet> {
                   color: _accent,
                   label: l10n.iconLabel,
                   value: hasIcon ? l10n.eventLookCustom : l10n.eventLookDefault,
-                  onTap: _pickIcon,
+                  onOpen: _pickIcon,
                   trailingButton: hasIcon
                       ? FormTrailingButton(
                           icon: Icons.refresh_rounded,
@@ -206,7 +225,7 @@ class _IconRow extends FormDividedRow {
   final Color color;
   final String label;
   final String value;
-  final VoidCallback onTap;
+  final FormRowOpener onOpen;
   final FormTrailingButton? trailingButton;
 
   const _IconRow({
@@ -214,7 +233,7 @@ class _IconRow extends FormDividedRow {
     required this.color,
     required this.label,
     required this.value,
-    required this.onTap,
+    required this.onOpen,
     this.trailingButton,
   });
 
@@ -224,33 +243,33 @@ class _IconRow extends FormDividedRow {
   @override
   Widget build(BuildContext context) {
     final button = trailingButton;
-    final well = InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: FormMetrics.titleRowMinHeight,
-        ),
-        child: Padding(
-          // The title row's air around its 40 dp avatar: this row is that
-          // shape with a label · value pair in the field's place.
-          padding: EdgeInsets.fromLTRB(
-            RowMetrics.groupInset,
-            FormMetrics.titleRowVerticalPadding,
-            button == null ? RowMetrics.groupInset : 0,
-            FormMetrics.titleRowVerticalPadding,
-          ),
-          child: Row(
-            children: [
-              EventAvatar(icon: icon, color: color),
-              SizedBox(width: FormMetrics.gap),
-              Expanded(
-                child: FormLabelValue(label: label, value: value),
-              ),
-              if (button == null) ...[
+    final well = FocusRing(
+      child: InkWell(
+        onTap: () => onOpen(context),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: FormMetrics.titleRowMinHeight),
+          child: Padding(
+            // The title row's air around its 40 dp avatar: this row is that
+            // shape with a label · value pair in the field's place.
+            padding: EdgeInsets.fromLTRB(
+              RowMetrics.groupInset,
+              FormMetrics.titleRowVerticalPadding,
+              button == null ? RowMetrics.groupInset : 0,
+              FormMetrics.titleRowVerticalPadding,
+            ),
+            child: Row(
+              children: [
+                EventAvatar(icon: icon, color: color),
                 SizedBox(width: FormMetrics.gap),
-                const FormChevron(),
+                Expanded(
+                  child: FormLabelValue(label: label, value: value),
+                ),
+                if (button == null) ...[
+                  SizedBox(width: FormMetrics.gap),
+                  const FormChevron(),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -258,12 +277,13 @@ class _IconRow extends FormDividedRow {
     // One node — avatar, label, value and the tap — carrying the id; the
     // reset button stays a sibling, the two-target shape.
     final row = AutomationId(identifier: SemanticsIds.lookIcon, child: well);
-    if (button == null) return row;
+    // With no button too: a pick gives the row one, and a well in another
+    // place would be another, without the keys.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: row),
-        button,
+        ?button,
       ],
     );
   }

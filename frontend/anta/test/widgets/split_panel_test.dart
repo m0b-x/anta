@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, Tristate;
 
+import 'package:anta/constants/app_colors.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_de.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/nav_destination.dart';
+import 'package:anta/models/settings_catalogue.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/page_seat.dart';
 import 'package:anta/services/shell_controller.dart';
@@ -17,6 +19,7 @@ import 'package:anta/widgets/route_subscription.dart';
 import 'package:anta/widgets/settings_panel.dart';
 import 'package:anta/widgets/split_panel.dart';
 import 'package:anta/widgets/unified_app_bars.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -381,6 +384,126 @@ void main() {
         });
       }
     }
+  });
+
+  group('the column of Settings', () {
+    Future<void> openSmall(
+      WidgetTester tester, {
+      required Locale locale,
+      required double textScale,
+    }) async {
+      await shell.pump(
+        tester,
+        surface: const Size(700, 480),
+        locale: locale,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      );
+      final route = SettingsPanelRoute.at(const _Page('one'), _one);
+      unawaited(route.open(shell.navigator));
+      await tester.pumpAndSettle();
+    }
+
+    /// Where each line of each row's label starts, row by row.
+    List<List<double>> linesOfRows(WidgetTester tester) => [
+      for (final row in SettingsHubRow.values)
+        if (id(row.identifier).evaluate().isNotEmpty)
+          () {
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.descendant(
+                  of: id(row.identifier),
+                  matching: find.byType(Text),
+                ),
+                matching: find.byType(RichText),
+              ),
+            );
+            final tops = {
+              for (final box in label.getBoxesForSelection(
+                TextSelection(
+                  baseOffset: 0,
+                  extentOffset: label.text.toPlainText().length,
+                ),
+              ))
+                label.localToGlobal(Offset(0, box.top)).dy,
+            };
+            return tops.toList()..sort();
+          }(),
+    ];
+
+    testWidgets('a label of several lines is one row at twice the text: the '
+        'next one is farther off than its own lines are', (tester) async {
+      await openSmall(tester, locale: const Locale('de'), textScale: 2);
+      final rows = linesOfRows(tester)
+        ..sort((a, b) => a.first.compareTo(b.first));
+      final wrapped = rows.where((lines) => lines.length > 1);
+      expect(wrapped, isNotEmpty);
+      final pitch = wrapped.first[1] - wrapped.first[0];
+      for (final (index, next) in rows.skip(1).indexed) {
+        expect(
+          next.first - rows[index].last,
+          greaterThanOrEqualTo(pitch + 12),
+          reason: 'after row $index',
+        );
+      }
+    });
+
+    testWidgets('a row of one line stays 28 high at the usual size', (
+      tester,
+    ) async {
+      await openSmall(tester, locale: const Locale('en'), textScale: 1);
+      expect(
+        tester.getSize(id(SemanticsIds.settingsHubRow('settings'))).height,
+        28,
+      );
+    });
+
+    testWidgets('a line is under the search field while rows lie under it', (
+      tester,
+    ) async {
+      await openSmall(tester, locale: const Locale('de'), textScale: 2);
+      final list = find.ancestor(
+        of: id(SemanticsIds.settingsHubRow('settings')),
+        matching: find.byType(Scrollable),
+      );
+      bool hasLine() => tester
+          .widgetList<DecoratedBox>(
+            find.ancestor(of: list, matching: find.byType(DecoratedBox)),
+          )
+          .any(
+            (box) => switch (box.decoration) {
+              BoxDecoration(border: Border(:final top)) =>
+                top.width == ShellMetrics.columnHairline &&
+                    top.color ==
+                        Theme.of(tester.element(list)).colorScheme.rowDivider,
+              _ => false,
+            },
+          );
+      final position = tester.state<ScrollableState>(list).position;
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(hasLine(), isFalse);
+      position.jumpTo(40);
+      await tester.pumpAndSettle();
+      expect(hasLine(), isTrue);
+
+      // One row found lies under nothing.
+      await tester.enterText(
+        find.descendant(
+          of: id(SemanticsIds.settingsHubSearch),
+          matching: find.byType(EditableText),
+          matchRoot: true,
+        ),
+        AppLocalizationsDe().languageSettings,
+      );
+      await tester.pumpAndSettle();
+      expect(list, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   testWidgets('a small window opened from a row of the pane stands beside that '

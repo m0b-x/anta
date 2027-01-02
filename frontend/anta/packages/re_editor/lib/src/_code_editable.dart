@@ -48,6 +48,7 @@ class _CodeEditable extends StatefulWidget {
   final LayerLink endHandleLayerLink;
   final LayerLink toolbarLayerLink;
   final _SelectionOverlayController selectionOverlayController;
+  final String? semanticsLabel;
   final VoidCallback onSemanticsTap;
   final VoidCallback? onSemanticsDidGainAccessibilityFocus;
   final ValueChanged<CodeLineSelection> onSemanticsSetSelection;
@@ -99,6 +100,7 @@ class _CodeEditable extends StatefulWidget {
     required this.endHandleLayerLink,
     required this.toolbarLayerLink,
     required this.selectionOverlayController,
+    required this.semanticsLabel,
     required this.onSemanticsTap,
     required this.onSemanticsDidGainAccessibilityFocus,
     required this.onSemanticsSetSelection,
@@ -342,6 +344,7 @@ class _CodeEditableState extends State<_CodeEditable>
           : widget.maxLengthSingleLineRendering,
       startHandleLayerLink: widget.startHandleLayerLink,
       endHandleLayerLink: widget.endHandleLayerLink,
+      semanticsLabel: widget.semanticsLabel,
       onSemanticsTap: widget.onSemanticsTap,
       onSemanticsDidGainAccessibilityFocus:
           widget.onSemanticsDidGainAccessibilityFocus,

@@ -80,6 +80,17 @@ void main() {
     });
   }
 
+  testWidgets('Settings on the Mac, ${settingsLargeTextCell.label}', (
+    tester,
+  ) async {
+    await draw(
+      tester,
+      settingsLargeTextCell,
+      'settings_panel_mac',
+      SettingsHubRow.settings,
+    );
+  });
+
   for (final row in const [
     SettingsHubRow.language,
     SettingsHubRow.theme,

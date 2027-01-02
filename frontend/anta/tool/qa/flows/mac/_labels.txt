@@ -72,3 +72,6 @@ Deadlift
 # is left.
 Body log
 Measurements
+# The button of basic.json's one counter that counts per note: the page it opens
+# covers the window, in 03_pushed_page, 08_back and 22_menu_go.
+Tap to manage note values

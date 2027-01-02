@@ -1,0 +1,37 @@
+# The guides are a panel of their own: a guide per row, a page of one a level
+# deeper, and one search field over the pages of all of them.
+# - What is found takes the pane, and opening it empties the field: the pane's
+#   way back is a page's alone, so it is there only once one is open.
+# - The practice calendar is a phone in the pane, higher than it: its own bar has
+#   no way back, and a filter's sheet opens over the panel.
+# - Settings lie over a guide, and the page is there again once they close.
+menu Help --choose "How to use ANTA"
+wait id:guide-panel
+expect id:calendar-guide id:guide-hub-book-notes id:guide-hub-book-sync id:guide-hub-book-app --absent id:nav-back --absent id:settings-pane-back
+shot 80_guide
+
+window click id:settings-hub-search
+type "Backup and restore"
+wait id:guide-app-page-backup
+expect id:guide-hub --absent id:settings-pane-back
+shot 80_found
+window key down
+window key enter --wait id:settings-pane-back
+expect id:guide-app-topic-backup --absent id:guide-hub
+tap id:settings-pane-back --wait-gone id:settings-pane-back
+expect id:guide-app
+
+tap id:guide-hub-book-calendar --wait id:calendar-guide
+tap id:calendar-guide-page-practice --wait id:calendar-guide-practice
+expect id:settings-pane-back --absent id:nav-back
+shot 80_practice
+tap id:practice-filter-open --wait id:filter-apply
+key back --wait-gone id:filter-apply
+expect id:calendar-guide-practice id:guide-panel
+
+window key cmd+, --wait id:settings-panel
+window key escape --wait-gone id:settings-panel
+expect id:calendar-guide-practice id:guide-panel
+window key escape --wait-gone id:guide-panel
+expect id:sidebar-list
+errors --strict

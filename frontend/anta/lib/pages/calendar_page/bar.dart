@@ -75,7 +75,7 @@ mixin _CalendarBar on _CalendarArrangement {
               icon: const Icon(Icons.bookmarks_outlined),
               onPressed: !_isLoaded(state)
                   ? null
-                  : () => _openCurrentPresets(context),
+                  : () => _openCurrentPresets(context, anchor: context),
             ),
           );
         },
@@ -118,7 +118,7 @@ mixin _CalendarBar on _CalendarArrangement {
               ),
               onPressed: !_isLoaded(state)
                   ? null
-                  : () => _openCurrentFilters(context),
+                  : () => _openCurrentFilters(context, anchor: context),
             ),
           );
         },

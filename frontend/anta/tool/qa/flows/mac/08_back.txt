@@ -1,6 +1,7 @@
 # Back, from a page over the shell and inside it.
-# - The guides cover the sidebar, so their back is the navigator's own: the
-#   folder's list is there again. Settings are a panel, and back closes it.
+# - A counter's values note by note cover the sidebar, so their back is the
+#   navigator's own: the section is there again. The guides and Settings are
+#   panels, which back closes, with the folder's list as it was.
 # - A folder below the sidebar's two levels lies over the list that opened
 #   it, and back leaves it alone; the seed has none, so the flow makes one.
 #   One the sidebar will list is a section, which back does not leave. It is
@@ -11,11 +12,17 @@
 # - Once nothing in the section wants it either, back leaves the app as it is.
 # - A folder's row in the list is the second match of its name, after the
 #   sidebar's. Week 1 has one there only once it is open, and Day 1 none.
-tap "Money" --nth 1 --wait "January"
-menu Help --choose "How to use ANTA"
-wait id:nav-back
+tap id:sidebar-counters --wait id:settings-bar-counters
+tap "Tap to manage note values" --wait id:nav-back
 wait id:sidebar-list --gone
 key back --wait-gone id:nav-back
+expect id:settings-bar-counters id:sidebar-list
+tap id:sidebar-root
+wait "Money" --nth 1
+tap "Money" --nth 1 --wait "January"
+menu Help --choose "How to use ANTA"
+wait id:guide-panel
+key back --wait-gone id:guide-panel
 expect "January" id:sidebar-list id:shell-list --absent id:shell-list-back
 tap id:sidebar-sync --wait id:settings-panel
 key back --wait-gone id:settings-panel

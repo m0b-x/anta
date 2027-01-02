@@ -117,7 +117,7 @@ void main() {
       }
     }
     expect(kinds, {
-      'subSheet': 36,
+      'subSheet': 37,
       'filler': 7,
       'form': 8,
       'contentForm': 2,
@@ -620,6 +620,35 @@ void main() {
       expect(
         ModalRoute.of(tester.element(find.byKey(_content)))!.barrierColor,
         isNull,
+      );
+    }, variant: const MacLayoutVariant());
+
+    testWidgets('is dimmed by a panel over it, which a second over the first '
+        'is not', (tester) async {
+      await openBeside(tester);
+      final colors = AppTheme.light().colorScheme;
+      Future<Color?> dimmingOver(Key below, Key content) async {
+        unawaited(
+          showFormSheet<void>(
+            tester.element(find.byKey(below)),
+            kind: FormSheetKind.form,
+            builder: (_) => SizedBox(key: content, height: 120),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return ModalRoute.of(
+          tester.element(find.byKey(content)),
+        )!.barrierColor;
+      }
+
+      const first = ValueKey('first');
+      expect(
+        await dimmingOver(_content, first),
+        colors.scrim.withValues(alpha: ShellMetrics.panelScrimOpacity),
+      );
+      expect(
+        await dimmingOver(first, const ValueKey('second')),
+        Colors.transparent,
       );
     }, variant: const MacLayoutVariant());
 

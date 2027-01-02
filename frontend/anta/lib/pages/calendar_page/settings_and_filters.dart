@@ -174,10 +174,21 @@ mixin _CalendarFilters on _CalendarPrewarm {
     );
   }
 
-  Future<void> _persistFilters(CalendarGridFilters filters) async {
+  /// Writes [filters] once. What the store refuses is not tried again: later it
+  /// could be written over a newer filter, of a linked view or a restored backup
+  /// (`docs/macos-calendar-forms.md`, F47).
+  static Future<void> _persistFilters(CalendarGridFilters filters) =>
+      waitedForByQuit(_storeFilters(filters));
+
+  /// May outlive the page, which can go while it is under way.
+  static Future<void> _storeFilters(CalendarGridFilters filters) async {
+    final database = DatabaseLifecycle.identity.value;
     try {
       final settings = await SettingsService.getInstance();
-      await settings.setCalendarGridFilters(filters);
+      // A database switched to in the turn of the press is not the filter's.
+      if (database == DatabaseLifecycle.identity.value) {
+        await settings.setCalendarGridFilters(filters);
+      }
     } catch (e) {
       // A preference that failed to save is not worth interrupting the user
       // over: the filter is already applied, it just will not survive a
@@ -188,31 +199,44 @@ mixin _CalendarFilters on _CalendarPrewarm {
 
   /// The Filters sheet on the filters as they are at the press. Whoever draws
   /// a control for it tracks less than the set, a count or whether the page
-  /// has loaded, and a captured state would reach the sheet stale.
-  void _openCurrentFilters(BuildContext context) {
+  /// has loaded, and a captured state would reach the sheet stale. [anchor] is
+  /// the Mac's toolbar button or a chip, which the sheet hangs below; what has
+  /// none there gets a panel.
+  void _openCurrentFilters(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openFilterSheet(context, current));
+    unawaited(_openFilterSheet(_openerOf(context), current, anchor));
   }
 
   /// The saved filters, on the same terms.
-  void _openCurrentPresets(BuildContext context) {
+  void _openCurrentPresets(BuildContext context, {BuildContext? anchor}) {
     final current = context.read<CalendarBloc>().state;
     if (current is! CalendarPageLoaded) return;
-    unawaited(_openPresetSheet(context, current));
+    unawaited(_openPresetSheet(_openerOf(context), current, anchor));
   }
+
+  /// What a sheet asked for at [control] is opened from. On the phone that is
+  /// the control: one in the bar hands its icon theme on, which gives the
+  /// sheet's ✕ its colour. On the Mac it is the page: a narrower window takes
+  /// the control away, and what the sheet answers is applied all the same.
+  BuildContext _openerOf(BuildContext control) =>
+      MacLayout.active ? context : control;
 
   Future<void> _openFilterSheet(
     BuildContext context,
     CalendarPageLoaded state,
-  ) => _sheetGuard.run<void>(() => _filterSheetBody(context, state));
+    BuildContext? anchor,
+  ) => _sheetGuard.run<void>(() => _filterSheetBody(context, state, anchor));
 
   Future<void> _filterSheetBody(
     BuildContext context,
     CalendarPageLoaded state,
+    BuildContext? anchor,
   ) async {
     final filters = await CalendarFilterSheet.show(
       context,
+      anchor: anchor,
+      side: FormPopoverSide.below,
       filters: state.filters,
       partnerLook: _partnerLook,
       chipRows: _appearance.savedFilterChipRows,
@@ -228,14 +252,18 @@ mixin _CalendarFilters on _CalendarPrewarm {
   Future<void> _openPresetSheet(
     BuildContext context,
     CalendarPageLoaded state,
-  ) => _sheetGuard.run<void>(() => _presetSheetBody(context, state));
+    BuildContext? anchor,
+  ) => _sheetGuard.run<void>(() => _presetSheetBody(context, state, anchor));
 
   Future<void> _presetSheetBody(
     BuildContext context,
     CalendarPageLoaded state,
+    BuildContext? anchor,
   ) async {
     final picked = await FilterPresetSheet.show(
       context,
+      anchor: anchor,
+      side: FormPopoverSide.below,
       current: state.filters,
     );
     if (picked == null || !context.mounted) return;

@@ -28,6 +28,11 @@ class FormPickerRow extends FormDividedRow {
   /// In place of [onTap] for a row that opens something: it is given the row
   /// to stand beside, and the focus is settled first ([settleFormFocus]).
   final FormRowOpener? onOpen;
+
+  /// Whether the phone drops the focus before [onOpen]. False in a sheet
+  /// without a field, where no keyboard would come back: whoever has one of
+  /// their own stays at the row.
+  final bool dropsFocus;
   final FormTrailingButton? trailingButton;
   final bool showChevron;
   final String? semanticsLabel;
@@ -123,6 +128,11 @@ class FormPickerRow extends FormDividedRow {
   /// — the palette's rows.
   final Widget? handle;
 
+  /// Whether the Mac's screen reader hears that the row is a button; the phone's
+  /// hears a tap. False where the tap flips a switch beside it: one node has one
+  /// role there, and the switch would lose its own.
+  final bool isButton;
+
   final double? _dividerIndent;
 
   const FormPickerRow({
@@ -139,6 +149,7 @@ class FormPickerRow extends FormDividedRow {
     this.valueColor,
     this.onTap,
     this.onOpen,
+    this.dropsFocus = true,
     this.trailingButton,
     this.showChevron = true,
     this.semanticsLabel,
@@ -158,6 +169,7 @@ class FormPickerRow extends FormDividedRow {
     this.valueMaxLines = FormMetrics.valueMaxLines,
     this.enabled = true,
     this.handle,
+    this.isButton = true,
     double? dividerIndent,
   }) : assert(onTap == null || onOpen == null, 'a row has one tap'),
        assert(
@@ -185,12 +197,16 @@ class FormPickerRow extends FormDividedRow {
           : FormMetrics.dividerIndentGlyph);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _OpenerRow(builder: _buildRow);
+
+  Widget _buildRow(BuildContext context) {
     final button = trailingButton;
     final avatar = leading;
     final styledCaption = captionSpan;
     final captionText = caption ?? styledCaption?.toPlainText();
-    final tap = enabled ? _tapOf(context, onTap, onOpen) : null;
+    final tap = enabled
+        ? _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus)
+        : null;
     // A disabled row dims what it offers — the glyph, the label, the value,
     // the chevron — and keeps its caption whole: the caption is what says
     // why the row is off, and at 38 % it read at under 2:1.
@@ -323,51 +339,83 @@ class FormPickerRow extends FormDividedRow {
               ),
             ],
           );
-    Widget well = FocusRing(
-      child: InkWell(onTap: tap, child: body),
-    );
-    if (semanticsLabel != null) {
-      well = Semantics(
-        label: semanticsLabel,
-        hint: semanticsHint,
-        button: true,
-        enabled: tap != null,
-        onTap: tap,
-        child: ExcludeSemantics(child: well),
-      );
-    } else if (!enabled || semanticsHint != null) {
-      // Inside the merge below, so the flag and the hint land on the row's
-      // one node beside its id and its label.
-      well = Semantics(
-        enabled: enabled ? null : false,
-        hint: semanticsHint,
-        child: well,
-      );
-    }
-    if (headingLevel case final level?) {
-      // Inside the merge below, as the disabled flag is.
-      well = Semantics(header: true, headingLevel: level, child: well);
-    }
-    if (identifier case final id?) {
-      well = AutomationId(identifier: id, child: well);
-    } else {
-      // A row is one announcement — label, value, caption — whether or not
-      // a driver needs an id on it (`AutomationId` merges for the ones that
-      // do). The trailing button below stays a sibling, so a two-target row
-      // keeps its second node.
-      well = MergeSemantics(child: well);
-    }
-    if (button == null && dragHandle == null) return well;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        ?dragHandle,
-        Expanded(child: well),
-        ?button,
-        if (button != null) SizedBox(width: FormMetrics.trailingButtonInset),
-      ],
+    return _KeptWell(
+      builder: (key) {
+        Widget well = _RowWell(key: key, onTap: tap, child: body);
+        if (MacLayout.active &&
+            isButton &&
+            tap != null &&
+            headingLevel == null) {
+          // A tap is no role there, and a row that opens something read as
+          // plain text. A heading stays one, for the same reason as a switch.
+          well = Semantics(button: true, child: well);
+        }
+        if (semanticsLabel != null) {
+          well = Semantics(
+            label: semanticsLabel,
+            hint: semanticsHint,
+            button: true,
+            enabled: tap != null,
+            onTap: tap,
+            child: ExcludeSemantics(child: well),
+          );
+        } else if (!enabled || semanticsHint != null) {
+          // Inside the merge below, so the flag and the hint land on the row's
+          // one node beside its id and its label.
+          well = Semantics(
+            enabled: enabled ? null : false,
+            hint: semanticsHint,
+            child: well,
+          );
+        }
+        if (headingLevel case final level?) {
+          // Inside the merge below, as the disabled flag is.
+          well = Semantics(header: true, headingLevel: level, child: well);
+        }
+        if (identifier case final id?) {
+          well = AutomationId(identifier: id, child: well);
+        } else {
+          // A row is one announcement — label, value, caption — whether or not
+          // a driver needs an id on it (`AutomationId` merges for the ones that
+          // do). The trailing button below stays a sibling, so a two-target row
+          // keeps its second node.
+          well = MergeSemantics(child: well);
+        }
+        if (button == null && dragHandle == null) return well;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ?dragHandle,
+            Expanded(child: well),
+            ?button,
+            if (button != null)
+              SizedBox(width: FormMetrics.trailingButtonInset),
+          ],
+        );
+      },
     );
   }
+}
+
+/// Keeps a row's well on the Mac, its state and its focus node, while what
+/// stands round it changes: a pick can give the row a button and take its id,
+/// and a well in another place of the tree would be another, without the keys
+/// and their mark. A phone's row has no keys to keep.
+class _KeptWell extends StatefulWidget {
+  const _KeptWell({required this.builder});
+
+  final Widget Function(Key? key) builder;
+
+  @override
+  State<_KeptWell> createState() => _KeptWellState();
+}
+
+class _KeptWellState extends State<_KeptWell> {
+  final GlobalKey _key = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(MacLayout.active ? _key : null);
 }
 
 /// `[glyph] label / caption ⟷` — a two-line picker row with a switch of its
@@ -403,6 +451,9 @@ class FormPickerSwitchRow extends FormDividedRow {
 
   /// [FormPickerRow.onOpen], given the whole row, the switch included.
   final FormRowOpener? onOpen;
+
+  /// [FormPickerRow.dropsFocus].
+  final bool dropsFocus;
   final ValueChanged<bool>? onChanged;
   final bool dimOff;
 
@@ -431,6 +482,7 @@ class FormPickerSwitchRow extends FormDividedRow {
     required this.value,
     this.onTap,
     this.onOpen,
+    this.dropsFocus = true,
     required this.onChanged,
     this.dimOff = false,
     this.identifier,
@@ -449,9 +501,11 @@ class FormPickerSwitchRow extends FormDividedRow {
       : FormMetrics.dividerIndentGlyph;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _OpenerRow(builder: _buildRow);
+
+  Widget _buildRow(BuildContext context) {
     final changed = enabled ? onChanged : null;
-    final open = _tapOf(context, onTap, onOpen);
+    final open = _tapOf(context, onTap, onOpen, dropsFocus: dropsFocus);
     final oneNode = open == null;
     final VoidCallback? tap = !enabled
         ? null
@@ -466,6 +520,7 @@ class FormPickerSwitchRow extends FormDividedRow {
       captionMaxLines: captionMaxLines,
       identifier: oneNode ? null : identifier,
       showChevron: false,
+      isButton: !oneNode,
       onTap: tap,
     );
     if (!enabled) {

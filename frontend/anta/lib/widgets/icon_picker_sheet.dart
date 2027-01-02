@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/calendar_icons.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/folder_search_service.dart' show normalizeForSearch;
 import '../services/settings_service.dart';
@@ -51,8 +52,10 @@ class IconPickerSheet extends StatefulWidget {
     this.sandbox = false,
   });
 
+  /// [anchor] is [showFormSheet]'s: the row whose icon it is.
   static Future<String?> show(
     BuildContext context, {
+    BuildContext? anchor,
     required Color tint,
     String? initialKey,
     bool sandbox = false,
@@ -63,6 +66,7 @@ class IconPickerSheet extends StatefulWidget {
       // grid of hundreds of icons under a live search would change height
       // on every keystroke (D10).
       kind: FormSheetKind.filler,
+      anchor: anchor,
       builder: (_) =>
           IconPickerSheet(initialKey: initialKey, tint: tint, sandbox: sandbox),
     );
@@ -212,7 +216,12 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.pickIcon,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // `useSafeArea: true` on the modal route avoids the status bar but has
     // proven unreliable against the bottom gesture/nav bar on real devices
@@ -222,6 +231,22 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final viewPadding = MediaQuery.viewPaddingOf(context).bottom;
     final bottomClearance = viewInsets > viewPadding ? viewInsets : viewPadding;
+    Widget search = FormSearchRow(
+      controller: _searchController,
+      hint: l10n.searchIcons,
+      clearTooltip: l10n.clearSearch,
+      identifier: SemanticsIds.iconPickSearch,
+      onChanged: _onQueryChanged,
+    );
+    if (MacLayout.active) {
+      // With the header's text, or the small window cuts the hint at a zoom of
+      // 2.0; the whole row, for it must not grow at the first letter typed. The
+      // phone's is cut there too, and stays so until the owner says.
+      search = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: FormMetrics.headerMaxTextScale,
+        child: search,
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -248,18 +273,7 @@ class _IconPickerSheetState extends State<IconPickerSheet> {
             RowMetrics.groupInset,
             0,
           ),
-          child: FormRowGroup(
-            trailingGap: false,
-            children: [
-              FormSearchRow(
-                controller: _searchController,
-                hint: l10n.searchIcons,
-                clearTooltip: l10n.clearSearch,
-                identifier: SemanticsIds.iconPickSearch,
-                onChanged: _onQueryChanged,
-              ),
-            ],
-          ),
+          child: FormRowGroup(trailingGap: false, children: [search]),
         ),
         Expanded(
           child: _query.isEmpty

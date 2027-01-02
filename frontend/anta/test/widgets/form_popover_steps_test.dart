@@ -463,6 +463,17 @@ void main() {
       expect(page.returned, 0);
     }, variant: mac);
 
+    testWidgets('is no key of a panel whose sheet does not ask for it', (
+      tester,
+    ) async {
+      final page = await open(tester, kind: FormSheetKind.contentForm);
+      expect(panel, findsOneWidget);
+      await tapOn(tester, 'choose one');
+      await commandEnter(tester);
+      expect(panel, findsOneWidget);
+      expect(page.returned, 0);
+    }, variant: mac);
+
     testWidgets('held down it is no key of the page under it', (tester) async {
       final page = await open(tester);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
@@ -885,6 +896,24 @@ void main() {
       expect(calls, [MacWindow.showMethod]);
       await press(tester, LogicalKeyboardKey.escape);
       expect(answers, [true]);
+    }, variant: mac);
+
+    testWidgets('does not wait for another small window that the opener '
+        'shows in reply, which asks nothing', (tester) async {
+      answerWindow(tester);
+      final page = await open(tester);
+      page.reply = (context) => unawaited(
+        showFormSheet<void>(
+          context,
+          kind: FormSheetKind.subSheet,
+          anchor: context,
+          builder: (_) => const _Stub('again'),
+        ),
+      );
+      await tapOn(tester, 'choose one');
+      expect(await quit(tester), [true]);
+      expect(page.result, '[one]');
+      expect(find.text('again: []'), findsOneWidget);
     }, variant: mac);
 
     testWidgets('has nothing to wait for once the window has closed or its '

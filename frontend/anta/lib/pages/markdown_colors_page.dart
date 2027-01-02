@@ -2,13 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
+import '../constants/editor_settings_metrics.dart';
 import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../services/settings_service.dart';
 import '../utils/markdown_color_syntax.dart';
 import '../widgets/app_dialogs.dart';
 import '../utils/custom_snackbar.dart';
+import '../widgets/click_areas.dart';
 import '../widgets/color_picker_sheet.dart';
+import '../widgets/content_rows.dart' show RowAction, showRowActions;
+import '../widgets/editor_settings_scale.dart';
+import '../widgets/focus_ring.dart';
 import '../widgets/unified_app_bars.dart';
 
 /// Settings page for the markdown colour palette shared by coloured
@@ -154,20 +159,37 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      // The rows read the theme of the context they are given.
+      EditorSettingsScale(child: Builder(builder: _buildPage));
+
+  Widget _buildPage(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.pageGround,
-      appBar: SettingsAppBar(title: l10n.markdownColorsTitle),
+      appBar: SettingsAppBar(
+        title: l10n.markdownColorsTitle,
+        actions: MacLayout.active
+            ? [
+                IconButton(
+                  icon: const Icon(Icons.add_rounded),
+                  tooltip: l10n.addColor,
+                  onPressed: _loading ? null : _addColor,
+                ),
+              ]
+            : null,
+      ),
       body: SafeArea(
         top: false,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: EdgeInsets.only(
+                  bottom: EditorSettingsMetrics.colorsPageEnd,
+                ),
                 children: [
                   _buildSyntaxCard(theme, l10n, isDark),
                   _buildSectionHeader(theme, l10n.markdownColorsCustom),
@@ -196,10 +218,12 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
                 ],
               ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _loading ? null : _addColor,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: MacLayout.active
+          ? null
+          : FloatingActionButton(
+              onPressed: _loading ? null : _addColor,
+              child: const Icon(Icons.add),
+            ),
     );
   }
 
@@ -228,6 +252,10 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
         : MarkdownColorPalette.presetNames.first;
     final spec = _palette.lookup(sample);
     final base = theme.textTheme.bodyMedium;
+    // A `RichText` takes no scale by itself, and the Mac's zoom is one.
+    final sampleScaler = MacLayout.active
+        ? MediaQuery.textScalerOf(context)
+        : TextScaler.noScaling;
 
     return Card(
       margin: const EdgeInsets.fromLTRB(
@@ -249,6 +277,7 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
             ),
             const SizedBox(height: AppSpacing.sm),
             RichText(
+              textScaler: sampleScaler,
               text: TextSpan(
                 style: base,
                 children: [
@@ -263,6 +292,7 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
             ),
             const SizedBox(height: AppSpacing.xs),
             RichText(
+              textScaler: sampleScaler,
               text: TextSpan(
                 style: base,
                 children: [
@@ -298,55 +328,61 @@ class _MarkdownColorsPageState extends State<MarkdownColorsPage> {
   Widget _buildCustomRow(String name) {
     final l10n = AppLocalizations.of(context)!;
     final color = _custom[name]!;
-    return ListTile(
-      leading: _swatch(color),
-      title: Text(name, style: const TextStyle(fontFamily: 'monospace')),
-      subtitle: Text('{$name:…}   ==$name:…=='),
-      trailing: PopupMenuButton<String>(
-        onSelected: (value) {
-          switch (value) {
-            case 'recolor':
-              _recolor(name);
-            case 'rename':
-              _rename(name);
-            case 'delete':
-              _delete(name);
-          }
-        },
-        itemBuilder: (context) => [
-          PopupMenuItem(
-            value: 'recolor',
-            child: Row(
-              children: [
-                const Icon(Icons.palette_outlined),
-                const SizedBox(width: AppSpacing.sm),
-                Text(l10n.markdownColorsRecolor),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'rename',
-            child: Row(
-              children: [
-                const Icon(Icons.edit_outlined),
-                const SizedBox(width: AppSpacing.sm),
-                Text(l10n.markdownColorsRename),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'delete',
-            child: Row(
-              children: [
-                const Icon(Icons.delete_outline),
-                const SizedBox(width: AppSpacing.sm),
-                Text(l10n.markdownColorsDelete),
-              ],
-            ),
-          ),
-        ],
+    final actions = {
+      'recolor': RowAction(
+        icon: Icons.palette_outlined,
+        label: l10n.markdownColorsRecolor,
+        onSelected: () => _recolor(name),
       ),
-      onTap: () => _recolor(name),
+      'rename': RowAction(
+        icon: Icons.edit_outlined,
+        label: l10n.markdownColorsRename,
+        onSelected: () => _rename(name),
+      ),
+      'delete': RowAction(
+        icon: Icons.delete_outline,
+        label: l10n.markdownColorsDelete,
+        onSelected: () => _delete(name),
+      ),
+    };
+    return SecondaryClickArea(
+      onPressed: MacLayout.active
+          ? (at) => showRowActions(
+              context,
+              title: name,
+              actions: [...actions.values],
+              at: at,
+            )
+          : null,
+      child: FocusRing(
+        borderRadius: BorderRadius.circular(8),
+        child: ListTile(
+          leading: _swatch(color),
+          title: Text(name, style: const TextStyle(fontFamily: 'monospace')),
+          subtitle: Text('{$name:…}   ==$name:…=='),
+          trailing: PopupMenuButton<String>(
+            onSelected: (id) => actions[id]?.onSelected(),
+            itemBuilder: (context) => [
+              for (final MapEntry(key: id, value: action) in actions.entries)
+                PopupMenuItem(
+                  height: EditorSettingsMetrics.menuItemHeight,
+                  value: id,
+                  child: Row(
+                    children: [
+                      Icon(
+                        action.icon,
+                        size: EditorSettingsMetrics.plainMenuGlyphSize,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(action.label),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          onTap: () => _recolor(name),
+        ),
+      ),
     );
   }
 
