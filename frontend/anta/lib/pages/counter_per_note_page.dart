@@ -196,12 +196,13 @@ class _CounterPerNoteView extends StatelessWidget {
               );
             },
             itemCount: entries.length,
-            itemBuilder: (context, index) {
+            itemBuilder: (_, index) {
               final entry = entries[index];
               return _NoteValueCard(
                 key: ValueKey(entry.note.id),
                 entry: entry,
                 counter: state.counter,
+                page: context,
               );
             },
           ),
@@ -224,23 +225,32 @@ Future<void> _addNote(BuildContext context) async {
     }
     return;
   }
+  if (_saysRefused(context)) return;
   bloc.add(CounterPerNoteAddNote(noteId: picked.id));
 }
 
-/// The scope of the page's counter, null while its values are not shown.
-///
-/// Asked before a question and after it: a pull can make the counter a shared
-/// one meanwhile, and what was asked about a note would be done for everyone.
-CounterScope? _scopeOf(CounterPerNoteState state) => switch (state) {
-  CounterPerNoteLoaded(:final counter) => counter.scope,
-  _ => null,
+/// Whether the values of [context]'s page are not there to be changed, which
+/// is said. Not of a counter that is gone: the page says that itself.
+bool _saysUnread(BuildContext context) => switch (context
+    .read<CounterPerNoteBloc>()
+    .state) {
+  CounterPerNoteLoaded() ||
+  CounterPerNoteError(failure: CounterPerNoteFailure.counterNotFound) => false,
+  _ => _sayFailed(context),
 };
 
-/// Whether the counter of [context]'s page is another one than it was as
-/// [asked], which is said.
-bool _saysRescoped(BuildContext context, CounterScope? asked) {
-  final now = _scopeOf(context.read<CounterPerNoteBloc>().state);
-  if (now == null || now == asked) return false;
+/// Whether no value of a note can be changed on [context]'s page, which is
+/// said: [_saysUnread], or the counter is a shared one by now and the change
+/// would be everyone's.
+///
+/// Asked as the change is made, never as the question about it opens: a pull
+/// can land before the one as before the other.
+bool _saysRefused(BuildContext context) =>
+    _saysUnread(context) ||
+    context.read<CounterPerNoteBloc>().isShared && _sayFailed(context);
+
+/// Always true, for the two above.
+bool _sayFailed(BuildContext context) {
   CustomSnackbar.showError(
     context,
     AppLocalizations.of(context)!.categoryChangeFailed,
@@ -248,16 +258,25 @@ bool _saysRescoped(BuildContext context, CounterScope? asked) {
   return true;
 }
 
+/// Counts the value of a note a step up or down.
+void _count(BuildContext context, String noteId, int by) {
+  if (_saysRefused(context)) return;
+  context.read<CounterPerNoteBloc>().add(
+    by > 0
+        ? CounterPerNoteIncrement(noteId: noteId)
+        : CounterPerNoteDecrement(noteId: noteId),
+  );
+}
+
 Future<void> _resetAll(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
-  final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
   final confirmed = await AppDialogs.confirm(
     context,
     title: l10n.counterResetAllNotes,
     content: l10n.counterResetAllConfirm,
     icon: Icons.restart_alt_rounded,
   );
-  if (!confirmed || !context.mounted || _saysRescoped(context, asked)) return;
+  if (!confirmed || !context.mounted || _saysRefused(context)) return;
   final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(CounterPerNoteResetAll(done: done));
   await _reportOutcome(
@@ -267,23 +286,23 @@ Future<void> _resetAll(BuildContext context) async {
   );
 }
 
-/// Resets the value of one note once that is confirmed, [context] being of
-/// what shows it: one that is gone by then is not reset.
+/// Resets the value of one note once that is confirmed, and [isThere] still
+/// shows it. [context] is the page's, which has more to say than a row that
+/// went with the values.
 Future<void> _resetNote(
   BuildContext context,
   String noteId, {
-  ValueGetter<bool> isThere = _always,
+  required ValueGetter<bool> isThere,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
   final confirmed = await AppDialogs.confirm(
     context,
     title: l10n.resetCounter,
     content: l10n.resetCounterConfirm,
     icon: Icons.restart_alt_rounded,
   );
-  if (!confirmed || !context.mounted || !isThere()) return;
-  if (_saysRescoped(context, asked)) return;
+  if (!confirmed || !context.mounted) return;
+  if (_saysRefused(context) || !isThere()) return;
   final done = Completer<bool>();
   context.read<CounterPerNoteBloc>().add(
     CounterPerNoteReset(noteId: noteId, done: done),
@@ -299,7 +318,7 @@ Future<void> _resetNote(
 Future<void> _removeNote(
   BuildContext context,
   String noteId, {
-  ValueGetter<bool> isThere = _always,
+  required ValueGetter<bool> isThere,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final confirmed = await AppDialogs.confirm(
@@ -308,13 +327,12 @@ Future<void> _removeNote(
     content: l10n.removeNoteConfirm,
     icon: Icons.delete_outline_rounded,
   );
-  if (!confirmed || !context.mounted || !isThere()) return;
+  if (!confirmed || !context.mounted) return;
+  if (_saysUnread(context) || !isThere()) return;
   context.read<CounterPerNoteBloc>().add(
     CounterPerNoteRemoveNote(noteId: noteId),
   );
 }
-
-bool _always() => true;
 
 /// Says how a write went once the bloc has answered, never before, and
 /// nothing when the bloc attempted nothing.
@@ -342,7 +360,15 @@ class _NoteValueCard extends StatelessWidget {
   final NoteValueEntry entry;
   final Counter counter;
 
-  const _NoteValueCard({super.key, required this.entry, required this.counter});
+  /// Outlives the card, for what is said once its question is answered.
+  final BuildContext page;
+
+  const _NoteValueCard({
+    super.key,
+    required this.entry,
+    required this.counter,
+    required this.page,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -499,9 +525,7 @@ class _NoteValueCard extends StatelessWidget {
               children: [
                 IconButton.outlined(
                   icon: const Icon(Icons.remove_rounded),
-                  onPressed: () => context.read<CounterPerNoteBloc>().add(
-                    CounterPerNoteDecrement(noteId: note.id),
-                  ),
+                  onPressed: () => _count(context, note.id, -1),
                 ),
                 const SizedBox(width: 8),
                 GestureDetector(
@@ -533,9 +557,7 @@ class _NoteValueCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 IconButton.outlined(
                   icon: const Icon(Icons.add_rounded),
-                  onPressed: () => context.read<CounterPerNoteBloc>().add(
-                    CounterPerNoteIncrement(noteId: note.id),
-                  ),
+                  onPressed: () => _count(context, note.id, 1),
                 ),
               ],
             ),
@@ -572,17 +594,16 @@ class _NoteValueCard extends StatelessWidget {
 
   Future<void> _setValueDialog(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final asked = _scopeOf(context.read<CounterPerNoteBloc>().state);
     final raw = await AppDialogs.textInput(
-      context,
+      page,
       title: l10n.counterSetValue,
       initialValue: '${entry.value}',
       keyboardType: const TextInputType.numberWithOptions(signed: true),
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*'))],
     );
-    if (raw == null || !context.mounted) return;
+    if (raw == null || !page.mounted) return;
     final value = int.tryParse(raw.trim());
-    if (value == null || _saysRescoped(context, asked)) return;
+    if (value == null || _saysRefused(page) || !context.mounted) return;
     context.read<CounterPerNoteBloc>().add(
       CounterPerNoteSetValue(noteId: entry.note.id, value: value),
     );
@@ -599,10 +620,10 @@ class _NoteValueCard extends StatelessWidget {
         await _setValueDialog(context);
         break;
       case 'reset':
-        await _resetNote(context, entry.note.id);
+        await _resetNote(page, entry.note.id, isThere: () => context.mounted);
         break;
       case 'remove':
-        await _removeNote(context, entry.note.id);
+        await _removeNote(page, entry.note.id, isThere: () => context.mounted);
         break;
     }
   }
@@ -724,8 +745,7 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
                           value: value,
                           step: counter.step,
                           onStep: (by) => _step(note.id, by),
-                          onSet: (value) =>
-                              _setValue(note.id, value, counter.scope),
+                          onSet: (value) => _setValue(note.id, value),
                         ),
                       ),
                   ],
@@ -742,27 +762,16 @@ class _CounterPerNoteRowsState extends State<_CounterPerNoteRows> {
   }
 
   void _step(String id, int by) {
-    if (_entryOf(id) == null) return;
-    _values.add(
-      by > 0
-          ? CounterPerNoteIncrement(noteId: id)
-          : CounterPerNoteDecrement(noteId: id),
-    );
+    if (_entryOf(id) != null) _count(context, id, by);
   }
 
-  /// Stores a [value] typed for the note [id], the counter's scope being
-  /// [asked] then. Nothing where the note has none any more; says it where it
-  /// could not be stored otherwise, for a typed number is then gone from the
-  /// screen.
-  Future<void> _setValue(String id, int value, CounterScope asked) async {
-    final now = _scopeOf(_values.state);
-    if (now != null && _entryOf(id) == null) return;
+  /// Stores a [value] typed for the note [id]. Nothing where the note has none
+  /// any more; says it where it could not be stored otherwise, for a typed
+  /// number is then gone from the screen.
+  Future<void> _setValue(String id, int value) async {
+    if (_values.state is CounterPerNoteLoaded && _entryOf(id) == null) return;
     final done = Completer<bool>();
-    if (now != null && now != asked) {
-      done.complete(false);
-    } else {
-      _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
-    }
+    _values.add(CounterPerNoteSetValue(noteId: id, value: value, done: done));
     var isSet = false;
     try {
       isSet = await waitedForByQuit(done.future);

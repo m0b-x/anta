@@ -92,6 +92,14 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
     };
   }
 
+  /// The values of the shared counters alone, for a note whose own could not be
+  /// read.
+  Map<String, int> _sharedValues() => {
+    for (final c in _counterService.counters)
+      if (c.scope == CounterScope.global)
+        c.id: _counterService.getGlobalValue(c.id),
+  };
+
   /// The notes whose values [latest]'s picked per-note counters show.
   Iterable<String> _pickedNotes(CounterLoaded latest) => [
     for (final key in latest.pickedNoteValues.keys)
@@ -402,10 +410,17 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
         );
       } catch (e) {
         // A note's values could not be read; the edit is stored all the same.
+        // They are left out, as by [_onSetNoteContext]: the one shown can be
+        // of the scope the counter had.
         debugPrint('[CounterBloc] Values after an edit not read: $e');
         final latest = _loaded;
         if (latest != null) {
-          emit(latest.copyWith(counters: _counterService.counters));
+          emit(
+            latest.copyWith(
+              counters: _counterService.counters,
+              counterValues: _sharedValues(),
+            ),
+          );
         }
       }
       event.done?.complete(true);
@@ -662,11 +677,7 @@ class CounterBloc extends Bloc<CounterEvent, CounterState> {
       emit(
         CounterLoaded(
           counters: _counterService.counters,
-          counterValues: {
-            for (final c in _counterService.counters)
-              if (c.scope == CounterScope.global)
-                c.id: _counterService.getGlobalValue(c.id),
-          },
+          counterValues: _sharedValues(),
           loadedNoteId: event.noteId,
           pickedNoteValues: latest.pickedNoteValues,
           lastError: e.toString(),

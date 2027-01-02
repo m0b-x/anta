@@ -18,6 +18,7 @@ import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
@@ -297,6 +298,23 @@ void main() {
     await settle(tester);
   }
 
+  /// Opens Add note's picker of [reps] over a third note, and answers its id.
+  Future<String> openPicker(WidgetTester tester) async {
+    GetIt.I.registerSingleton(
+      NoteStorageService(repository: GetIt.I<NoteRepository>()),
+    );
+    final swim = await tester.runAsync(
+      () => db.noteDao.createNote(folderId: 'f', title: 'Swim'),
+    );
+    await pumpValues(tester);
+    await tester.tap(find.bySemanticsIdentifier(SemanticsIds.counterNoteAdd));
+    await settle(tester);
+    return swim!.id;
+  }
+
+  Future<void> pick(WidgetTester tester, String title) =>
+      tester.tap(find.widgetWithText(ListTile, title));
+
   List<String> order(WidgetTester tester) => [
     for (final flat in tester.widgetList<FlatRowNode>(find.byType(FlatRowNode)))
       flat.flat.id,
@@ -569,6 +587,31 @@ void main() {
       await flush(tester);
       expect(await stored(tester, reps, noteId: log), 9);
     });
+
+    for (final what in ['Reset', 'Reset All']) {
+      testPage('$what confirmed while the values cannot be read says that '
+          'nothing was changed', (tester) async {
+        await pumpValues(tester);
+        final values = tester
+            .element(find.byType(ValueStepper).first)
+            .read<CounterPerNoteBloc>();
+        if (what == 'Reset') {
+          await choose(tester, log, l10n.resetCounter);
+        } else {
+          await tester.tap(
+            find.bySemanticsIdentifier(SemanticsIds.counterNotesReset),
+          );
+          await tester.pumpAndSettle();
+        }
+        await loseValues(tester);
+        values.add(const CounterPerNoteRefreshed());
+        await settle(tester);
+        expect(find.text(l10n.counterLoadError), findsOneWidget);
+        await confirm(tester);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        await loseValues(tester, back: true);
+      });
+    }
 
     testPage('half-way through several leaves the table as it was, and the '
         'next one writes them all', (tester) async {
@@ -1062,6 +1105,83 @@ void main() {
       await flush(tester);
       expect(await stored(tester, reps), 5);
       expect(await stored(tester, reps, noteId: log), 9);
+    });
+
+    for (final what in ['a typed value', '+', '−', 'Reset', 'Reset All']) {
+      testPage('before $what in Values per Note leaves everyone\'s value and '
+          'the note\'s alone', (tester) async {
+        await pumpValues(tester);
+        await pulled(tester, () async {
+          await db.counterDao.upsertValue(reps, '', 5);
+          await rescope(reps, CounterScope.global);
+        });
+        switch (what) {
+          case 'a typed value':
+            await type(tester, log, '12');
+            await press(tester, LogicalKeyboardKey.enter);
+          case '+':
+            await tester.tap(more(log));
+          case '−':
+            await tester.tap(inRow(log, find.byIcon(Icons.remove_rounded)));
+          case 'Reset':
+            await choose(tester, log, l10n.resetCounter);
+            await confirm(tester);
+          default:
+            await tester.tap(
+              find.bySemanticsIdentifier(SemanticsIds.counterNotesReset),
+            );
+            await tester.pumpAndSettle();
+            await confirm(tester);
+        }
+        await settle(tester);
+        await flush(tester);
+        expect(await stored(tester, reps), 5);
+        expect(await stored(tester, reps, noteId: log), 9);
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(find.text(l10n.counterResetSuccess), findsNothing);
+        expect(find.text(l10n.counterResetAllSuccess), findsNothing);
+      });
+    }
+
+    testPage('by Edit, and the note\'s values cannot be read: the value is '
+        'blank, and read as the app is in front again', (tester) async {
+      await pumpCounters(tester, noteId: log);
+      await choose(tester, sets, l10n.editCounter);
+      await tester.tap(find.text(l10n.perNote));
+      await tester.pump();
+      await tester.runAsync(service.reload);
+      await loseValues(tester);
+      await tester.tap(find.text(l10n.save));
+      await settle(tester);
+      expect(service.getCounterById(sets)!.scope, CounterScope.perNote);
+      expect(valueOf(sets), findsNothing);
+      expect(inRow(sets, find.text('4')), findsNothing);
+      await loseValues(tester, back: true);
+
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      await type(tester, sets, '4');
+      await press(tester, LogicalKeyboardKey.enter);
+      await flush(tester);
+      expect(await stored(tester, sets, noteId: log), 4);
+    });
+
+    testPage('under Add note\'s picker leaves everyone\'s value alone', (
+      tester,
+    ) async {
+      final swim = await openPicker(tester);
+      await pulled(tester, () async {
+        await db.counterDao.upsertValue(reps, '', 5);
+        await rescope(reps, CounterScope.global);
+      });
+      await pick(tester, 'Swim');
+      await settle(tester);
+      await flush(tester);
+      expect(await stored(tester, reps), 5);
+      expect(await stored(tester, reps, noteId: swim), isNull);
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
     });
   });
 

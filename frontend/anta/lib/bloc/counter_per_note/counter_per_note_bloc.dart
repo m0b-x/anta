@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../models/counter.dart';
 import '../../models/note_metadata.dart';
 import '../../repositories/note_repository.dart';
 import '../../services/counter_service.dart';
@@ -56,6 +57,25 @@ class CounterPerNoteBloc
     return _service = CounterService.instanceOrNull ?? _service;
   }
 
+  /// Whether the counter is a shared one by now: what is done to a note's value
+  /// would be done to everyone's. The service's word, which a pull reaches
+  /// before the [state].
+  bool get isShared =>
+      _counterService.getCounterById(_counterId)?.scope == CounterScope.global;
+
+  /// Whether the change [what] is refused for that, which [done] hears. In the
+  /// turn of the write, which looks at the scope itself and has no other way
+  /// with a shared counter than to write its one value.
+  bool _refusesShared(
+    String what,
+    Emitter<CounterPerNoteState> emit, [
+    Completer<bool>? done,
+  ]) {
+    if (!isShared) return false;
+    _fail(what, StateError('Counter is shared: $_counterId'), emit, done);
+    return true;
+  }
+
   Future<void> _onOpened(
     CounterPerNoteOpened event,
     Emitter<CounterPerNoteState> emit,
@@ -88,6 +108,7 @@ class CounterPerNoteBloc
     if (current is! CounterPerNoteLoaded) return;
 
     if (current.entries.any((e) => e.note.id == event.noteId)) return;
+    if (_refusesShared('AddNote', emit)) return;
 
     final counter = current.counter;
     try {
@@ -166,6 +187,7 @@ class CounterPerNoteBloc
     Emitter<CounterPerNoteState> emit,
   ) async {
     if (state is! CounterPerNoteLoaded) return;
+    if (_refusesShared('Increment', emit)) return;
     try {
       final newValue = await _counterService.increment(
         _counterId,
@@ -182,6 +204,7 @@ class CounterPerNoteBloc
     Emitter<CounterPerNoteState> emit,
   ) async {
     if (state is! CounterPerNoteLoaded) return;
+    if (_refusesShared('Decrement', emit)) return;
     try {
       final newValue = await _counterService.decrementForNote(
         _counterId,
@@ -201,6 +224,7 @@ class CounterPerNoteBloc
       event.done?.complete(false);
       return;
     }
+    if (_refusesShared('SetValue', emit, event.done)) return;
     try {
       await _counterService.setValueForNote(
         _counterId,
@@ -224,6 +248,7 @@ class CounterPerNoteBloc
       event.done?.complete(false);
       return;
     }
+    if (_refusesShared('Reset', emit, event.done)) return;
     try {
       await _counterService.resetForNote(_counterId, event.noteId);
       final value = await _counterService.getValueForNote(
@@ -246,6 +271,7 @@ class CounterPerNoteBloc
       event.done?.complete(false);
       return;
     }
+    if (_refusesShared('ResetAll', emit, event.done)) return;
     try {
       final noteIds = [for (final entry in current.entries) entry.note.id];
       await Future.wait(

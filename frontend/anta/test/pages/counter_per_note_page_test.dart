@@ -4,10 +4,13 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:anta/bloc/counter_per_note/counter_per_note_bloc.dart';
+import 'package:anta/bloc/counter_per_note/counter_per_note_event.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
@@ -17,6 +20,7 @@ import 'package:anta/pages/counter_per_note_page.dart';
 import 'package:anta/repositories/note_repository.dart';
 import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/counter_service.dart';
+import 'package:anta/services/note_storage_service.dart';
 
 import '../database/support/db_test_support.dart';
 
@@ -187,6 +191,147 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+
+    for (final what in ['Reset', 'Reset All', 'Set value', '+', '−']) {
+      testWidgets('$what of a counter that is shared already leaves '
+          'everyone\'s value alone', (tester) async {
+        await pumpPage(tester);
+        await tester.runAsync(() async {
+          await db.counterDao.upsertValue(laps, '', 5);
+          await db.counterDao.updateCounter(
+            CountersCompanion(
+              id: Value(laps),
+              scope: Value(CounterScope.global.name),
+            ),
+          );
+        });
+        unawaited(service.reload());
+        await settle(tester);
+
+        switch (what) {
+          case '+' || '−':
+            await tester.tap(
+              find.widgetWithIcon(
+                IconButton,
+                what == '+' ? Icons.add_rounded : Icons.remove_rounded,
+              ),
+            );
+            await settle(tester);
+          case 'Set value':
+            await tester.tap(find.byTooltip(l10n.counterSetValue));
+            await tester.pumpAndSettle();
+            await tester.enterText(find.byType(TextField), '12');
+            await confirm(tester);
+          default:
+            await ask(tester, all: what == 'Reset All');
+            await confirm(tester);
+        }
+        await tester.runAsync(service.flush);
+
+        expect(
+          await tester.runAsync(() => db.counterDao.getValue(laps, '')),
+          5,
+        );
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        expect(find.text(l10n.counterResetAllSuccess), findsNothing);
+        expect(find.text(l10n.counterResetSuccess), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final what in ['Reset', 'Reset All', 'Set value']) {
+      testWidgets('$what confirmed while the values cannot be read says that '
+          'nothing was changed', (tester) async {
+        await pumpPage(tester);
+        final values = tester
+            .element(find.byType(ReorderableListView))
+            .read<CounterPerNoteBloc>();
+        if (what == 'Set value') {
+          await tester.tap(find.byTooltip(l10n.counterSetValue));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '12');
+        } else {
+          await ask(tester, all: what == 'Reset All');
+        }
+        await tester.runAsync(
+          () => db.customStatement('ALTER TABLE counter_values RENAME TO away'),
+        );
+        values.add(const CounterPerNoteRefreshed());
+        await settle(tester);
+        expect(find.text(l10n.counterLoadError), findsOneWidget);
+        await confirm(tester);
+
+        expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+        await tester.runAsync(
+          () => db.customStatement('ALTER TABLE away RENAME TO counter_values'),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    /// Opens Add note's picker over a second note, and answers its id.
+    Future<String> openPicker(WidgetTester tester) async {
+      GetIt.I.registerSingleton(
+        NoteStorageService(repository: GetIt.I<NoteRepository>()),
+      );
+      final plan = await tester.runAsync(
+        () => db.noteDao.createNote(folderId: 'f1', title: 'Plan'),
+      );
+      await pumpPage(tester);
+      await tester.tap(find.byType(FloatingActionButton));
+      await settle(tester);
+      return plan!.id;
+    }
+
+    Future<void> pick(WidgetTester tester, String title) async {
+      await tester.tap(find.widgetWithText(ListTile, title));
+      await settle(tester);
+      await tester.runAsync(service.flush);
+    }
+
+    testWidgets('Add note begins at the start value, and leaves a note that '
+        'has one alone', (tester) async {
+      final plan = await openPicker(tester);
+      await pick(tester, 'Plan');
+      expect(find.text('Plan'), findsOneWidget);
+      expect(
+        await tester.runAsync(() => db.counterDao.getValue(laps, plan)),
+        0,
+      );
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await settle(tester);
+      await pick(tester, 'Log');
+      expect(find.text(l10n.noteAlreadyAdded), findsOneWidget);
+      expect(find.text('3'), findsOneWidget, reason: 'the value it had');
+      expect(find.text(l10n.categoryChangeFailed), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Add note to a counter that became shared while the picker was '
+        'open leaves everyone\'s value alone', (tester) async {
+      final plan = await openPicker(tester);
+      await tester.runAsync(() async {
+        await db.counterDao.upsertValue(laps, '', 5);
+        await db.counterDao.updateCounter(
+          CountersCompanion(
+            id: Value(laps),
+            scope: Value(CounterScope.global.name),
+          ),
+        );
+      });
+      unawaited(service.reload());
+      await settle(tester);
+      await pick(tester, 'Plan');
+
+      expect(await tester.runAsync(() => db.counterDao.getValue(laps, '')), 5);
+      expect(
+        await tester.runAsync(() => db.counterDao.getValue(laps, plan)),
+        isNull,
+      );
+      expect(find.text(l10n.categoryChangeFailed), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     // A single Reset cannot answer that nothing was attempted from this page:
     // the card that offers it is drawn only over loaded values, and it sends

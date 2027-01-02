@@ -322,6 +322,31 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    testWidgets("by Edit, and the note's values cannot be read: the card does "
+        'not show the shared one', (tester) async {
+      await pumpPage(tester, noteId: note);
+      await chooseFromMenu(tester, sets, l10n.editCounter);
+      await tester.tap(find.text(l10n.perNote));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await service.reload();
+        await db.customStatement('ALTER TABLE counter_values RENAME TO away');
+      });
+      await tester.tap(find.text(l10n.save));
+      await settle(tester);
+
+      expect(service.getCounterById(sets)!.scope, CounterScope.perNote);
+      expect(shownValues(), {laps: 7});
+      expect(
+        find.descendant(of: card(sets), matching: find.text('4')),
+        findsNothing,
+      );
+      await tester.runAsync(
+        () => db.customStatement('ALTER TABLE away RENAME TO counter_values'),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('while Reset asks: what has no value here is not reset', (
       tester,
     ) async {
