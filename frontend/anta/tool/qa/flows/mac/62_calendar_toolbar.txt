@@ -1,6 +1,8 @@
 # The Calendar's toolbar, its header and its menu commands: the arrows and
 # Today turn the month and return, the switch and View change the format, Go
-# turns a week, and the add button opens a form for the selected day.
+# turns a week, and the add button opens a form for the selected day. The
+# title and the filter's button have their sheets below them as popovers, and
+# Go to Date, which is no control of the page, has its as a panel.
 # - Today selects today, and the add button then says its date: a day of the
 #   grid is told from it by being another one. A week from today is on the
 #   next week's page and on no other, whatever the weekday, which a day of
@@ -17,6 +19,22 @@ shot 62_next_month
 tap id:calendar-today --wait "{{monthyear}}"
 tap id:calendar-previous --wait-gone "{{monthyear}}"
 tap id:calendar-today --wait "{{monthyear}}"
+
+tap id:calendar-month-title --wait id:mac-popover --settle 500
+expect id:month-year-close --absent id:mac-panel
+shot 62_month_below
+window key escape --wait-gone id:mac-popover
+tap id:calendar-filter-open --wait id:mac-popover --settle 500
+expect id:filter-apply --absent id:mac-panel
+shot 62_filter_below
+window key escape --wait-gone id:mac-popover
+tap id:calendar-saved-filters-open --wait id:mac-popover --settle 500
+expect id:filter-preset-close --absent id:mac-panel
+window key escape --wait-gone id:mac-popover
+menu Go --choose "Go to Date…"
+wait id:month-year-close
+expect id:mac-panel --absent id:mac-popover
+tap id:month-year-close --wait-gone id:mac-panel
 
 tap id:calendar-format-two-weeks
 menu View --has "*Month ⌘1" --has "*✓2 Weeks ⌘2"

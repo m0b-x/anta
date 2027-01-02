@@ -463,10 +463,7 @@ void main() {
         tester,
         calendar.beside(tester, SeatedCalendar.one),
       );
-      await calendar.click(
-        tester,
-        calendar.byId(SemanticsIds.calendarFilterOpen),
-      );
+      await calendar.click(tester, calendar.add);
       final ground = calendar.beside(tester, DateTime.utc(2025, 6, 2));
       expect(tester.getRect(calendar.panel).contains(ground), isFalse);
       await calendar.pairAt(tester, ground);
@@ -683,7 +680,7 @@ void main() {
         await tester.tap(calendar.byId(SemanticsIds.calendarFilterOpen));
         await click(tester);
         expect(find.byType(CalendarFilterSheet), findsOneWidget);
-        expect(calendar.panel, findsOneWidget);
+        expect(calendar.popover, findsOneWidget);
         expect(menu, findsNothing);
         expect(calendar.selected, SeatedCalendar.june);
       });

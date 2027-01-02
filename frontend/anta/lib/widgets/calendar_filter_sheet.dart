@@ -98,9 +98,11 @@ class CalendarFilterSheet extends StatefulWidget {
   }) : assert(!sandbox || scope == CalendarFilterScope.calendar);
 
   /// The sub-sheet shape: as tall as its content, clamped at the editor's
-  /// height, the route's own drag.
+  /// height, the route's own drag. [anchor] and [side] are [showFormSheet]'s.
   static Future<CalendarGridFilters?> show(
     BuildContext context, {
+    BuildContext? anchor,
+    FormPopoverSide side = FormPopoverSide.beside,
     required CalendarGridFilters filters,
     bool sandbox = false,
     CalendarFilterScope scope = CalendarFilterScope.calendar,
@@ -127,6 +129,8 @@ class CalendarFilterSheet extends StatefulWidget {
     return showFormSheet<CalendarGridFilters>(
       context,
       kind: FormSheetKind.subSheet,
+      anchor: anchor,
+      side: side,
       // A sub-sheet opened while this one is still sliding in, or while its
       // presets are still loading, covers it before it has settled.
       builder: (_) => FormSheetSemanticsRefresh(
@@ -419,9 +423,10 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// filter"); a dismissal changes nothing but what the rows and the chips
   /// read, rebuilt because the list may have been renamed or pruned while
   /// the sheet was up.
-  Future<void> _openPresets() => _guarded(() async {
+  Future<void> _openPresets(BuildContext anchor) => _guarded(() async {
     final picked = await FilterPresetSheet.show(
       context,
+      anchor: anchor,
       current: _draft,
       scope: widget.scope,
     );
@@ -690,10 +695,11 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   /// that has since left the list (unshared, or hidden on the Sharing page)
   /// drops out of the denylist the next time it is rebuilt, the path a
   /// deleted category of this person's already takes.
-  Future<void> _pickCategories() => _guarded(() async {
+  Future<void> _pickCategories(BuildContext anchor) => _guarded(() async {
     final partner = _partner;
     final picked = await CategoryPickerSheet.pickMulti(
       context,
+      anchor: anchor,
       selected: {
         for (final c in [
           ...CalendarCategories.visiblePlus(_hidden),
@@ -732,9 +738,13 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   List<CalendarCategory> get _partner =>
       widget.sandbox ? const [] : CalendarCategories.partnerShown;
 
-  Future<void> _pickPriorities(AppLocalizations l10n) => _guarded(() async {
+  Future<void> _pickPriorities(
+    BuildContext anchor,
+    AppLocalizations l10n,
+  ) => _guarded(() async {
     final picked = await FilterCheckListSheet.show(
       context,
+      anchor: anchor,
       title: l10n.upcomingPriority,
       items: [
         // Ascending: P1 (highest) leads, since lower numbers rank higher.
@@ -754,10 +764,14 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
     );
   });
 
-  Future<void> _pickTraits(AppLocalizations l10n) => _guarded(() async {
+  Future<void> _pickTraits(
+    BuildContext anchor,
+    AppLocalizations l10n,
+  ) => _guarded(() async {
     final traits = _traitsOf(l10n);
     final picked = await FilterCheckListSheet.show(
       context,
+      anchor: anchor,
       title: l10n.calendarFilterOnlyShow,
       items: [
         for (final trait in traits)
@@ -886,7 +900,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FormPopoverName(
+    title: AppLocalizations.of(context)!.calendarFiltersTitle,
+    child: FormPopoverDraft(
+      primaryAction: () => _apply,
+      isClean: () => _draft == widget.initialFilters,
+      child: _buildSheet(context),
+    ),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // The larger of the keyboard inset and the system's bottom inset pads the
     // scroll view, never the whole body — the clearance rule every calendar
@@ -970,7 +993,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                           valueSingleLine: true,
                           valueTemplates: [l10n.calendarFilterSavedNone],
                           identifier: SemanticsIds.filterSavedFilter,
-                          onTap: _openPresets,
+                          onOpen: _openPresets,
+                          dropsFocus: false,
                         ),
                         FormActionRow(
                           glyph: Icons.sync_rounded,
@@ -1007,14 +1031,16 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         label: l10n.calendarCategories,
                         value: _categoriesValue(l10n, categories),
                         identifier: SemanticsIds.filterCategories,
-                        onTap: _pickCategories,
+                        onOpen: _pickCategories,
+                        dropsFocus: false,
                       ),
                       FormPickerRow(
                         glyph: Icons.flag_outlined,
                         label: l10n.upcomingPriority,
                         value: _priorityValue(l10n),
                         identifier: SemanticsIds.filterPriority,
-                        onTap: () => _pickPriorities(l10n),
+                        onOpen: (anchor) => _pickPriorities(anchor, l10n),
+                        dropsFocus: false,
                       ),
                       FormMenuRow<AgendaEventType>(
                         glyph: Icons.repeat_rounded,
@@ -1081,7 +1107,8 @@ class _CalendarFilterSheetState extends State<CalendarFilterSheet> {
                         label: l10n.calendarFilterOnlyShow,
                         value: _traitsValue(l10n),
                         identifier: SemanticsIds.filterOnlyShow,
-                        onTap: () => _pickTraits(l10n),
+                        onOpen: (anchor) => _pickTraits(anchor, l10n),
+                        dropsFocus: false,
                       ),
                     ],
                   ),

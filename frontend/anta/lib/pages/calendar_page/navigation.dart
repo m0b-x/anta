@@ -6,16 +6,24 @@ mixin _CalendarNavigation on _CalendarLinkedDate {
   /// Jumps to a date picked from the header title. The picker's wheels
   /// carry a day too, so this both focuses the month and selects the day —
   /// dispatching [SelectCalendarDay] so the panel below moves with it. Opens
-  /// on the currently selected day.
-  Future<void> _openMonthYearPicker(BuildContext context) =>
-      _sheetGuard.run<void>(() => _monthYearPickerBody(context));
+  /// on the currently selected day. [anchor] is the Mac's title, which it hangs
+  /// below; the menu bar's command has none.
+  Future<void> _openMonthYearPicker(
+    BuildContext context, {
+    BuildContext? anchor,
+  }) => _sheetGuard.run<void>(() => _monthYearPickerBody(context, anchor));
 
-  Future<void> _monthYearPickerBody(BuildContext context) async {
+  Future<void> _monthYearPickerBody(
+    BuildContext context,
+    BuildContext? anchor,
+  ) async {
     final bloc = context.read<CalendarBloc>();
     final state = bloc.state;
     if (state is! CalendarPageLoaded) return;
     final picked = await MonthYearPickerSheet.show(
       context,
+      anchor: anchor,
+      side: FormPopoverSide.below,
       initialDate: state.selectedDay,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,

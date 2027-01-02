@@ -177,7 +177,7 @@ class PaletteRobot {
   /// is.
   Future<bool> get addEnabled async {
     await _reveal(_add);
-    return _actionRow(_add).onTap != null;
+    return _actionRow(_add).onOpen != null;
   }
 
   /// Brings the control carrying [id] into view, for a read of a row past

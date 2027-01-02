@@ -887,6 +887,24 @@ void main() {
       expect(answers, [true]);
     }, variant: mac);
 
+    testWidgets('does not wait for another small window that the opener '
+        'shows in reply, which asks nothing', (tester) async {
+      answerWindow(tester);
+      final page = await open(tester);
+      page.reply = (context) => unawaited(
+        showFormSheet<void>(
+          context,
+          kind: FormSheetKind.subSheet,
+          anchor: context,
+          builder: (_) => const _Stub('again'),
+        ),
+      );
+      await tapOn(tester, 'choose one');
+      expect(await quit(tester), [true]);
+      expect(page.result, '[one]');
+      expect(find.text('again: []'), findsOneWidget);
+    }, variant: mac);
+
     testWidgets('has nothing to wait for once the window has closed or its '
         'navigator gone', (tester) async {
       await open(tester, first: first);

@@ -37,7 +37,8 @@ class CalendarMonthHeader extends StatelessWidget {
   /// The month's money as the phone's header words it, or null for none.
   final ({String text, Color color})? net;
 
-  final VoidCallback onPickDate;
+  /// Given the name's own context, for what opens to hang below it.
+  final ValueChanged<BuildContext> onPickDate;
   final VoidCallback onPrevious;
   final VoidCallback onToday;
   final VoidCallback onNext;
@@ -161,12 +162,14 @@ class CalendarMonthHeader extends StatelessWidget {
           child: Row(
             children: [
               Flexible(
-                child: _title(
-                  context,
-                  l10n,
-                  spoken: full.format(month),
-                  text: (isFull ? full : short).format(month),
-                  style: titleStyle,
+                child: Builder(
+                  builder: (context) => _title(
+                    context,
+                    l10n,
+                    spoken: full.format(month),
+                    text: (isFull ? full : short).format(month),
+                    style: titleStyle,
+                  ),
                 ),
               ),
               if (fittingNet != null) ...[
@@ -240,7 +243,7 @@ class CalendarMonthHeader extends StatelessWidget {
             child: InkWell(
               borderRadius: radius,
               mouseCursor: SystemMouseCursors.click,
-              onTap: onPickDate,
+              onTap: () => onPickDate(context),
               child: SizedBox(
                 height: ShellMetrics.calendarHeaderTitleHeight,
                 child: Padding(

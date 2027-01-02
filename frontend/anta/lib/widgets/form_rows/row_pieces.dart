@@ -9,37 +9,23 @@ typedef FormRowOpener = void Function(BuildContext anchor);
 /// another kind calls it itself.
 ///
 /// The phone drops the focus, or a field would have it again as that closes and
-/// raise the keyboard. The Mac hands it to [control], which a click alone does
-/// not: with none, Tab would start over at the sheet's ✕ after each pick.
-void settleFormFocus(BuildContext control) {
-  if (!MacLayout.active) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    return;
-  }
-  bool isInControl(FocusNode node) {
-    var isFound = false;
-    node.context?.visitAncestorElements((element) {
-      isFound = identical(element, control);
-      return !isFound;
-    });
-    return isFound;
-  }
-
-  FocusScope.of(
-    control,
-    createDependency: false,
-  ).traversalDescendants.where(isInControl).firstOrNull?.requestFocus();
-}
+/// raise the keyboard. The Mac hands it to [control] ([giveKeysTo]), which a
+/// click alone does not: with none, Tab would start over at the sheet's ✕ after
+/// each pick.
+void settleFormFocus(BuildContext control) => MacLayout.active
+    ? giveKeysTo(control)
+    : FocusManager.instance.primaryFocus?.unfocus();
 
 /// The tap of a row in [context]: its [onOpen] where it has one, else [onTap].
 VoidCallback? _tapOf(
   BuildContext context,
   VoidCallback? onTap,
-  FormRowOpener? onOpen,
-) => onOpen == null
+  FormRowOpener? onOpen, {
+  required bool dropsFocus,
+}) => onOpen == null
     ? onTap
     : () {
-        settleFormFocus(context);
+        if (dropsFocus || MacLayout.active) settleFormFocus(context);
         onOpen(context);
       };
 

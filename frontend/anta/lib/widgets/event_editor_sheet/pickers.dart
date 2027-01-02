@@ -11,12 +11,12 @@ mixin _EventEditorPickers on _EventEditorRules {
 
   // --- Interactions -------------------------------------------------------
 
-  Future<void> _pickDate() async {
-    _blur();
+  Future<void> _pickDate(BuildContext anchor) async {
     // The shared domain, not a window around the current date: a birthday's
     // start is the birth year, which a ±20-year slide could never reach.
     final picked = await CalendarDatePickerSheet.pickSingle(
       context,
+      anchor: anchor,
       initialDate: _date,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
@@ -56,10 +56,10 @@ mixin _EventEditorPickers on _EventEditorRules {
   /// `pickMulti` is exactly the right control here and needs no new UI: it is
   /// semantics-free, it already shows which days are busy, and un-skipping is
   /// just deselecting. Nothing is written until Save.
-  Future<void> _pickSkippedDays() async {
-    _blur();
+  Future<void> _pickSkippedDays(BuildContext anchor) async {
     final picked = await CalendarDatePickerSheet.pickMulti(
       context,
+      anchor: anchor,
       initialSelection: _effectiveSkippedDays,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
@@ -98,10 +98,10 @@ mixin _EventEditorPickers on _EventEditorRules {
   /// [_normalize] like every other date this form holds — the boundary is
   /// compared against date-only UTC days on every read path. Nothing is
   /// written until Save.
-  Future<void> _pickAssumeAbsentFrom() async {
-    _blur();
+  Future<void> _pickAssumeAbsentFrom(BuildContext anchor) async {
     final picked = await CalendarDatePickerSheet.pickSingle(
       context,
+      anchor: anchor,
       initialDate: _assumeAbsentFrom ?? _date,
       firstDate: CalendarBounds.earliest,
       // A boundary past the last occurrence would leave "Assume absent"
@@ -122,13 +122,14 @@ mixin _EventEditorPickers on _EventEditorRules {
   /// Edits the whole one-time date set in a single pass. The multi picker
   /// returns the edited set; [_setOneTimeDates] stays the one place that
   /// re-derives the anchor (earliest) and the extras list from it.
-  Future<void> _pickOneTimeDates({
+  Future<void> _pickOneTimeDates(
+    BuildContext anchor, {
     CalendarDatePickerView view = CalendarDatePickerView.month,
   }) async {
-    _blur();
     final current = <DateTime>{_date, ..._additionalDates};
     final picked = await CalendarDatePickerSheet.pickMulti(
       context,
+      anchor: anchor,
       initialSelection: current,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
@@ -143,10 +144,10 @@ mixin _EventEditorPickers on _EventEditorRules {
   /// The one-time event's Date row while it holds one date: a tap on a day
   /// still sets that one date, and Several dates sets a whole set in the
   /// same pass — through [_setOneTimeDates], the one funnel, either way.
-  Future<void> _pickOneTimeDate() async {
-    _blur();
+  Future<void> _pickOneTimeDate(BuildContext anchor) async {
     final picked = await CalendarDatePickerSheet.pickOneOrSeveral(
       context,
+      anchor: anchor,
       initialDate: _date,
       firstDate: CalendarBounds.earliest,
       lastDate: CalendarBounds.latest,
@@ -158,11 +159,11 @@ mixin _EventEditorPickers on _EventEditorRules {
     // repeat" keeps a weekly kind and its weekdays for a return to Weekly,
     // and a lone weekday that followed the old date follows the new one.
     // Read before the set lands, while [_date] is still the old date.
-    final anchor = picked.reduce((a, b) => a.isBefore(b) ? a : b);
+    final earliest = picked.reduce((a, b) => a.isBefore(b) ? a : b);
     if (_kind == RepeatKind.weekly &&
         _weekdays.length == 1 &&
         _weekdays.first == _date.weekday) {
-      _weekdays = {anchor.weekday};
+      _weekdays = {earliest.weekday};
     }
     _setOneTimeDates(picked);
   }
@@ -191,12 +192,12 @@ mixin _EventEditorPickers on _EventEditorRules {
     });
   }
 
-  Future<void> _pickStartTime() async {
-    _blur();
+  Future<void> _pickStartTime(BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final duration = _durationMinutes;
     final picked = await TimePadSheet.pick(
       context,
+      anchor: anchor,
       initialMinute: _startMinute,
       title: l10n.eventStartTime,
       caption: duration == null
@@ -213,8 +214,7 @@ mixin _EventEditorPickers on _EventEditorRules {
     });
   }
 
-  Future<void> _pickEndTime() async {
-    _blur();
+  Future<void> _pickEndTime(BuildContext anchor) async {
     // Initialize the picker on the current end time, or one hour after
     // start if no end is set yet.
     final currentEnd = _durationMinutes == null
@@ -225,6 +225,7 @@ mixin _EventEditorPickers on _EventEditorRules {
     final l10n = AppLocalizations.of(context)!;
     final picked = await TimePadSheet.pick(
       context,
+      anchor: anchor,
       initialMinute: clamped,
       title: l10n.eventEndTime,
       periodAfter: _startMinute,
@@ -276,10 +277,10 @@ mixin _EventEditorPickers on _EventEditorRules {
     });
   }
 
-  Future<void> _pickRepeat() async {
-    _blur();
+  Future<void> _pickRepeat(BuildContext anchor) async {
     final result = await EventRepeatSheet.show(
       context,
+      anchor: anchor,
       draft: EventRepeatDraft(
         recurring: _mode == _RepeatMode.recurring,
         kind: _kind,
@@ -341,10 +342,10 @@ mixin _EventEditorPickers on _EventEditorRules {
     );
   }
 
-  Future<void> _pickLook() async {
-    _blur();
+  Future<void> _pickLook(BuildContext anchor) async {
     final result = await EventLookSheet.show(
       context,
+      anchor: anchor,
       draft: EventLookDraft(
         iconKey: _iconKey,
         colorValue: _colorValue,

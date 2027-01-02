@@ -632,7 +632,7 @@ class _EventEditorSheetState extends _EventEditorState
                             identifier: SemanticsIds.eventCategory,
                             label: l10n.eventCategory,
                             value: CalendarCategories.labelOf(category, l10n),
-                            onTap: _pickCategory,
+                            onOpen: _pickCategory,
                           ),
                         ),
                         if (_suggesting) _buildCategorySuggestionRow(),
@@ -644,7 +644,7 @@ class _EventEditorSheetState extends _EventEditorState
                               ? l10n.eventLookCustom
                               : l10n.eventLookDefault,
                           valueLeading: FormValueDot(color: eventColor),
-                          onTap: _pickLook,
+                          onOpen: _pickLook,
                           dividerIndent: FormMetrics.dividerIndentPlain,
                         ),
                         _buildDescriptionCell(l10n, theme),

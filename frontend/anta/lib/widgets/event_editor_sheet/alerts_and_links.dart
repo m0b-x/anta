@@ -144,10 +144,10 @@ mixin _EventEditorAlertsAndLinks on _EventEditorSaving {
     }
   }
 
-  Future<void> _pickCategory() async {
-    _blur();
+  Future<void> _pickCategory(BuildContext anchor) async {
     final picked = await CategoryPickerSheet.pickSingle(
       context,
+      anchor: anchor,
       selectedId: _categoryId,
       sandbox: widget.sandbox,
     );
@@ -377,7 +377,6 @@ mixin _EventEditorAlertsAndLinks on _EventEditorSaving {
   }
 
   Future<void> _pickNote() async {
-    _blur();
     // A partner's note never: its money lines would count for my event.
     final picked = await showNotePickerDialog(context, ownOnly: true);
     if (picked == null || !mounted) return;
