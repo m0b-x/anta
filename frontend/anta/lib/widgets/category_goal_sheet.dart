@@ -127,12 +127,10 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
   int? _keptValue;
   String? _keptText;
 
-  /// What the sheet opened on, by which a popover tells a goal that was
-  /// touched from one that was only looked at.
-  late final (TargetKind, TargetPeriod, String) _opened;
-
-  (TargetKind, TargetPeriod, String) get _shown =>
-      (_type, _period, _value.text);
+  /// What Done would have stored as the sheet opened, by which a popover tells
+  /// a goal that was touched from one that was only looked at: not by what the
+  /// field shows, where a stored 7.5 h and a typed 7 are the same.
+  late final ReportTarget _opened;
 
   @override
   void initState() {
@@ -172,7 +170,7 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
       _keptValue = initial.value;
       _keptText = _value.text;
     }
-    _opened = _shown;
+    _opened = _onScreen;
     _value.addListener(_onValueChanged);
   }
 
@@ -278,7 +276,7 @@ class _CategoryGoalSheetState extends State<CategoryGoalSheet> {
     title: AppLocalizations.of(context)!.categoryGoalTitle,
     child: FormPopoverDraft(
       primaryAction: () => _canSave ? _done : null,
-      isClean: () => _shown == _opened,
+      isClean: () => _onScreen == _opened,
       child: _buildSheet(context),
     ),
   );

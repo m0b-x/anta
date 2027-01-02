@@ -250,8 +250,12 @@ mixin _CategoriesMutations on _CategoriesLoading {
   /// read — that ask belongs to the Sharing page's open alone — and the tap
   /// waits on that load, local reads only, so the sheet never opens on
   /// nothing. While a bloc is held, from the tap until the sheet has
-  /// closed, another tap opens nothing.
-  Future<void> _openPartner(CalendarCategory category) async {
+  /// closed, another tap opens nothing — and on the Mac no other sheet of the
+  /// page does, nor this one over another.
+  Future<void> _openPartner(CalendarCategory category) =>
+      _oneSheet(() => _showPartner(category));
+
+  Future<void> _showPartner(CalendarCategory category) async {
     if (_shareBloc != null) return;
     final bloc = ShareBloc(
       service: () async => _shareService ?? await widget.shareService(),

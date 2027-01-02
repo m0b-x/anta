@@ -34,7 +34,9 @@ import '../services/folder_search_service.dart' show normalizeForSearch;
 import '../services/share_service.dart';
 import '../utils/category_profile_labels.dart';
 import '../utils/mark_verb_labels.dart' show markVerbLabel;
+import '../utils/own_route.dart';
 import '../utils/share_copy.dart';
+import '../utils/waited_write.dart';
 import 'alert_editor_sheet.dart';
 import 'app_dialogs.dart';
 import 'automation_id.dart';
@@ -501,12 +503,14 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
   static CategoryEditorResult? _answerOf(CalendarCategory? written) =>
       written == null ? null : CategoryEditorResult(written);
 
-  /// From the row, which has settled the focus: the route under a picker
-  /// remembers a focused name field as its focused child and hands the focus —
-  /// and the phone's keyboard — straight back when the picker closes, over a
-  /// sheet the user had left the field in.
   Future<void> _pickIcon(BuildContext anchor) async {
     if (_saving) return;
+    // Before the picker opens: the route under it remembers a focused name
+    // field as its focused child and hands the focus — and the phone's
+    // keyboard — straight back when the picker closes, over a sheet the user
+    // had left the field in. Not by the row, which takes a tap while Save
+    // writes as well and would close the keyboard for nothing.
+    settleFormFocus(anchor);
     final picked = await IconPickerSheet.show(
       context,
       anchor: anchor,
@@ -830,6 +834,13 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
       return;
     }
     setState(() => _saving = true);
+    // A quit asks the forms first and then waits for what is being written:
+    // one that asked before this Save began would leave between its parts.
+    await waitedForByQuit(_write());
+  }
+
+  /// The parts of a Save, one after another, and then the sheet's way out.
+  Future<void> _write() async {
     final l10n = AppLocalizations.of(context)!;
     try {
       final service = await CategoryService.getInstance();
@@ -854,7 +865,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
           // and that row is gone: ✕ and back must hand back nothing too.
           _written = null;
           _raiseSaveFailed(l10n);
-          Navigator.of(context).pop();
+          leaveOwnRoute(context);
           return;
         }
         saved = updated;
@@ -885,7 +896,8 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         }
       }
       if (!mounted) return;
-      Navigator.of(context).pop(
+      leaveOwnRoute(
+        context,
         CategoryEditorResult(
           saved,
           share: _shared == _openedShared ? null : _shared,
@@ -1183,6 +1195,7 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
       label: l10n.iconLabel,
       value: l10n.pickIcon,
       onOpen: _pickIcon,
+      dropsFocus: false,
       identifier: SemanticsIds.categoryEditorIcon,
     );
   }

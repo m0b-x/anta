@@ -8,6 +8,7 @@ import '../one_at_a_time.dart';
 import '../../models/share_settings.dart';
 import '../../services/calendar_event_service.dart';
 import '../../services/share_service.dart';
+import '../../utils/waited_write.dart';
 import 'share_event.dart';
 import 'share_state.dart';
 
@@ -209,7 +210,8 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
 
   /// A receiver's setting: shown at once ([shows]), written, then the state
   /// read back from what is stored — so a write that failed shows the value
-  /// that stands. No outcome: nothing here has a snackbar or an undo.
+  /// that stands. No outcome: nothing here has a snackbar or an undo. It is
+  /// shown before it is stored, so a quit of the Mac waits for it.
   Future<void> _set(
     Emitter<ShareState> emit,
     String what,
@@ -220,7 +222,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
     final shown = state;
     if (shown is ShareLoaded) emit(shows(shown));
     try {
-      await write(await _resolve());
+      await waitedForByQuit(_resolve().then(write));
     } catch (e, st) {
       debugPrint('[ShareBloc] $what not written: $e\n$st');
     } finally {

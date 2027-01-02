@@ -589,6 +589,25 @@ void main() {
       expect(outcome.result, isNull);
     });
 
+    testWidgets('while Save writes, a tap on Icon opens nothing and leaves the '
+        'name its keyboard', (tester) async {
+      final robot = CategoryEditorRobot(tester);
+      await robot.show();
+      await robot.typeName('Yoga');
+      writes.holdNext('calendar_categories');
+      await robot.save();
+      expect(writes.held, isTrue);
+      expect(robot.nameFocused, isTrue);
+
+      await robot.tapIcon();
+      expect(robot.iconPickerOpen, isFalse);
+      expect(robot.nameFocused, isTrue);
+
+      writes.release();
+      await tester.pumpAndSettle();
+      expect(robot.isOpen, isFalse);
+    });
+
     testWidgets('while Save writes, ✕ is disabled and neither back nor the '
         'barrier asks; the save then pops with what it wrote', (tester) async {
       final robot = CategoryEditorRobot(tester);

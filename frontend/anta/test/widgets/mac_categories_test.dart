@@ -12,8 +12,12 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:anta/constants/app_colors.dart';
+import 'package:anta/constants/app_constants.dart';
 import 'package:anta/constants/app_theme.dart';
 import 'package:anta/constants/calendar_categories.dart';
+import 'package:anta/constants/category_kinds.dart';
+import 'package:anta/constants/category_profiles.dart';
+import 'package:anta/constants/event_alerts.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
 import 'package:anta/database/daos/sync_dao.dart';
@@ -21,18 +25,27 @@ import 'package:anta/database/database.dart';
 import 'package:anta/l10n/app_localizations.dart';
 import 'package:anta/l10n/app_localizations_en.dart';
 import 'package:anta/models/calendar_category.dart';
+import 'package:anta/models/category_alert.dart';
+import 'package:anta/models/category_profile.dart';
+import 'package:anta/models/event_alert.dart';
 import 'package:anta/models/nav_destination.dart';
 import 'package:anta/models/share_overview.dart';
+import 'package:anta/models/share_settings.dart';
 import 'package:anta/pages/calendar_categories_page.dart';
+import 'package:anta/services/alert_scheduler.dart';
 import 'package:anta/services/app_commands.dart';
 import 'package:anta/services/app_exit_flush.dart';
+import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/calendar_palette_service.dart';
+import 'package:anta/services/category_profile_service.dart';
 import 'package:anta/services/category_service.dart';
+import 'package:anta/services/event_alert_service.dart';
 import 'package:anta/services/quit_guard.dart';
 import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/share_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
+import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/category_delete_sheet.dart';
 import 'package:anta/widgets/category_editor_sheet.dart';
 import 'package:anta/widgets/category_goal_sheet.dart';
@@ -69,7 +82,8 @@ void main() {
   late AppDatabase db;
   late CategoryService service;
   late _Store statements;
-  late FakeShareService share;
+  late _Share share;
+  late EventAlertService alerts;
 
   /// Three of the person's own, made in this order after the built-in ones.
   late CalendarCategory climbing;
@@ -96,13 +110,17 @@ void main() {
     CategoryService.reset();
     CalendarEventService.reset();
     CalendarPaletteService.reset();
+    CategoryProfileService.reset();
+    EventAlertService.reset();
     SettingsService.reset();
     statements = _Store();
     db = await openTestDatabase(interceptor: statements);
     service = await CategoryService.forTesting(db);
     await CalendarEventService.forTesting(db);
     SettingsService.forTesting(db);
-    share = FakeShareService();
+    await CategoryProfileService.forTesting(db);
+    alerts = await EventAlertService.forTesting(db);
+    share = _Share();
     Future<CalendarCategory> make(String name) =>
         service.create(name: name, colorValue: 0xFF112233, iconKey: 'event');
     climbing = await make('Climbing');
@@ -117,6 +135,8 @@ void main() {
     CategoryService.reset();
     CalendarEventService.reset();
     CalendarPaletteService.reset();
+    CategoryProfileService.reset();
+    EventAlertService.reset();
     SettingsService.reset();
     await db.close();
   });
@@ -258,6 +278,57 @@ void main() {
   bool isPopover(WidgetTester tester, Finder sheet) =>
       ModalRoute.of(tester.element(sheet)) is FormPopoverRoute;
 
+  /// [settle] in a tenth of its time, for what stands under a limit of the
+  /// app's own; [each] is asked after every frame.
+  Future<void> drain(WidgetTester tester, {VoidCallback? each}) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      each?.call();
+    }
+  }
+
+  Future<void> dragDown(WidgetTester tester, String id) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(handleOf(id)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(0, 8));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
+
+  /// Names the category of the open form.
+  Future<void> name(WidgetTester tester, String text) async {
+    await tester.enterText(
+      find.descendant(
+        of: byId(SemanticsIds.categoryEditorName),
+        matching: find.byType(EditableText),
+      ),
+      text,
+    );
+    await tester.pump();
+  }
+
+  /// Makes the category of the open form a workout.
+  Future<void> pickKind(WidgetTester tester) async {
+    for (final id in [
+      SemanticsIds.categoryEditorKind,
+      SemanticsIds.categoryKind('workout'),
+    ]) {
+      await tester.ensureVisible(byId(id));
+      await tester.pumpAndSettle();
+      await tester.tap(byId(id));
+      await tester.pumpAndSettle();
+    }
+  }
+
   final form = find.byType(CategoryEditorSheet);
   final delete = find.byType(CategoryDeleteSheet);
 
@@ -266,8 +337,9 @@ void main() {
   Completer<void> hold() => statements.gate = Completer<void>();
 
   /// ⌘Q as the app takes it: the forms are asked, and then what is out is
-  /// waited for.
-  List<AppExitResponse> quit() {
+  /// waited for. [asks] has what is then still out put to the person, as the
+  /// app does.
+  List<AppExitResponse> quit({bool asks = false}) {
     final answers = <AppExitResponse>[];
     unawaited(() async {
       answers.add(
@@ -275,6 +347,11 @@ void main() {
             ? await flushBeforeAppExit(
                 unsavedWork: GetIt.I<UnsavedWorkRegistry>(),
                 afterwards: const [],
+                quitAnyway: asks
+                    ? () => AppDialogs.confirmQuitAnyway(
+                        AppNavigator.navigatorKey.currentContext!,
+                      )
+                    : null,
               )
             : AppExitResponse.cancel,
       );
@@ -662,17 +739,7 @@ void main() {
         greaterThan(tester.getRect(menuOf(climbing.id)).right),
       );
       final before = order();
-      final gesture = await tester.startGesture(
-        tester.getCenter(handleOf(climbing.id)),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump();
-      for (var i = 0; i < 8; i++) {
-        await gesture.moveBy(const Offset(0, 8));
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      await gesture.up();
-      await tester.pumpAndSettle();
+      await dragDown(tester, climbing.id);
       await settle(tester);
       expect(
         order(),
@@ -1160,6 +1227,91 @@ void main() {
       expect(answers, [AppExitResponse.exit]);
     });
 
+    for (final (name, road) in <(String, _Leave)>[
+      (
+        'Restore',
+        (tester) async {
+          await tester.runAsync(() => service.setHidden(garden.id, true));
+          await pump(tester);
+          hold();
+          await tester.ensureVisible(menuOf(garden.id));
+          await tester.pumpAndSettle();
+          await tester.tap(menuOf(garden.id));
+          await tester.pumpAndSettle();
+          await choose(tester, SemanticsIds.categoryMenuArchive);
+        },
+      ),
+      (
+        'Sort A–Z',
+        (tester) async {
+          await pump(tester);
+          hold();
+          await tester.tap(byId(SemanticsIds.categoryBarMenu));
+          await tester.pumpAndSettle();
+          await choose(tester, SemanticsIds.categorySortAz);
+          await tester.tap(byId(SemanticsIds.sheetConfirm));
+          await tester.pumpAndSettle();
+        },
+      ),
+      (
+        'the handle',
+        (tester) async {
+          await pump(tester);
+          hold();
+          await dragDown(tester, climbing.id);
+        },
+      ),
+      (
+        'the share after the form',
+        (tester) async {
+          share.emit(const ShareReady(_maria));
+          await pump(tester);
+          final gate = share.hold = Completer<void>();
+          await tester.tap(shellOf(garden.id));
+          await tester.pumpAndSettle();
+          final row = byId(SemanticsIds.categoryEditorShare);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pump();
+          await _primaryKey(tester);
+          await settle(tester);
+          statements.gate = gate;
+          expect(form, findsNothing);
+          expect(share.categorySets, [
+            {garden.id},
+          ]);
+        },
+      ),
+      (
+        "a share's Undo",
+        (tester) async {
+          share
+            ..emit(const ShareReady(_maria))
+            ..nextChange = ShareChange(sharedCategories: [garden]);
+          await pump(tester);
+          await tester.tap(menuOf(garden.id));
+          await tester.pumpAndSettle();
+          await choose(tester, SemanticsIds.categoryMenuShare);
+          statements.gate = share.hold = Completer<void>();
+          await tester.tap(find.text(l10n.undo));
+          await settle(tester);
+          expect(share.undone, hasLength(1));
+        },
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        await road(tester);
+        final gate = statements.gate!;
+        final answers = quit();
+        await settle(tester);
+        expect(answers, isEmpty);
+        gate.complete();
+        await settle(tester);
+        expect(answers, [AppExitResponse.exit]);
+      });
+    }
+
     testWidgets('a second step meanwhile, which lands after it', (
       tester,
     ) async {
@@ -1180,6 +1332,342 @@ void main() {
       expect(order().indexOf(reading.id), before.indexOf(reading.id) - 2);
     });
   });
+
+  group('a write that outlasts the quit', () {
+    for (final isGone in [false, true]) {
+      testWidgets('${isGone ? 'a delete of a row that had gone' : 'a delete'} '
+          "takes its own panel away, and not the quit's question over it", (
+        tester,
+      ) async {
+        await pump(tester);
+        await tester.tap(menuOf(garden.id));
+        await tester.pumpAndSettle();
+        await choose(tester, SemanticsIds.categoryMenuDelete);
+        if (isGone) {
+          await tester.runAsync(
+            () => db.calendarCategoryDao.softDeleteById(garden.id),
+          );
+        }
+        final gate = hold();
+        await tester.tap(byId(SemanticsIds.categoryDeleteConfirm));
+        await settle(tester);
+        final answers = quit(asks: true);
+        await tester.pump(AppConstants.unsavedWorkFlushLimit);
+        await settle(tester);
+        final question = find.text(l10n.quitUnsavedTitle);
+        expect(question, findsOneWidget);
+
+        gate.complete();
+        await settle(tester);
+        if (isGone) {
+          unawaited(service.reload());
+          await settle(tester);
+          CalendarEventService.notifyExternalChange();
+        }
+        await settle(tester);
+        expect(question, findsOneWidget, reason: "the person's to answer");
+        expect(answers, isEmpty);
+        expect(delete, findsNothing);
+
+        await tester.tap(byId(SemanticsIds.sheetCancel));
+        await settle(tester);
+        expect(answers, [AppExitResponse.cancel]);
+        expect(question, findsNothing);
+        expect(rowOf(garden.id), findsNothing);
+        expect(rowOf(reading.id), findsOneWidget);
+        await tester.tap(shellOf(reading.id));
+        await tester.pumpAndSettle();
+        expect(form, findsOneWidget, reason: 'no panel was left behind');
+      });
+    }
+
+    testWidgets("a Save takes its own form away, and not the quit's question "
+        'over it', (tester) async {
+      await pump(tester);
+      final gate = hold();
+      await tester.tap(menuOf(reading.id));
+      await tester.pumpAndSettle();
+      await choose(tester, SemanticsIds.categoryMenuUp);
+      await tester.tap(shellOf(garden.id));
+      await tester.pumpAndSettle();
+      final answers = quit(asks: true);
+      await name(tester, 'Orchard');
+      await _primaryKey(tester);
+      await tester.pump(AppConstants.appExitFlushLimit);
+      await settle(tester);
+      final question = find.text(l10n.quitUnsavedTitle);
+      expect(question, findsOneWidget);
+      gate.complete();
+      await settle(tester);
+      expect(question, findsOneWidget);
+      expect(answers, isEmpty);
+      expect(form, findsNothing);
+      await tester.tap(byId(SemanticsIds.sheetCancel));
+      await settle(tester);
+      expect(answers, [AppExitResponse.cancel]);
+      expect(
+        find.descendant(of: rowOf(garden.id), matching: find.text('Orchard')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('a Save begun while a quit already waits is waited for to its '
+      'end', (tester) async {
+    await pump(tester);
+    final first = hold();
+    await tester.tap(menuOf(reading.id));
+    await tester.pumpAndSettle();
+    await choose(tester, SemanticsIds.categoryMenuUp);
+    await tester.tap(shellOf(garden.id));
+    await tester.pumpAndSettle();
+    final answers = quit();
+    await name(tester, 'Orchard');
+    await pickKind(tester);
+    await _primaryKey(tester);
+    await drain(tester);
+    final second = hold();
+    first.complete();
+    await drain(tester);
+    expect(answers, isEmpty, reason: 'the category is not written yet');
+    second.complete();
+    await settle(tester);
+    expect(answers, [AppExitResponse.exit]);
+    expect(CalendarCategories.byId(garden.id)!.name, 'Orchard');
+    expect(CategoryProfiles.profileFor(garden.id)?.kind, CategoryKind.workout);
+  });
+
+  testWidgets('a Save that wrote its first part hands that back on ✕, and the '
+      'list shows it', (tester) async {
+    await pump(tester);
+    await tester.tap(shellOf(garden.id));
+    await tester.pumpAndSettle();
+    final answer = ModalRoute.of(tester.element(form))!.popped;
+    await name(tester, 'Orchard');
+    await pickKind(tester);
+    statements.onStatement = (sql, _) {
+      if (!sql.startsWith('SELECT') &&
+          sql.contains('calendar_category_profiles')) {
+        throw StateError('the disk is full');
+      }
+      return null;
+    };
+    await _primaryKey(tester);
+    await settle(tester);
+    expect(form, findsOneWidget);
+    await tester.tap(byId(SemanticsIds.categoryEditorClose));
+    await tester.pumpAndSettle();
+    await tester.tap(byId(SemanticsIds.unsavedDiscard));
+    await settle(tester);
+    expect(form, findsNothing);
+    expect((await answer as CategoryEditorResult).category.name, 'Orchard');
+    expect(
+      find.descendant(of: rowOf(garden.id), matching: find.text('Orchard')),
+      findsOneWidget,
+    );
+    expect(CategoryProfiles.profileFor(garden.id), isNull);
+  });
+
+  group(
+    'one sheet at a time holds for the window of a partner\'s category',
+    () {
+      final window = find.byType(SharedCategorySheet);
+
+      testWidgets('that still reads what it shows', (tester) async {
+        await addTheirs(tester);
+        await pump(tester);
+        final read = share.overviewHold = Completer<void>();
+        await press(tester, LogicalKeyboardKey.end);
+        await press(tester, LogicalKeyboardKey.enter);
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        await press(tester, LogicalKeyboardKey.enter);
+        await settle(tester);
+        expect(form, findsNothing);
+        read.complete();
+        await settle(tester);
+        expect(window, findsOneWidget);
+        expect(form, findsNothing);
+        await press(tester, LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(window, findsNothing);
+        await tester.tap(shellOf(reading.id));
+        await tester.pumpAndSettle();
+        expect(form, findsOneWidget);
+      });
+
+      testWidgets('over a delete that still counts what it would move', (
+        tester,
+      ) async {
+        final theirs = await addTheirs(tester);
+        await pump(tester);
+        await press(tester, LogicalKeyboardKey.end);
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(ringed(tester), reading.id);
+        final read = Completer<void>();
+        statements.onStatement = (_, _) => read.future;
+        await press(
+          tester,
+          LogicalKeyboardKey.backspace,
+          held: LogicalKeyboardKey.metaLeft,
+        );
+        await tester.tap(
+          find.ancestor(
+            of: byId(SemanticsIds.categoryPartnerRow(theirs)),
+            matching: find.byType(ContentRowShell),
+          ),
+        );
+        await settle(tester);
+        expect(window, findsNothing);
+        statements.onStatement = null;
+        read.complete();
+        await settle(tester);
+        expect(delete, findsOneWidget);
+        expect(window, findsNothing);
+      });
+    },
+  );
+
+  testWidgets("what was last tapped in a partner's window is waited for by a "
+      'quit', (tester) async {
+    SharedCategorySheet.reconcile = (_) async {};
+    addTearDown(
+      () => SharedCategorySheet.reconcile = AlertScheduler.reconcileAllQuietly,
+    );
+    final theirs = await addTheirs(tester);
+    share.shareAlerts = ShareAlerts.category;
+    await tester.runAsync(
+      () => alerts.replaceForCategory(theirs, [
+        for (final id in ['a1', 'a2'])
+          CategoryAlert(
+            id: id,
+            categoryId: theirs,
+            mode: AlertMode.notify,
+            offsetMinutes: id == 'a1' ? 10 : 20,
+            daysBefore: 1,
+            dayMinute: 9 * 60,
+          ),
+      ]),
+    );
+    await pump(tester);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.enter);
+    await settle(tester);
+
+    final gate = hold();
+    for (final index in [0, 1]) {
+      await tester.tap(byId(SemanticsIds.sharedCategoryAlertSwitch(index)));
+      await tester.pump();
+    }
+    var answers = quit();
+    await settle(tester);
+    expect(answers, isEmpty);
+    gate.complete();
+    await settle(tester);
+    expect(answers, [AppExitResponse.exit]);
+    expect(
+      [
+        for (final alert in EventAlerts.categoryAlertsFor(theirs))
+          alert.enabled,
+      ],
+      [false, false],
+    );
+
+    // The quit has settled the small window, and was not the app's end here.
+    await tester.tap(
+      find.ancestor(
+        of: byId(SemanticsIds.categoryPartnerRow(theirs)),
+        matching: find.byType(ContentRowShell),
+      ),
+    );
+    await settle(tester);
+    final shown = share.settingsHold = Completer<void>();
+    await tester.tap(byId(SemanticsIds.sharedCategorySheetShow));
+    await tester.pump();
+    answers = quit();
+    await settle(tester);
+    expect(answers, isEmpty);
+    shown.complete();
+    await settle(tester);
+    expect(answers, [AppExitResponse.exit]);
+    expect(share.shownSets, [(theirs, false)]);
+  });
+
+  group('a stored goal of 7.5 h, which the field shows as 7,', () {
+    /// The goal's small window over a stored 7.5 h a week, and what it
+    /// answers.
+    Future<List<CategoryGoalResult?>> openGoal(WidgetTester tester) async {
+      await pump(tester);
+      final row = tester.element(shellOf(garden.id));
+      final answers = <CategoryGoalResult?>[];
+      unawaited(
+        CategoryGoalSheet.show(
+          row,
+          anchor: row,
+          initial: const ReportTarget(
+            kind: TargetKind.atLeast,
+            value: 450,
+            period: TargetPeriod.week,
+          ),
+          primary: ReportMeasure.hours,
+          presets: const [],
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+      return answers;
+    }
+
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(
+        find.descendant(
+          of: byId(SemanticsIds.categoryGoalValue),
+          matching: find.byType(EditableText),
+        ),
+        text,
+      );
+      await tester.pump();
+    }
+
+    for (final (how, touch) in <(String, _Leave)>[
+      (
+        'typed over and typed again',
+        (tester) async {
+          await type(tester, '8');
+          await type(tester, '7');
+        },
+      ),
+      (
+        'left for another type and come back to',
+        (tester) async {
+          for (final kind in [TargetKind.atMost, TargetKind.atLeast]) {
+            await tester.tap(byId(SemanticsIds.categoryGoalType(kind.name)));
+            await tester.pump();
+          }
+        },
+      ),
+    ]) {
+      testWidgets('$how, is the 7 h it then says', (tester) async {
+        final answers = await openGoal(tester);
+        await touch(tester);
+        await _clickOutside(tester);
+        await tester.pumpAndSettle();
+        expect(
+          answers.single,
+          isA<CategoryGoalSaved>().having(
+            (saved) => saved.target.value,
+            'the minutes',
+            420,
+          ),
+        );
+      });
+    }
+
+    testWidgets('only looked at, stays', (tester) async {
+      final answers = await openGoal(tester);
+      await _clickOutside(tester);
+      await tester.pumpAndSettle();
+      expect(answers, [null]);
+    });
+  });
 }
 
 /// The store of a case, which ends no write while there is a [gate].
@@ -1190,6 +1678,17 @@ class _Store extends StatementCounter {
   Future<void> commitTransaction(TransactionExecutor inner) async {
     await gate?.future;
     return super.commitTransaction(inner);
+  }
+}
+
+/// A share service whose [overview] can be held.
+class _Share extends FakeShareService {
+  Completer<void>? overviewHold;
+
+  @override
+  Future<ShareOverview> overview({bool withCounts = false}) async {
+    await overviewHold?.future;
+    return super.overview(withCounts: withCounts);
   }
 }
 

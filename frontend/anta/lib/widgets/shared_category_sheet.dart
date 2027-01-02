@@ -26,6 +26,7 @@ import '../services/app_navigator.dart';
 import '../services/event_alert_service.dart';
 import '../services/event_time_formatter.dart';
 import '../utils/share_copy.dart';
+import '../utils/waited_write.dart';
 import 'alert_editor_sheet.dart';
 import 'event_avatar.dart';
 import 'form_rows.dart';
@@ -220,7 +221,9 @@ class _SharedCategorySheetState extends State<SharedCategorySheet> {
   ///
   /// What the write's follow-ups need is taken here, while the sheet is
   /// up: a write can end after it has closed, and the calendar's notice
-  /// and the permission check are owed all the same.
+  /// and the permission check are owed all the same. A quit of the Mac waits
+  /// for it from the tap, the writes before it included: the row shows it
+  /// stored already.
   void _write(List<CategoryAlert> next, {required bool canRing}) {
     setState(() => _alerts = List.unmodifiable(next));
     final alerts = _alerts;
@@ -230,15 +233,17 @@ class _SharedCategorySheetState extends State<SharedCategorySheet> {
     // The navigator's context, which outlives this sheet.
     final host = Navigator.of(context).context;
     void checkPermission() => unawaited(AlertPermissionCheck.afterSave(host));
-    _writes = _writes.then((_) {
-      if (generation != _generation) return null;
-      return _store(
-        alerts,
-        canRing: canRing,
-        calendar: calendar,
-        checkPermission: checkPermission,
-      );
-    });
+    _writes = waitedForByQuit(
+      _writes.then((_) {
+        if (generation != _generation) return null;
+        return _store(
+          alerts,
+          canRing: canRing,
+          calendar: calendar,
+          checkPermission: checkPermission,
+        );
+      }),
+    );
   }
 
   Future<void> _store(

@@ -53,6 +53,8 @@ void main() {
           'pushReplacement': 4,
         },
         'lib/services/page_seat.dart': {'removeRoute': 1},
+        // A sheet's own route alone, whatever lies over it.
+        'lib/utils/own_route.dart': {'removeRoute': 1},
         'lib/widgets/calendar_check_period_sheet.dart': {'removeRoute': 1},
         'lib/widgets/form_sheet_presenter.dart': {'popUntil': 1},
         'lib/widgets/pairing_sheet.dart': {'removeRoute': 1},
