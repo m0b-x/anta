@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -96,6 +97,7 @@ void main() {
     Size surface = const Size(1280, 800),
     Locale locale = const Locale('en'),
     double zoom = 1,
+    bool boldText = false,
   }) async {
     useMacLayout(tester, surface: surface);
     await tester.pumpWidget(
@@ -105,7 +107,7 @@ void main() {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
-            ).copyWith(textScaler: TextScaler.linear(zoom)),
+            ).copyWith(textScaler: TextScaler.linear(zoom), boldText: boldText),
             child: child!,
           ),
         ),
@@ -947,6 +949,34 @@ void main() {
         );
       });
     }
+
+    for (final (zoom, isBold) in const [
+      (1.0, false),
+      (1.3, false),
+      (2.0, false),
+      (1.0, true),
+      (2.0, true),
+    ]) {
+      testWidgets('has the times as wide as the widest needs, at $zoom'
+          '${isBold ? ' in bold' : ''}', (tester) async {
+        twoDays();
+        await pump(tester, zoom: zoom, boldText: isBold);
+
+        final times = tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.textContaining(':50'),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(times, hasLength(3));
+        final widest = [
+          for (final time in times) time.getMaxIntrinsicWidth(double.infinity),
+        ].reduce(math.max);
+        for (final time in times) {
+          expect(time.size.width, inInclusiveRange(widest, widest + 2));
+        }
+      });
+    }
   });
 
   group('with', () {
@@ -1027,6 +1057,54 @@ void main() {
           FocusHighlightStrategy.automatic,
     );
   }
+
+  testWidgets('Tab goes from the gear to the notice\'s button and on to the '
+      'rows, and Enter opens an alert\'s', (tester) async {
+    showFocus();
+    signOut();
+    alerts.entries = [SeatedAlerts.entry(SeatedAlerts.legDay)];
+    await pump(tester);
+    await tester.pump();
+
+    bool hasKeys(Finder control) => find
+        .descendant(
+          of: control,
+          matching: find.byElementPredicate(
+            (element) => element == FocusManager.instance.primaryFocus?.context,
+          ),
+        )
+        .evaluate()
+        .isNotEmpty;
+    Future<void> tab() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+
+    final gear = find.ancestor(
+      of: find.byIcon(Icons.settings_rounded),
+      matching: find.byType(IconButton),
+    );
+    for (var stops = 0; !hasKeys(gear) && stops < 40; stops++) {
+      await tab();
+    }
+    expect(hasKeys(gear), isTrue);
+    for (final next in [
+      find.widgetWithText(TextButton, l10n.sharingSettings),
+      row(l10n.digestsAdd),
+      row('Leg day'),
+    ]) {
+      await tab();
+      expect(hasKeys(next), isTrue, reason: '$next');
+    }
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    final page = alerts.shell.controller
+        .stackOf(alerts.shell.controller.landed!)
+        .last
+        .page;
+    expect((page as CalendarPage).initialEventId, 'leg');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('by the keys each row is a stop and its switch the next, with '
       'the ring on the row alone', (tester) async {
