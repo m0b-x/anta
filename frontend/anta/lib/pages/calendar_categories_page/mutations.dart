@@ -55,11 +55,13 @@ mixin _CategoriesMutations on _CategoriesLoading {
   /// before the reveal and whether or not the page is left during it: the
   /// person chose it with the rest of the category.
   Future<void> _create() async {
-    final result = await CategoryEditorSheet.open(
-      context,
-      share: _share,
-      openSyncSettings: widget.openSyncSettings,
-      rereadShare: _rereadShare,
+    final result = await _oneSheet(
+      () => CategoryEditorSheet.open(
+        context,
+        share: _share,
+        openSyncSettings: widget.openSyncSettings,
+        rereadShare: _rereadShare,
+      ),
     );
     final shared = _afterEditor(result);
     if (!mounted) return shared;
@@ -96,6 +98,7 @@ mixin _CategoriesMutations on _CategoriesLoading {
     );
     // A live query the new name does not match: nothing to show.
     if (index < 0) return;
+    _keys?.cameTo(id);
     final animate = !MediaQuery.disableAnimationsOf(context);
     final duration = animate ? Durations.medium2 : Duration.zero;
     if (key.currentContext == null && _scrollController.hasClients) {
@@ -130,13 +133,15 @@ mixin _CategoriesMutations on _CategoriesLoading {
   }
 
   Future<void> _edit(CalendarCategory category) async {
-    final result = await CategoryEditorSheet.open(
-      context,
-      initial: category,
-      share: _share,
-      shareEventCount: _counts[category.id] ?? 0,
-      openSyncSettings: widget.openSyncSettings,
-      rereadShare: _rereadShare,
+    final result = await _oneSheet(
+      () => CategoryEditorSheet.open(
+        context,
+        initial: category,
+        share: _share,
+        shareEventCount: _counts[category.id] ?? 0,
+        openSyncSettings: widget.openSyncSettings,
+        rereadShare: _rereadShare,
+      ),
     );
     if (!mounted) return;
     _refresh();
@@ -219,11 +224,13 @@ mixin _CategoriesMutations on _CategoriesLoading {
   /// already re-reads the page after any delete that did land.
   Future<void> _delete(CalendarCategory category) async {
     final l10n = AppLocalizations.of(context)!;
-    FocusManager.instance.primaryFocus?.unfocus();
-    final deleted = await CategoryDeleteSheet.show(
-      context,
-      category: category,
-      share: _share,
+    _dropKeyboard();
+    final deleted = await _oneSheet(
+      () => CategoryDeleteSheet.show(
+        context,
+        category: category,
+        share: _share,
+      ),
     );
     if (deleted != true || !mounted) return;
     _refresh();
@@ -254,9 +261,10 @@ mixin _CategoriesMutations on _CategoriesLoading {
         (state) => state is ShareLoaded || state is ShareLoadFailed,
       );
       if (!mounted || bloc.state is! ShareLoaded) return;
-      FocusManager.instance.primaryFocus?.unfocus();
+      _dropKeyboard();
       await SharedCategorySheet.show(
         context,
+        anchor: _partnerRows[category.id]?.currentContext,
         bloc: bloc,
         categoryId: category.id,
         partner: _partnerLook,

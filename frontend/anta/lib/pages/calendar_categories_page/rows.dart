@@ -197,6 +197,211 @@ class _CategoryRow extends StatelessWidget {
   }
 }
 
+/// One category in the Mac's list, mine or the partner's: its avatar and its
+/// two lines, each on one line and whole in a tooltip where it is cut, then
+/// [trailing].
+///
+/// The whole of it is the click's, and the texts are its one node, so that the
+/// ⋮ in [trailing] stays a node of its own. The keys are the list's.
+class _FlatCategoryRow extends StatelessWidget {
+  const _FlatCategoryRow({
+    super.key,
+    required this.flat,
+    required this.identifier,
+    required this.name,
+    required this.caption,
+    required this.label,
+    required this.avatar,
+    this.isArchived = false,
+    required this.position,
+    this.flash = 0,
+    this.lifted = false,
+    required this.onTap,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.onSecondaryClick,
+    this.trailing = const [],
+  });
+
+  final FlatRow flat;
+  final String identifier;
+  final String name;
+  final String caption;
+
+  /// The row's words as its node says them.
+  final String label;
+  final EventAvatar avatar;
+  final bool isArchived;
+  final RowGroupPosition position;
+
+  /// The row's flash count; a change flashes the row.
+  final int flash;
+
+  /// Drawn as what is in the hand, without its place in the list.
+  final bool lifted;
+  final VoidCallback onTap;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final ValueChanged<Offset>? onSecondaryClick;
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    final corners = BorderRadius.circular(ShellMetrics.listRowRadius);
+    final texts = Semantics(
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      customSemanticsActions: {
+        CustomSemanticsAction(label: l10n.categoryMoveUp): ?onMoveUp,
+        CustomSemanticsAction(label: l10n.categoryMoveDown): ?onMoveDown,
+      },
+      child: Row(
+        children: [
+          Opacity(
+            opacity: isArchived ? RowMetrics.archivedAvatarOpacity : 1,
+            child: avatar,
+          ),
+          SizedBox(width: RowMetrics.gap),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CutTextTooltip(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: RowMetrics.titleFontSize,
+                      fontWeight: FontWeight.w500,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: RowMetrics.lineGap),
+                CutTextTooltip(
+                  child: Text(
+                    caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: RowMetrics.secondLineFontSize,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final content = ValueChangeHighlight(
+      value: flash,
+      borderRadius: corners,
+      child: InkWell(
+        excludeFromSemantics: true,
+        canRequestFocus: false,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: RowMetrics.twoLineMinHeight),
+          child: Padding(
+            padding: trailing.isEmpty
+                ? ShellMetrics.listTwoLinePadding
+                : ShellMetrics.listTwoLinePadding.copyWith(
+                    right: ShellMetrics.listHandleGap,
+                  ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: lifted
+                      ? texts
+                      : FlatRowNode(
+                          flat: flat,
+                          identifier: identifier,
+                          isSelected: false,
+                          child: texts,
+                        ),
+                ),
+                if (trailing.isNotEmpty) SizedBox(width: RowMetrics.gap),
+                ...trailing,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (lifted) {
+      return Material(
+        color: colors.rowGroup,
+        borderRadius: corners,
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      );
+    }
+    return ContentRowShell(
+      position: position,
+      isFlat: true,
+      flat: flat,
+      dividerIndent:
+          ShellMetrics.listRowInset +
+          FormMetrics.rowLeadingSize +
+          RowMetrics.gap,
+      onSecondaryClick: onSecondaryClick,
+      child: content,
+    );
+  }
+}
+
+/// The drag handle at the end of a [_FlatCategoryRow], in the slot of
+/// [ReorderHandle] and always there. [isLocked], it is off in place and its
+/// tooltip says why; while it drags it has none, whose own recogniser the drag
+/// would have to win from. Its node is the row's.
+class _FlatHandle extends StatelessWidget {
+  const _FlatHandle({required this.index, required this.isLocked});
+
+  /// The row's place in the reorderable list; null where nothing is dragged.
+  final int? index;
+  final bool isLocked;
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = Icon(
+      Icons.drag_handle,
+      size: FormMetrics.dragHandleGlyphSize,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    // The whole slot takes the press, and a click that was meant as a drag
+    // opens nothing.
+    final slot = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: () {},
+      child: SizedBox.square(
+        dimension: FormMetrics.dragHandleSlot,
+        child: isLocked
+            ? Opacity(opacity: FormMetrics.disabledOpacity, child: glyph)
+            : glyph,
+      ),
+    );
+    if (isLocked) {
+      return Tooltip(
+        message: AppLocalizations.of(context)!.categoryReorderLockedHint,
+        excludeFromSemantics: true,
+        child: slot,
+      );
+    }
+    final at = index;
+    return at == null
+        ? slot
+        : ReorderableDragStartListener(index: at, child: slot);
+  }
+}
+
 /// Whether a row's leading is the bare glyph rather than the avatar.
 /// Decided by the text scale, never by the names: the 18 dp the glyph frees
 /// is what keeps every built-in name whole at 2.0 on a small phone.

@@ -78,6 +78,10 @@ class RowMetrics {
   /// Between the two lines of a note row.
   static const double lineGap = 2.0;
 
+  /// The avatar of an archived category in the Mac's flat row, whose texts
+  /// stay at full strength. The phone's card has the disabled one.
+  static const double archivedAvatarOpacity = 0.5;
+
   /// The leading glyph on a folder or smart row.
   static double get glyphSize => MacLayout.active ? 18.0 : 22.0;
 

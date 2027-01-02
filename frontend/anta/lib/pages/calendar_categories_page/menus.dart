@@ -4,9 +4,21 @@ part of '../calendar_categories_page.dart';
 mixin _CategoriesMenus on _CategoriesOrder {
   // ── Menus ────────────────────────────────────────────────────────────
 
+  Widget _barMenuButton() => Builder(
+    builder: (anchor) => AutomationId(
+      identifier: SemanticsIds.categoryBarMenu,
+      child: IconButton(
+        icon: const Icon(Icons.more_vert),
+        iconSize: AppBarMetrics.glyphSize,
+        tooltip: MaterialLocalizations.of(anchor).showMenuTooltip,
+        onPressed: () => _openBarMenu(anchor),
+      ),
+    ),
+  );
+
   Future<void> _openBarMenu(BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
-    FocusManager.instance.primaryFocus?.unfocus();
+    _dropKeyboard();
     final sort = await showFormMenu<bool>(
       anchor,
       items: [
@@ -39,12 +51,17 @@ mixin _CategoriesMenus on _CategoriesOrder {
 
   /// The row's ⋮. Every item is always listed and disabled in place where it
   /// would do nothing or must not happen, so the menu never changes shape
-  /// under the finger.
+  /// under the finger. On the Mac, where no row has a long press and a screen
+  /// reader no reorder to ask for, it has the two steps as well, and is the
+  /// row's right-click: [at] is the pointer then, and [anchor] the page's.
   Future<void> _openRowMenu(
     BuildContext anchor,
     CalendarCategory category, {
     required bool firstInSection,
+    bool lastInSection = false,
+    Offset? at,
   }) async {
+    final isMac = MacLayout.active;
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final inUse = _categories.where((c) => !c.isHidden).length;
@@ -53,9 +70,10 @@ mixin _CategoriesMenus on _CategoriesOrder {
         ? null
         : ShareCopy.partnerName(l10n, audience.displayName);
     final canShare = _share is ShareReady;
-    FocusManager.instance.primaryFocus?.unfocus();
+    _dropKeyboard();
     final action = await showFormMenu<_CategoryAction>(
       anchor,
+      at: at,
       items: [
         // Reorder and filtering are mutually exclusive, and this writes the
         // whole order: offered while the handles are dead it would persist a
@@ -67,6 +85,22 @@ mixin _CategoriesMenus on _CategoriesOrder {
           identifier: SemanticsIds.categoryMenuMoveToTop,
           enabled: !_isFiltering && !firstInSection,
         ),
+        if (isMac) ...[
+          FormMenuItem(
+            value: _CategoryAction.moveUp,
+            label: l10n.categoryMoveUp,
+            icon: Icons.arrow_upward_rounded,
+            identifier: SemanticsIds.categoryMenuUp,
+            enabled: !_isFiltering && !firstInSection,
+          ),
+          FormMenuItem(
+            value: _CategoryAction.moveDown,
+            label: l10n.categoryMoveDown,
+            icon: Icons.arrow_downward_rounded,
+            identifier: SemanticsIds.categoryMenuDown,
+            enabled: !_isFiltering && !lastInSection,
+          ),
+        ],
         FormMenuItem(
           value: _CategoryAction.edit,
           label: l10n.edit,
@@ -107,6 +141,7 @@ mixin _CategoriesMenus on _CategoriesOrder {
           identifier: SemanticsIds.categoryMenuDelete,
           enabled: !category.isBuiltIn,
           color: colorScheme.error,
+          dividerBefore: isMac,
         ),
       ],
       selected: partner != null && category.sharedByMe
@@ -118,6 +153,10 @@ mixin _CategoriesMenus on _CategoriesOrder {
     switch (action) {
       case _CategoryAction.moveToTop:
         unawaited(_moveToTop(category));
+      case _CategoryAction.moveUp:
+        unawaited(_moveBy(category, -1));
+      case _CategoryAction.moveDown:
+        unawaited(_moveBy(category, 1));
       case _CategoryAction.edit:
         unawaited(_edit(category));
       case _CategoryAction.share:

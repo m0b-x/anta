@@ -14,20 +14,9 @@ mixin _CategoriesList on _CategoriesMenus {
     final showSearch =
         _isFiltering ||
         _categories.length + _partner.length > AppConstants.listSearchThreshold;
-    final rows = _isFiltering
-        ? [
-            for (final ranked in rankCategories(_query, _categories, l10n))
-              ranked.category,
-          ]
-        : _categories;
-    final entries = _entriesFor(rows);
+    final entries = _entriesFor(_matching(_categories, l10n));
     _entries = entries;
-    final partner = _isFiltering
-        ? [
-            for (final ranked in rankCategories(_query, _partner, l10n))
-              ranked.category,
-          ]
-        : _partner;
+    final partner = _matching(_partner, l10n);
 
     return Column(
       children: [
@@ -99,6 +88,18 @@ mixin _CategoriesList on _CategoriesMenus {
     );
   }
 
+  /// Those of [categories] the query finds, by its ranking; all of them in
+  /// their own order without one.
+  List<CalendarCategory> _matching(
+    List<CalendarCategory> categories,
+    AppLocalizations l10n,
+  ) => _isFiltering
+      ? [
+          for (final ranked in rankCategories(_query, categories, l10n))
+            ranked.category,
+        ]
+      : categories;
+
   /// [rows] split into In use over Archived, each in [rows]' own order (the
   /// stored one, or the query's ranking), with a header over a section only
   /// while it holds a row.
@@ -139,6 +140,7 @@ mixin _CategoriesList on _CategoriesMenus {
           label: archived
               ? l10n.categorySectionArchived
               : l10n.categorySectionInUse,
+          isFlat: true,
           identifier: archived
               ? SemanticsIds.categorySectionArchivedHeader
               : SemanticsIds.categorySectionInUseHeader,
@@ -146,7 +148,9 @@ mixin _CategoriesList on _CategoriesMenus {
       ),
       _RowEntry() => KeyedSubtree(
         key: entry.key,
-        child: _rowFor(entry, dragIndex: dragIndex),
+        child: _rings == null
+            ? _rowFor(entry, dragIndex: dragIndex)
+            : _flatRowFor(entry, dragIndex: dragIndex),
       ),
     };
   }
@@ -179,6 +183,125 @@ mixin _CategoriesList on _CategoriesMenus {
       ),
     );
   }
+
+  /// One row of the Mac's list. Its ⋮ and its handle are at its end, and take
+  /// no stop of Tab: the list is one, and ⌃↩ opens the same menu.
+  Widget _flatRowFor(_RowEntry entry, {int? dragIndex, bool lifted = false}) {
+    final category = entry.category;
+    final position = entry.position;
+    final isLocked = _isFiltering;
+    final l10n = AppLocalizations.of(context)!;
+    final name = CalendarCategories.labelOf(category, l10n);
+    return _FlatCategoryRow(
+      key: !lifted && category.id == _revealId ? _revealKey : null,
+      flat: _flatOf(
+        category.id,
+        position.isLast
+            ? null
+            : _entries
+                  .skipWhile((other) => !identical(other, entry))
+                  .skip(1)
+                  .whereType<_RowEntry>()
+                  .firstOrNull
+                  ?.category
+                  .id,
+      ),
+      identifier: SemanticsIds.categoryRow(category.id),
+      name: name,
+      caption: _captionFor(category),
+      label: [
+        name,
+        _captionFor(category, spoken: true),
+        if (category.isHidden) l10n.categoryRowArchived,
+      ].join('\n'),
+      avatar: EventAvatar(
+        icon: CalendarIcons.forKey(category.iconKey) ?? Icons.event_rounded,
+        color: category.color,
+        badge: _look.markMine && _sharedShown(category)
+            ? EventAvatarBadge.mine
+            : null,
+      ),
+      isArchived: category.isHidden,
+      position: position,
+      flash: _flashes[category.id] ?? 0,
+      lifted: lifted,
+      onTap: () => _keys?.click(category.id, () => unawaited(_edit(category))),
+      onMoveUp: isLocked || position.isFirst
+          ? null
+          : () => unawaited(_moveBy(category, -1)),
+      onMoveDown: isLocked || position.isLast
+          ? null
+          : () => unawaited(_moveBy(category, 1)),
+      onSecondaryClick: (at) => _openMenuAt(category.id, at),
+      trailing: [
+        ExcludeFocus(
+          child: Builder(
+            builder: (anchor) => FormTrailingButton(
+              icon: Icons.more_vert_rounded,
+              tooltip: l10n.categoryActions,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              identifier: lifted
+                  ? null
+                  : SemanticsIds.categoryRowMenu(category.id),
+              onPressed: () => _ringedMenu(entry, anchor),
+            ),
+          ),
+        ),
+        const SizedBox(width: ShellMetrics.listHandleGap),
+        _FlatHandle(index: dragIndex, isLocked: isLocked),
+      ],
+    );
+  }
+
+  Widget _flatPartnerRow(
+    List<CalendarCategory> rows,
+    int index,
+    PartnerLook look,
+  ) {
+    final category = rows[index];
+    final l10n = AppLocalizations.of(context)!;
+    final name = CalendarCategories.labelOf(category, l10n);
+    final caption = _partnerCaptionFor(category);
+    return _FlatCategoryRow(
+      key: _partnerRows[category.id] ??= GlobalKey(),
+      flat: _flatOf(category.id, rows.elementAtOrNull(index + 1)?.id),
+      identifier: SemanticsIds.categoryPartnerRow(category.id),
+      name: name,
+      caption: caption,
+      label: [name, caption].join('\n'),
+      avatar: sharedCategoryAvatar(category, look),
+      position: _positionIn(index, rows.length),
+      onTap: () =>
+          _keys?.click(category.id, () => unawaited(_openPartner(category))),
+    );
+  }
+
+  FlatRow _flatOf(String id, String? nextId) =>
+      FlatRow(id: id, rings: _rings!, nextId: nextId);
+
+  /// The menu of the row [id] with a corner at [at], from the page, which
+  /// outlives a row that is scrolled away under it. A partner's has none.
+  void _openMenuAt(String id, Offset at) {
+    for (final entry in _entries) {
+      if (entry is _RowEntry && entry.category.id == id) {
+        _ringedMenu(entry, context, at: at);
+      }
+    }
+  }
+
+  void _ringedMenu(_RowEntry entry, BuildContext anchor, {Offset? at}) =>
+      unawaited(
+        _rings!.whileMenu(
+          entry.category.id,
+          () => _openRowMenu(
+            anchor,
+            entry.category,
+            firstInSection: entry.position.isFirst,
+            lastInSection: entry.position.isLast,
+            at: at,
+          ),
+        ),
+      );
 
   /// The row's second line: its use, then what sets it apart. A segment's
   /// own words are held together by the no-break space the strings carry,
@@ -223,6 +346,7 @@ mixin _CategoriesList on _CategoriesMenus {
       itemBuilder: (context, index) {
         if (index == 0) {
           return ContentSectionHeader(
+            isFlat: true,
             label: l10n.shareFromPartner(
               ShareCopy.partnerName(l10n, look.name),
             ),
@@ -230,6 +354,7 @@ mixin _CategoriesList on _CategoriesMenus {
           );
         }
         final category = rows[index - 1];
+        if (_rings != null) return _flatPartnerRow(rows, index - 1, look);
         return _PartnerCategoryRow(
           key: ValueKey(category.id),
           category: category,

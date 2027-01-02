@@ -260,6 +260,7 @@ class PaneSearchField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hint,
+    this.label,
     required this.identifier,
     required this.onChanged,
     this.onEnter,
@@ -269,6 +270,10 @@ class PaneSearchField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
+
+  /// What a screen reader calls the field where [hint] says less than that;
+  /// null for the [hint] itself.
+  final String? label;
   final String identifier;
   final ValueChanged<String> onChanged;
 
@@ -415,7 +420,7 @@ class PaneSearchField extends StatelessWidget {
                             alignment: AlignmentDirectional.centerStart,
                             child: Semantics(
                               identifier: identifier,
-                              label: hint,
+                              label: label ?? hint,
                               child: field,
                             ),
                           ),

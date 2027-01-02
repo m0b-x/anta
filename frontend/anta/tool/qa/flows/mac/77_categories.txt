@@ -1,0 +1,45 @@
+# The Categories page of the Mac: cmd+F finds a category, a row's own menu and
+# its handle move it, and a delete hands its events to another category.
+# - The seeded Strength has one event and stands under Other, the last of the
+#   built-in ones, which has four: the order and both counts are read before
+#   and after.
+# - While a search narrows the list nothing in it can be reordered, so the menu
+#   has no step then.
+# - The counts are the rows' own words; the sidebar says none.
+# - The suite's seed has one category of the user's and no event in it.
+errors --strict
+relaunch --fresh --seed tool/qa/fixtures/calendar.json
+window show
+window size 1280x800
+wait id:sidebar-calendar-categories
+tap id:sidebar-calendar-categories --wait id:category-section-in-use
+expect --ordered id:category-row-other id:category-row-qa-cal-strength id:category-section-archived id:category-row-qa-cal-hidden
+text id:category-row-other --match "4 events"
+shot 77_page
+
+window key cmd+f --settle 300
+type "stren"
+wait id:category-row-other --gone
+expect id:category-row-qa-cal-strength --absent id:category-row-gym --absent id:category-row-qa-cal-hidden
+shot 77_found
+window key escape --wait id:category-row-gym
+expect id:category-row-other id:category-row-qa-cal-strength
+
+click id:category-row-qa-cal-strength --secondary --wait id:category-menu-up
+expect id:category-menu-down id:category-menu-edit id:category-menu-delete
+shot 77_menu
+tap id:category-menu-up --wait-gone id:category-menu-up
+expect --ordered id:category-row-qa-cal-strength id:category-row-other --timeout 10
+click id:category-row-qa-cal-strength --secondary --wait id:category-menu-down
+tap id:category-menu-down --wait-gone id:category-menu-down
+expect --ordered id:category-row-other id:category-row-qa-cal-strength --timeout 10
+
+click id:category-row-qa-cal-strength --secondary --wait id:category-menu-delete
+tap id:category-menu-delete --wait id:category-delete-confirm
+expect id:mac-panel id:category-delete-target
+shot 77_delete
+tap id:category-delete-confirm --wait-gone id:category-delete-confirm
+expect id:category-row-other --absent id:category-row-qa-cal-strength --timeout 10
+text id:category-row-other --match "5 events"
+shot 77_deleted
+errors --strict

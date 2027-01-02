@@ -89,11 +89,42 @@ abstract class _CategoriesPageBase extends State<CalendarCategoriesPage> {
   /// afresh, and nothing is followed while no sheet is open.
   ShareBloc? _shareBloc;
 
+  /// What the keys do in the list of the Mac, and the rows of it with a ring;
+  /// both null on the phone, and with them everything below.
+  ListKeys? _keys;
+  RingedRows? _rings;
+
+  /// The search field in the Mac's toolbar.
+  FocusNode? _searchFocus;
+
+  /// The partner's rows by their ids, for the small window of one to stand
+  /// beside it.
+  final Map<String, GlobalKey> _partnerRows = {};
+
+  /// Whether a sheet of this page is open or on its way ([_oneSheet]).
+  bool _hasSheet = false;
+
+  /// [open]s a sheet of this page. On the Mac only where none is open or on
+  /// its way: a key pressed again while the first one still reads what it
+  /// shows would open a second over it, and both would write.
+  Future<T?> _oneSheet<T>(Future<T?> Function() open) {
+    if (!MacLayout.active) return open();
+    if (_hasSheet) return Future.value();
+    _hasSheet = true;
+    return open().whenComplete(() => _hasSheet = false);
+  }
+
+  /// Puts the phone's keyboard away before something opens over the page. The
+  /// Mac's list keeps the keys, which come back to it as that closes.
+  void _dropKeyboard() {
+    if (!MacLayout.active) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   bool get _isFiltering => _query.isNotEmpty;
 }
 
 /// One entry of the per-row "category options" menu.
-enum _CategoryAction { moveToTop, edit, share, archive, delete }
+enum _CategoryAction { moveToTop, moveUp, moveDown, edit, share, archive, delete }
 
 /// The page's one list: a section's header or a category's row. The headers
 /// are entries of the same reorderable sliver as the rows, as the browser's

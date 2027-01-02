@@ -17,11 +17,15 @@ import '../constants/calendar_icons.dart';
 import '../constants/event_alerts.dart';
 import '../constants/row_metrics.dart';
 import '../constants/semantics_ids.dart';
+import '../constants/shell_metrics.dart';
+import '../controllers/list_keys.dart';
+import '../core/mac_layout.dart';
 import '../l10n/app_localizations.dart';
 import '../models/calendar_category.dart';
 import '../models/partner_look.dart';
 import '../models/share_overview.dart';
 import '../models/share_settings.dart';
+import '../services/app_commands.dart';
 import '../services/app_navigator.dart';
 import '../services/calendar_event_service.dart';
 import '../services/category_service.dart';
@@ -33,14 +37,19 @@ import '../utils/custom_snackbar.dart';
 import '../utils/marker_contrast.dart';
 import '../utils/settings_search.dart';
 import '../utils/share_copy.dart';
+import '../widgets/app_command_scope.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/automation_id.dart';
 import '../widgets/category_delete_sheet.dart';
 import '../widgets/category_editor_sheet.dart';
+import '../widgets/column_empty_state.dart';
 import '../widgets/content_rows.dart';
+import '../widgets/cut_text_tooltip.dart';
 import '../widgets/event_avatar.dart';
+import '../widgets/flat_row.dart';
 import '../widgets/form_menu_item.dart';
 import '../widgets/form_rows.dart';
+import '../widgets/list_column_body.dart';
 import '../widgets/settings_reorder.dart';
 import '../widgets/settings_search_field.dart';
 import '../widgets/share_list_frame.dart' show sayShareFailurePastSurface;
@@ -55,6 +64,7 @@ part 'calendar_categories_page/order.dart';
 part 'calendar_categories_page/menus.dart';
 part 'calendar_categories_page/list.dart';
 part 'calendar_categories_page/rows.dart';
+part 'calendar_categories_page/mac.dart';
 
 /// Management page for event categories: the browser's content rows in two
 /// sections, In use over Archived, where the user searches, reorders,
@@ -94,7 +104,8 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
         _CategoriesMutations,
         _CategoriesOrder,
         _CategoriesMenus,
-        _CategoriesList {
+        _CategoriesList,
+        _CategoriesMac {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -105,6 +116,7 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
   @override
   void initState() {
     super.initState();
+    if (MacLayout.active) _startKeys();
     _load();
     // A pull reloads `CategoryService` after every page it merges and a backup
     // import does the same, both of them behind this page. Without this the
@@ -126,6 +138,7 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
     _shareChanges?.cancel();
     _pairings?.cancel();
     _shareBloc?.close();
+    _stopKeys();
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -135,6 +148,7 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
 
   @override
   Widget build(BuildContext context) {
+    if (_keys != null) return _buildMac(context);
     final l10n = AppLocalizations.of(context)!;
     // While the keyboard is up the list is a few rows tall and the FAB would
     // sit on them; it floats, so leaving it out moves no row.
@@ -145,17 +159,7 @@ class _CalendarCategoriesPageState extends _CategoriesPageBase
       appBar: SettingsAppBar(
         title: l10n.calendarCategories,
         actions: [
-          Builder(
-            builder: (anchor) => AutomationId(
-              identifier: SemanticsIds.categoryBarMenu,
-              child: IconButton(
-                icon: const Icon(Icons.more_vert),
-                iconSize: AppBarMetrics.glyphSize,
-                tooltip: MaterialLocalizations.of(anchor).showMenuTooltip,
-                onPressed: () => _openBarMenu(anchor),
-              ),
-            ),
-          ),
+          _barMenuButton(),
         ],
       ),
       floatingActionButton: keyboardUp
