@@ -1141,7 +1141,7 @@ void main() {
       }
     });
 
-    testWidgets('its month opens Pick a date as a panel, which Escape closes', (
+    testWidgets('its month opens Pick a date below it, which Escape closes', (
       tester,
     ) async {
       await calendar.pump(tester);
@@ -1150,7 +1150,7 @@ void main() {
       await calendar.click(tester, title);
       final picker = find.byType(MonthYearPickerSheet);
       expect(
-        find.descendant(of: calendar.panel, matching: picker),
+        find.descendant(of: calendar.popover, matching: picker),
         findsOneWidget,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

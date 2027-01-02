@@ -48,7 +48,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
           identifier: SemanticsIds.eventDate,
           label: l10n.eventDateLabel,
           value: dateFormat.format(_date),
-          onTap: _pickOneTimeDate,
+          onOpen: _pickOneTimeDate,
         )
       else if (oneTime && oneTimeDates.length > _maxInlineDates)
         FormPickerRow(
@@ -56,14 +56,15 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
           identifier: SemanticsIds.eventDates,
           label: l10n.eventDatesLabel,
           value: _datesValue(l10n, oneTimeDates),
-          onTap: () => _pickOneTimeDates(view: CalendarDatePickerView.list),
+          onOpen: (anchor) =>
+              _pickOneTimeDates(anchor, view: CalendarDatePickerView.list),
         )
       else if (oneTime)
         for (final date in oneTimeDates)
           FormPickerRow(
             glyph: Icons.calendar_today_outlined,
             label: dateFormat.format(date),
-            onTap: _pickOneTimeDates,
+            onOpen: _pickOneTimeDates,
             trailingButton: FormTrailingButton(
               icon: Icons.close_rounded,
               tooltip: l10n.eventRemoveDate,
@@ -76,14 +77,14 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
           identifier: SemanticsIds.eventDate,
           label: l10n.eventDate,
           value: dateFormat.format(_date),
-          onTap: _pickDate,
+          onOpen: _pickDate,
         ),
       if (oneTime)
         FormActionRow(
           glyph: Icons.add_rounded,
           identifier: SemanticsIds.eventAddDate,
           label: l10n.eventAddDate,
-          onTap: _pickOneTimeDates,
+          onOpen: _pickOneTimeDates,
         ),
       FormSwitchRow(
         glyph: Icons.schedule_outlined,
@@ -100,7 +101,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
             identifier: SemanticsIds.eventStarts,
             label: l10n.eventStarts,
             value: EventTimeFormatter.formatMinute(_startMinute, context),
-            onTap: _pickStartTime,
+            onOpen: _pickStartTime,
           ),
         ),
         ValueChangeHighlight(
@@ -111,7 +112,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
                   identifier: SemanticsIds.eventEnds,
                   label: l10n.eventEnds,
                   value: l10n.eventEndTimeNone,
-                  onTap: _pickEndTime,
+                  onOpen: _pickEndTime,
                 )
               : FormPickerRow(
                   subRow: true,
@@ -122,7 +123,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
                       '${EventTimeFormatter.formatMinute(endMinute, context)}'
                       ' · '
                       '${EventTimeFormatter.formatDuration(_durationMinutes!, l10n)}',
-                  onTap: _pickEndTime,
+                  onOpen: _pickEndTime,
                   trailingButton: FormTrailingButton(
                     icon: Icons.close_rounded,
                     tooltip: l10n.eventEndTimeRemove,
@@ -136,7 +137,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
         identifier: SemanticsIds.eventRepeat,
         label: l10n.eventRepeat,
         value: _repeatValue(l10n),
-        onTap: _pickRepeat,
+        onOpen: _pickRepeat,
       ),
     ];
   }
@@ -208,7 +209,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
             value: _assumeAbsentFrom == null
                 ? l10n.eventAssumeAbsentFromStart
                 : dateFormat.format(_assumeAbsentFrom!),
-            onTap: _pickAssumeAbsentFrom,
+            onOpen: _pickAssumeAbsentFrom,
             trailingButton: _assumeAbsentFrom == null
                 ? null
                 : FormTrailingButton(
@@ -251,7 +252,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
             value: _effectiveSkippedDays.isEmpty
                 ? l10n.eventNoSkippedDays
                 : l10n.eventSkippedDaysCount(_effectiveSkippedDays.length),
-            onTap: _pickSkippedDays,
+            onOpen: _pickSkippedDays,
           ),
       ],
     ];
@@ -318,7 +319,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
         identifier: SemanticsIds.eventLinkedNote,
         label: l10n.eventLinkedNote,
         value: l10n.eventLinkedNoteNone,
-        onTap: _pickNote,
+        onOpen: (_) => _pickNote(),
       );
     }
     final unlink = FormTrailingButton(
@@ -335,7 +336,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
         value: l10n.eventLinkedNoteNotFound,
         valueColor: colorScheme.error,
         semanticsLabel: l10n.eventLinkedNoteMissing,
-        onTap: _pickNote,
+        onOpen: (_) => _pickNote(),
         trailingButton: unlink,
       );
     }
@@ -345,7 +346,7 @@ mixin _EventEditorRows on _EventEditorDescriptionViews {
       identifier: SemanticsIds.eventLinkedNote,
       label: l10n.eventLinkedNote,
       value: title == null ? '' : (title.isEmpty ? l10n.untitledNote : title),
-      onTap: _pickNote,
+      onOpen: (_) => _pickNote(),
       trailingButton: unlink,
     );
   }

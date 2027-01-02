@@ -16,6 +16,7 @@ import '../core/mac_layout.dart';
 import '../services/mac_window.dart';
 import '../services/quit_guard.dart';
 import '../utils/second_click.dart';
+import 'focus_ring.dart';
 
 /// What a sheet is on the phone: which route flags it opens with, and who
 /// bounds its height. On the Mac every kind is the same panel, and the kind
@@ -244,6 +245,18 @@ class FormPanelRoute<T> extends PopupRoute<T> {
   @override
   Duration get transitionDuration => ShellMetrics.panelFade;
 
+  @override
+  void install() {
+    super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
+  }
+
+  @override
+  void didComplete(T? result) {
+    FormPrimaryKeys._keepRepeatsOfPress();
+    super.didComplete(result);
+  }
+
   /// Names the barrier. An identifier makes a container, and a barrier hides
   /// what is behind it from a screen reader only as far as the nearest one,
   /// so the window is blocked again from outside.
@@ -379,7 +392,7 @@ Future<T?>? _showPopover<T>(
   if (open != null && below == null && !isInFront) return null;
   final place = below?._anchor ?? _AnchorPlace.of(anchor, navigator, side);
   if (place == null) return null;
-  _giveKeysTo(anchor);
+  giveKeysTo(anchor);
   return navigator.push(
     FormPopoverRoute<T>._(
       builder: builder,
@@ -401,30 +414,59 @@ Future<T?>? _showPopover<T>(
 }
 
 /// Gives the keys to the control at [anchor], which a click does not: they come
-/// back to it as what it opens closes (F23 of `docs/macos-calendar-forms.md`).
-/// A node round the anchor that holds other controls is no control, but a sheet
-/// or a page that listens for keys.
-void _giveKeysTo(BuildContext anchor) {
+/// back to it as what it opens closes (F23 and F26 of
+/// `docs/macos-calendar-forms.md`). For an opener `settleFormFocus` calls it,
+/// and this file for whatever is given as an anchor.
+///
+/// It is the anchor's own control and never one that stands in it beside others:
+/// a row whose Clear or whose switch had the keys would lose its value at ↩ or
+/// flip at Space; nor does it stay with that one where that one had them. So it
+/// is the well that [FocusRing] marks in the anchor, or the control round it, or
+/// the only thing in it that can have the keys, whatever it is drawn in. A node
+/// round it that holds other controls is no control, but a sheet or a page that
+/// listens for keys.
+void giveKeysTo(BuildContext anchor) {
   if (!anchor.mounted) return;
-  bool isInAnchor(FocusNode node) {
-    var isFound = false;
-    node.context?.visitAncestorElements((element) {
-      isFound = identical(element, anchor);
-      return !isFound;
-    });
-    return isFound;
-  }
-
-  final inside = FocusScope.of(
-    anchor,
-    createDependency: false,
-  ).traversalDescendants.where(isInAnchor).firstOrNull;
+  final inside = [
+    for (final node in FocusScope.of(
+      anchor,
+      createDependency: false,
+    ).traversalDescendants)
+      if (_standsIn(anchor, node)) node,
+  ];
   final around = Focus.maybeOf(anchor, createDependency: false);
+  final isAroundControl =
+      around != null &&
+      (_isWell(around) || around.traversalDescendants.isEmpty);
   final control =
-      inside ??
-      (around != null && around.traversalDescendants.isEmpty ? around : null);
-  if (control == null || control.hasFocus) return;
+      inside.where(_isWell).firstOrNull ??
+      (isAroundControl ? around : null) ??
+      inside.singleOrNull;
+  if (control == null || control.hasPrimaryFocus) return;
   control.requestFocus();
+}
+
+bool _standsIn(BuildContext anchor, FocusNode node) {
+  var isIn = false;
+  node.context?.visitAncestorElements((element) {
+    isIn = identical(element, anchor);
+    return !isIn;
+  });
+  return isIn;
+}
+
+/// Whether [node] is the one a [FocusRing] marks: not a button beside it, nor a
+/// control within it.
+bool _isWell(FocusNode node) {
+  var isWell = false;
+  node.context?.visitAncestorElements((element) {
+    final widget = element.widget;
+    isWell = widget is FocusRing;
+    return !isWell &&
+        widget is! ButtonStyleButton &&
+        !(widget is Focus && widget.canRequestFocus);
+  });
+  return isWell;
 }
 
 /// Where a popover of [size] stands in a [window], for what was clicked at
@@ -715,6 +757,10 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
         _ => false,
       };
 
+  /// Whether [context] is in a small window, a step or not.
+  static bool isAround(BuildContext context) =>
+      _Card.routeOf(context) is FormPopoverRoute;
+
   final WidgetBuilder builder;
 
   /// Whether the card is [ShellMetrics.popoverFillHeight] tall whatever
@@ -789,6 +835,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   @override
   void install() {
     super.install();
+    FormPrimaryKeys._keepRepeatsOfPress();
     _stack.add(this);
     _place.value = null;
     if (_below case final below?) {
@@ -813,6 +860,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (_leaving == null) _open?._isCovered.value = false;
     _releaseQuit?.call();
     if (_below == null) _anchor.show(isOpen: false);
+    FormPrimaryKeys._keepRepeatsOfPress();
     super.didComplete(result);
   }
 
@@ -828,6 +876,12 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
 
   /// The click outside that is under way, over every step.
   static Future<bool>? _leaving;
+
+  /// Whether a click outside, or a quit, is closing what is open. True also in
+  /// the turn in which an opener has its answer, and there it says how its sheet
+  /// was left: whoever clicked outside is done with all of it, so nothing is to
+  /// come back in its place. Done, ←, ✕ and Esc leave one sheet alone.
+  static bool get isLeftFromOutside => _leaving != null;
 
   /// What a click outside does: it closes every step, the last first, and each
   /// keeps what it holds, by doing what its Done would. One that holds nothing,
@@ -864,7 +918,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// reached by one; then it waits for a draft, as it does for a form.
   ///
   /// It waits for its user too where the opener answers what was kept with a
-  /// question of its own.
+  /// question of its own; another small window asks nothing.
   Future<bool> _leaveForQuit() async {
     if (_leaving == null && !(_open?.isCurrent ?? true)) {
       return !_stack.any(
@@ -875,7 +929,11 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (!await _leaveAll()) return false;
     while (_previous?.isActive ?? false) {
       final top = topRouteOf(navigator);
-      if (top is! PopupRoute || identical(top, _previous)) break;
+      if (top is! PopupRoute ||
+          top is FormPopoverRoute ||
+          identical(top, _previous)) {
+        break;
+      }
       await MacWindow.instance.show();
       await top.popped;
       await _openersTurn();
@@ -1121,6 +1179,23 @@ class FormPrimaryKeys {
       }
     }
     return KeyEventResult.handled;
+  }
+
+  /// The keys that press a control.
+  static final _presses = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  /// [_keepRepeatsOf] the press that is down as a sheet opens or closes: the
+  /// keys go to another control then, and the one press would be that one's
+  /// too. A row whose sheet ↩ has just closed would open it again.
+  static void _keepRepeatsOfPress() {
+    final keyboard = HardwareKeyboard.instance;
+    for (final key in keyboard.physicalKeysPressed) {
+      if (_presses.contains(keyboard.lookUpLayout(key))) _keepRepeatsOf(key);
+    }
   }
 
   /// Takes the repeats of the [key] that called the action until it is up, by a
