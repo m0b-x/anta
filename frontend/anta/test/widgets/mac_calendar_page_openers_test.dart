@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:anta/bloc/calendar/calendar_bloc.dart';
 import 'package:anta/constants/semantics_ids.dart';
 import 'package:anta/constants/shell_metrics.dart';
+import 'package:anta/database/database.dart';
 import 'package:anta/database/database_lifecycle.dart';
 import 'package:anta/models/calendar_event.dart';
 import 'package:anta/models/calendar_grid_filters.dart';
@@ -19,6 +20,7 @@ import 'package:anta/services/app_navigator.dart';
 import 'package:anta/services/calendar_event_service.dart';
 import 'package:anta/services/filter_preset_service.dart';
 import 'package:anta/services/quit_guard.dart';
+import 'package:anta/services/settings_service.dart';
 import 'package:anta/services/unsaved_work_registry.dart';
 import 'package:anta/widgets/app_dialogs.dart';
 import 'package:anta/widgets/calendar_date_picker_sheet.dart';
@@ -30,7 +32,9 @@ import 'package:anta/widgets/filter_check_list_sheet.dart';
 import 'package:anta/widgets/filter_preset_sheet.dart';
 import 'package:anta/widgets/month_year_picker_sheet.dart';
 
+import '../database/support/db_test_support.dart';
 import 'support/seated_calendar_harness.dart';
+import 'support/shell_harness.dart';
 
 /// Where the Mac's Calendar page opens its small windows from, what it does
 /// with what one kept, and that a quit waits for it to be stored
@@ -150,55 +154,105 @@ void main() {
     });
   });
 
-  testWidgets("an event's dates stand where its details did, which come back "
-      'after them', (tester) async {
-    await calendar.pump(tester);
-    await calendar.dispatch(
-      tester,
-      CreateCalendarEvent(
-        event: SeatedCalendar.checkup.copyWith(
-          id: 'dates',
-          startDate: SeatedCalendar.one,
-          rule: SpecificDatesRecurrence(
-            dates: {SeatedCalendar.one, SeatedCalendar.two},
+  group("an event's dates from its details", () {
+    /// Opens the details of an event on two picked days.
+    Future<void> openDetails(WidgetTester tester) async {
+      await calendar.pump(tester);
+      await calendar.dispatch(
+        tester,
+        CreateCalendarEvent(
+          event: SeatedCalendar.checkup.copyWith(
+            id: 'dates',
+            startDate: SeatedCalendar.one,
+            rule: SpecificDatesRecurrence(
+              dates: {SeatedCalendar.one, SeatedCalendar.two},
+            ),
           ),
         ),
-      ),
-    );
-    await calendar.dispatch(tester, SeatedCalendar.select(SeatedCalendar.june));
-    await calendar.click(
+      );
+      await calendar.dispatch(
+        tester,
+        SeatedCalendar.select(SeatedCalendar.june),
+      );
+      await calendar.click(
+        tester,
+        byId(SemanticsIds.calendarTitle('dates', SeatedCalendar.one)),
+      );
+    }
+
+    Future<void> openDates(WidgetTester tester) async {
+      await openDetails(tester);
+      await tap(tester, byId(SemanticsIds.eventDetailAddDate));
+      expect(
+        find.descendant(
+          of: calendar.popover,
+          matching: find.byType(CalendarDatePickerSheet),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    testWidgets('stand where those did, which come back after them', (
       tester,
-      byId(SemanticsIds.calendarTitle('dates', SeatedCalendar.one)),
-    );
-    final place = tester.getRect(calendar.popover);
-    await tap(tester, byId(SemanticsIds.eventDetailAddDate));
-    expect(calendar.panel, findsNothing);
-    expect(
-      find.descendant(
-        of: calendar.popover,
-        matching: find.byType(CalendarDatePickerSheet),
-      ),
-      findsOneWidget,
-    );
-    expect(tester.getRect(calendar.popover).left, place.left);
-    await calendar.click(
-      tester,
-      find
-          .descendant(of: calendar.popover, matching: find.text('20'))
-          .hitTestable(),
-    );
-    await calendar.click(tester, byId(SemanticsIds.datePickerSave));
-    expect(calendar.details, findsOneWidget);
-    expect(calendar.popover, findsOneWidget);
-    late CalendarEvent event;
-    await calendar.real(tester, () async {
-      final service = await CalendarEventService.getInstance();
-      event = service.events.firstWhere((event) => event.id == 'dates');
+    ) async {
+      await openDetails(tester);
+      final place = tester.getRect(calendar.popover);
+      await tap(tester, byId(SemanticsIds.eventDetailAddDate));
+      expect(calendar.panel, findsNothing);
+      expect(
+        find.descendant(
+          of: calendar.popover,
+          matching: find.byType(CalendarDatePickerSheet),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getRect(calendar.popover).left, place.left);
+      await calendar.click(
+        tester,
+        find
+            .descendant(of: calendar.popover, matching: find.text('20'))
+            .hitTestable(),
+      );
+      await calendar.click(tester, byId(SemanticsIds.datePickerSave));
+      expect(calendar.details, findsOneWidget);
+      expect(calendar.popover, findsOneWidget);
+      late CalendarEvent event;
+      await calendar.real(tester, () async {
+        final service = await CalendarEventService.getInstance();
+        event = service.events.firstWhere((event) => event.id == 'dates');
+      });
+      expect(event.explicitDates, {
+        SeatedCalendar.one,
+        SeatedCalendar.two,
+        DateTime.utc(2025, 6, 20),
+      });
     });
-    expect(event.explicitDates, {
-      SeatedCalendar.one,
-      SeatedCalendar.two,
-      DateTime.utc(2025, 6, 20),
+
+    testWidgets('Escape leaves them for the details', (tester) async {
+      await openDates(tester);
+      await escape(tester);
+      expect(calendar.details, findsOneWidget);
+      expect(calendar.popover, findsOneWidget);
+    });
+
+    testWidgets('a click outside leaves nothing open', (tester) async {
+      await openDates(tester);
+      await clickOutside(tester);
+      expect(calendar.popover, findsNothing);
+      expect(calendar.details, findsNothing);
+    });
+
+    testWidgets('a quit over them goes through, and leaves nothing open', (
+      tester,
+    ) async {
+      await openDates(tester);
+      final answers = <bool>[];
+      unawaited(QuitGuard.instance.mayQuit().then(answers.add));
+      await calendar.settle(tester);
+      expect(answers, [true]);
+      expect(calendar.popover, findsNothing);
+      expect(calendar.details, findsNothing);
+      expect(QuitGuard.instance.isEmpty, isTrue);
     });
   });
 
@@ -288,6 +342,11 @@ void main() {
       ),
     );
 
+    Future<void> emptyStore(WidgetTester tester) => calendar.real(
+      tester,
+      () => calendar.db.customStatement('DROP TRIGGER full'),
+    );
+
     /// Not `settle`, whose own queries would wait for a held store as well.
     Future<void> waitAWhile(WidgetTester tester) async {
       for (var i = 0; i < 20; i++) {
@@ -332,10 +391,7 @@ void main() {
       expect(refused.answer, AppExitResponse.cancel);
       expect(calendar.state.filters, first);
 
-      await calendar.real(
-        tester,
-        () => calendar.db.customStatement('DROP TRIGGER full'),
-      );
+      await emptyStore(tester);
       final next = quit(tester);
       await calendar.settle(tester);
       expect(next.answer, AppExitResponse.exit);
@@ -375,29 +431,180 @@ void main() {
       expect(await stored(tester), CalendarGridFilters.none);
     });
 
-    for (final (name, leave) in <(String, Future<void> Function(WidgetTester))>[
-      ('with its page gone', (t) => t.pumpWidget(const SizedBox())),
-      (
-        'in another database',
-        (_) async => DatabaseLifecycle.notifyDatabaseOpened(
-          DatabaseLifecycle.newIdentity(),
-        ),
-      ),
-    ]) {
-      testWidgets('neither asks for what the store refused nor writes it '
-          'later, $name', (tester) async {
+    /// Has the filter [first] refused by a store that takes every other after
+    /// it.
+    Future<void> refuseFirst(WidgetTester tester) async {
+      await calendar.pump(tester);
+      await chooseFirst(tester);
+      await fillStore(tester);
+      await clickOutside(tester);
+      expect(unsaved.hasUnwritten, isTrue);
+      await emptyStore(tester);
+    }
+
+    Future<void> leaveSection(WidgetTester tester) async {
+      unawaited(calendar.shell.open(allNotesPlace));
+      await waitAWhile(tester);
+      for (var i = 0; i < 12; i++) {
+        await calendar.frame(tester, const Duration(milliseconds: 50));
+      }
+      expect(calendar.page, findsNothing);
+    }
+
+    /// Another database in the place of this one, as a switch leaves it.
+    Future<SettingsService> switchDatabase(WidgetTester tester) async {
+      late AppDatabase other;
+      await calendar.real(tester, () async => other = await openTestDatabase());
+      addTearDown(() => tester.runAsync(other.close));
+      SettingsService.reset();
+      final settings = SettingsService.forTesting(other);
+      DatabaseLifecycle.notifyDatabaseOpened(DatabaseLifecycle.newIdentity());
+      return settings;
+    }
+
+    Future<void> flush(WidgetTester tester) =>
+        calendar.real(tester, unsaved.flushAll);
+
+    for (final before in [CalendarGridFilters.none, tracked]) {
+      testWidgets('stores what was refused though its section was left and '
+          'entered again, over ${before.isEmpty ? 'none' : 'another'}', (
+        tester,
+      ) async {
+        await calendar.real(
+          tester,
+          () => calendar.settings.setCalendarGridFilters(before),
+        );
+        await refuseFirst(tester);
+        final chosen = before.copyWith(priorities: {1});
+        expect(calendar.state.filters, chosen);
+        await leaveSection(tester);
+        expect(unsaved.hasUnwritten, isTrue);
+        await calendar.openCalendar(tester);
+        expect(calendar.state.filters, chosen);
+
+        final asked = quit(tester);
+        await calendar.settle(tester);
+        expect(asked.answer, AppExitResponse.exit);
+        expect(await stored(tester), chosen);
+      });
+    }
+
+    testWidgets('leaves a newer filter that another page has stored', (
+      tester,
+    ) async {
+      await refuseFirst(tester);
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarGridFilters(tracked),
+      );
+      await calendar.dispatch(
+        tester,
+        const ChangeCalendarFilters(filters: tracked),
+      );
+      expect(unsaved.hasUnwritten, isFalse);
+      await flush(tester);
+      expect(await stored(tester), tracked);
+    });
+
+    testWidgets('leaves a filter that a restore put under the page, which '
+        'does not show it', (tester) async {
+      await refuseFirst(tester);
+      await calendar.real(
+        tester,
+        () => calendar.settings.setCalendarGridFilters(tracked),
+      );
+      final asked = quit(tester);
+      await calendar.settle(tester);
+      expect(asked.answer, AppExitResponse.exit);
+      expect(await stored(tester), tracked);
+    });
+
+    for (final isRefused in [false, true]) {
+      testWidgets('after a filter that was refused writes the next one alone, '
+          '${isRefused ? 'refused' : 'taken'} in its turn', (tester) async {
+        await refuseFirst(tester);
+        if (isRefused) await fillStore(tester);
+        await calendar.click(tester, byId(SemanticsIds.calendarFilterOpen));
+        await tap(tester, byId(SemanticsIds.filterPriority));
+        await tap(tester, byId(SemanticsIds.filterListRow('priority-2')));
+        await clickOutside(tester);
+        const both = CalendarGridFilters(priorities: {1, 2});
+        expect(calendar.state.filters, both);
+        expect(unsaved.hasUnwritten, isRefused);
+        if (isRefused) await emptyStore(tester);
+        await flush(tester);
+        expect(unsaved.hasUnwritten, isFalse);
+        expect(await stored(tester), both);
+      });
+    }
+
+    testWidgets('writes nothing into a database switched to after the store '
+        'refused it', (tester) async {
+      await refuseFirst(tester);
+      final other = await switchDatabase(tester);
+      expect(unsaved.hasUnwritten, isFalse);
+      await flush(tester);
+      await calendar.real(tester, () async {
+        expect(await other.getCalendarGridFilters(), CalendarGridFilters.none);
+      });
+      expect(await stored(tester), CalendarGridFilters.none);
+    });
+
+    for (final isRefused in [false, true]) {
+      testWidgets('writes nothing into a database switched to with the write '
+          'under way, which is ${isRefused ? 'refused' : 'taken'}', (
+        tester,
+      ) async {
         await calendar.pump(tester);
         await chooseFirst(tester);
-        await fillStore(tester);
-        await clickOutside(tester);
+        if (isRefused) await fillStore(tester);
+        final release = await holdStore(tester);
+        await calendar.press(tester, const Offset(120, 760));
+        await waitAWhile(tester);
         expect(unsaved.hasUnwritten, isTrue);
-        await leave(tester);
+        final other = await switchDatabase(tester);
+        await release();
+        await waitAWhile(tester);
         expect(unsaved.hasUnwritten, isFalse);
+        if (isRefused) await emptyStore(tester);
+        await flush(tester);
         await calendar.real(tester, () async {
-          await calendar.db.customStatement('DROP TRIGGER full');
-          await unsaved.flushAll();
+          expect(
+            await other.getCalendarGridFilters(),
+            CalendarGridFilters.none,
+          );
         });
-        expect(await stored(tester), CalendarGridFilters.none);
+        expect(
+          await stored(tester),
+          isRefused ? CalendarGridFilters.none : first,
+        );
+      });
+
+      testWidgets('waits for a write its page was closed over, which is '
+          '${isRefused ? 'refused' : 'taken'}', (tester) async {
+        await calendar.pump(tester);
+        await chooseFirst(tester);
+        if (isRefused) await fillStore(tester);
+        final release = await holdStore(tester);
+        await calendar.press(tester, const Offset(120, 760));
+        await waitAWhile(tester);
+        await leaveSection(tester);
+        final asked = quit(tester);
+        await waitAWhile(tester);
+        expect(asked.answer, isNull);
+        await release();
+        await calendar.settle(tester);
+        if (!isRefused) {
+          expect(asked.answer, AppExitResponse.exit);
+          expect(await stored(tester), first);
+          return;
+        }
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await escape(tester);
+        expect(asked.answer, AppExitResponse.cancel);
+        await emptyStore(tester);
+        await flush(tester);
+        expect(await stored(tester), first);
       });
     }
 

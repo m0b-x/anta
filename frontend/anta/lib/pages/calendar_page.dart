@@ -263,8 +263,6 @@ class _CalendarViewState extends _CalendarViewBase
 
   @override
   void dispose() {
-    // One that is still under way lets go of them itself.
-    if (_filterWrite == null) _letGoOfFilters();
     AppNavigator.unlisten(this);
     DayColumnHidden.instance.removeListener(_handleDayColumn);
     FocusManager.instance.removeHighlightModeListener(_handleGridFocus);
