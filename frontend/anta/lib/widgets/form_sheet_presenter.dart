@@ -873,6 +873,12 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// The click outside that is under way, over every step.
   static Future<bool>? _leaving;
 
+  /// Whether a click outside, or a quit, is closing what is open. True also in
+  /// the turn in which an opener has its answer, and there it says how its sheet
+  /// was left: whoever clicked outside is done with all of it, so nothing is to
+  /// come back in its place. Done, ←, ✕ and Esc leave one sheet alone.
+  static bool get isLeftFromOutside => _leaving != null;
+
   /// What a click outside does: it closes every step, the last first, and each
   /// keeps what it holds, by doing what its Done would. One that holds nothing,
   /// is untouched or has its Done off closes with null. Answers whether all of
@@ -908,7 +914,7 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
   /// reached by one; then it waits for a draft, as it does for a form.
   ///
   /// It waits for its user too where the opener answers what was kept with a
-  /// question of its own.
+  /// question of its own; another small window asks nothing.
   Future<bool> _leaveForQuit() async {
     if (_leaving == null && !(_open?.isCurrent ?? true)) {
       return !_stack.any(
@@ -919,7 +925,11 @@ class FormPopoverRoute<T> extends PopupRoute<T> {
     if (!await _leaveAll()) return false;
     while (_previous?.isActive ?? false) {
       final top = topRouteOf(navigator);
-      if (top is! PopupRoute || identical(top, _previous)) break;
+      if (top is! PopupRoute ||
+          top is FormPopoverRoute ||
+          identical(top, _previous)) {
+        break;
+      }
       await MacWindow.instance.show();
       await top.popped;
       await _openersTurn();

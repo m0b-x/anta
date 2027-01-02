@@ -139,8 +139,9 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
   late double _value;
   late ColorPickerMode _mode;
 
-  /// The colour it opened on, which is nobody's choice yet.
+  /// The colour it opened on, which is nobody's choice until it is typed.
   late final int _opened;
+  bool _isTyped = false;
 
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
@@ -223,6 +224,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
     final hsv = HSVColor.fromColor(Color(0xFF000000 | parsed));
     setState(() {
       _hexInvalid = false;
+      _isTyped = true;
       // A grey has no hue — `HSVColor.fromColor` reports 0 for anything
       // achromatic. Taking that would swing the wheel and the hue slider to
       // red the moment someone types `000000`, so the hue in force is kept:
@@ -381,7 +383,7 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
     title: AppLocalizations.of(context)!.eventColorCustomTitle,
     child: FormPopoverDraft(
       primaryAction: () => _select,
-      isClean: () => _color.toARGB32() == _opened,
+      isClean: () => !_isTyped && _color.toARGB32() == _opened,
       child: _buildSheet(context),
     ),
   );

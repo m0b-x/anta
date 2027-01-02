@@ -220,6 +220,10 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
 
   late final Set<String> _selected = {...widget.initialSelection};
 
+  /// Whether a category was made here. The caller reads the catalogue again at
+  /// the answer, so the same ticks can mean something else by then.
+  bool _hasCreated = false;
+
   SettingsQuery _query = SettingsQuery.empty;
 
   /// The body's scroll position feeds the header's hairline (a form sheet's
@@ -308,6 +312,7 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
       initialName: initialName,
     );
     if (created == null || !mounted) return;
+    _hasCreated = true;
     if (!_isMulti) {
       Navigator.of(context).pop({created.id});
       return;
@@ -383,7 +388,8 @@ class _CategoryPickerSheetState extends State<CategoryPickerSheet> {
       child: _isMulti
           ? FormPopoverDraft(
               primaryAction: () => _done,
-              isClean: () => setEquals(_selected, widget.initialSelection),
+              isClean: () =>
+                  !_hasCreated && setEquals(_selected, widget.initialSelection),
               child: sheet,
             )
           : sheet,

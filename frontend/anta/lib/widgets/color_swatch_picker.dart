@@ -183,6 +183,10 @@ class _ColorSwatchPickerState extends State<ColorSwatchPicker> {
       );
       if (picked == null || !mounted) return;
       widget.onChanged(picked);
+      // A click outside keeps the colour for what is being coloured and no
+      // more: the palette is for good, and Select alone adds to it
+      // (`docs/macos-calendar-forms.md`, F35).
+      if (FormPopoverRoute.isLeftFromOutside) return;
       if (CalendarPalette.contains(picked)) return;
       final service = await CalendarPaletteService.getInstance();
       final added = await service.add(picked);

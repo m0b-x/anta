@@ -28,6 +28,7 @@ import 'package:anta/models/recurrence_rule.dart';
 import 'package:anta/models/share_overview.dart';
 import 'package:anta/services/calendar_palette_service.dart';
 import 'package:anta/services/filter_preset_service.dart';
+import 'package:anta/services/category_service.dart';
 import 'package:anta/services/event_template_service.dart';
 import 'package:anta/services/markdown_bar_service.dart';
 import 'package:anta/services/settings_service.dart';
@@ -53,6 +54,7 @@ import '../database/support/db_test_support.dart';
 import '../goldens/support/golden_fonts.dart';
 import '../support/fake_share_service.dart';
 import '../support/mac_layout_variant.dart';
+import 'support/category_editor_robot.dart';
 import 'support/layout_errors.dart';
 import 'support/text_cuts.dart';
 
@@ -100,6 +102,7 @@ void main() {
     FilterPresetService.reset();
     db = await openTestDatabase();
     SettingsService.forTesting(db);
+    await CalendarPaletteService.getInstance();
     presets = await FilterPresetService.forTesting(db);
     CalendarCategories.updateCache([
       for (final (i, seed) in CalendarCategories.builtInSeeds.indexed)
@@ -252,15 +255,14 @@ void main() {
   /// A colour the palette has, so choosing it adds none.
   final palettes = CalendarPalette.all.last;
 
-  Future<void> pickColor(WidgetTester tester) async {
+  final hex = find.descendant(
+    of: find.byType(ColorPickerSheet),
+    matching: find.byType(TextField),
+  );
+
+  Future<void> pickColor(WidgetTester tester, [int? color]) async {
     await tap(tester, byId(SemanticsIds.swatchAdd));
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(ColorPickerSheet),
-        matching: find.byType(TextField),
-      ),
-      CalendarPalette.hexOf(palettes),
-    );
+    await tester.enterText(hex, CalendarPalette.hexOf(color ?? palettes));
     await tester.pumpAndSettle();
   }
 
@@ -406,6 +408,36 @@ void main() {
       expect(opened.answers, [null]);
     }, variant: mac);
 
+    testWidgets('but the same one typed is', (tester) async {
+      final opened = await openLook(tester);
+      await tap(tester, byId(SemanticsIds.swatchAdd));
+      final text = tester.widget<TextField>(hex).controller!.text;
+      await tester.enterText(hex, text.substring(0, 3));
+      await tester.enterText(hex, text);
+      await tester.pumpAndSettle();
+      await clickOutside(tester);
+      expect(CalendarPalette.hexOf(opened.answers.single!.colorValue!), text);
+    }, variant: mac);
+
+    for (final isSelected in [false, true]) {
+      testWidgets('${isSelected ? 'Select puts' : 'a click outside keeps'} a '
+          'new colour ${isSelected ? 'into the palette too' : 'for the event '
+                    'alone'}', (tester) async {
+        const own = 0xFF123456;
+        final opened = await openLook(tester);
+        await pickColor(tester, own);
+        if (isSelected) {
+          await tap(tester, byId(SemanticsIds.colorPickerSelect));
+        }
+        await clickOutside(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        expect(opened.answers, [const EventLookDraft(colorValue: own)]);
+        expect(CalendarPalette.contains(own), isSelected);
+      }, variant: mac);
+    }
+
     for (final locale in const [Locale('ro'), Locale('de')]) {
       testWidgets('in ${locale.languageCode} at a zoom of 2.0 the title of the '
           'colour gives way, and its action is whole', (tester) async {
@@ -504,6 +536,25 @@ void main() {
       expect(opened.answers, [
         const CalendarGridFilters(hiddenCategoryIds: {'gym'}),
       ]);
+    }, variant: mac);
+
+    testWidgets('a category made among them and unticked is hidden by a click '
+        'outside, as by Done', (tester) async {
+      await tester.runAsync(() => CategoryService.forTesting(db));
+      addTearDown(CategoryService.reset);
+      final opened = await openFilter(tester);
+      await tap(tester, byId(SemanticsIds.filterCategories));
+      await tap(tester, byId(SemanticsIds.categoryPickCreate));
+      final editor = CategoryEditorRobot(tester);
+      await editor.typeName('Dentist');
+      await editor.save();
+      final made = CalendarCategories.all.singleWhere(
+        (category) => category.name == 'Dentist',
+      );
+      await tap(tester, byId(SemanticsIds.categoryPickRow(made.id)));
+      await clickOutside(tester);
+      expect(popover, findsNothing);
+      expect(opened.answers.single?.hiddenCategoryIds, {made.id});
     }, variant: mac);
 
     testWidgets('a saved one picked in the step is a draft that a click '
